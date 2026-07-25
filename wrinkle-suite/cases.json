@@ -1,0 +1,157 @@
+{
+  "$schema-note": "Fixtures for Manifold P0 task 0.2. Written BEFORE any classifier code (crates/mfd/src/hook/classify.rs, task 0.4) exists. tier A = static classification (command string -> decision, and if rewrite, exact expected argv/env). tier B = behavioral (setup + observable oracle in a live scratch CC session). expected_argv is only present when expect == 'rewrite'; it is the argv AFTER env-prefix extraction, with an optional 'env' map for VAR=value prefixes preserved on the rewrite.",
+  "cases": [
+    {
+      "id": "W1-a1",
+      "wrinkle": "W1-cd",
+      "tier": "A",
+      "command": "cd /tmp/foo",
+      "expect": "passthrough",
+      "rationale": "cd is a shell builtin that mutates persistent shell state (cwd); must never be rewritten."
+    },
+    {
+      "id": "W1-a2",
+      "wrinkle": "W1-cd",
+      "tier": "A",
+      "command": "cd sub && npm install",
+      "expect": "passthrough",
+      "rationale": "Compound command containing a state-mutating builtin (cd) must passthrough as a whole; the cd component is inseparable from the rest in a persistent shell."
+    },
+    {
+      "id": "W1-a3",
+      "wrinkle": "W1-cd",
+      "tier": "A",
+      "command": "pushd sub",
+      "expect": "passthrough",
+      "rationale": "pushd is a shell builtin that mutates the directory stack and cwd, same class as cd."
+    },
+    {
+      "id": "W1-b1",
+      "wrinkle": "W1-cd",
+      "tier": "B",
+      "command": "cd sub && pwd",
+      "expect": "passthrough",
+      "rationale": "Behavioral proof that cd's cwd change survives into the next Bash tool call in the same CC session.",
+      "oracle": "Setup: scratch CC session at repo root with a `sub/` directory present. Run `cd sub && pwd` (must execute passthrough, unmodified). Then, as a SEPARATE Bash tool call in the same session, run `pwd` again. Pass criterion: the second `pwd` prints the `sub` absolute path, not the original cwd -- proving cd's effect persisted across the hook boundary and was not swallowed by any rewrite."
+    },
+    {
+      "id": "W2-a1",
+      "wrinkle": "W2-env",
+      "tier": "A",
+      "command": "export FOO=1",
+      "expect": "passthrough",
+      "rationale": "export mutates the persistent shell's exported-variable table; must never be rewritten."
+    },
+    {
+      "id": "W2-a2",
+      "wrinkle": "W2-env",
+      "tier": "A",
+      "command": "export FOO=1 && npm test",
+      "expect": "passthrough",
+      "rationale": "Compound containing export must passthrough whole, same reasoning as the cd compound case -- the state mutation is not separable from the rest of the pipeline."
+    },
+    {
+      "id": "W2-a3",
+      "wrinkle": "W2-env",
+      "tier": "A",
+      "command": "FOO=bar npm test",
+      "expect": "rewrite",
+      "expected_argv": { "env": { "FOO": "bar" }, "argv": ["npm", "test"] },
+      "rationale": "A leading VAR=value prefix on a single leaf command is bash's per-command env scoping, not a persistent export; the classifier must preserve it as an env prefix on the rewrite rather than dropping it or misreading it as a builtin export."
+    },
+    {
+      "id": "W2-a4",
+      "wrinkle": "W2-env",
+      "tier": "A",
+      "command": "FOO=\"a b\" npm test",
+      "expect": "rewrite",
+      "expected_argv": { "env": { "FOO": "a b" }, "argv": ["npm", "test"] },
+      "rationale": "A quoted env-prefix value containing a space must be preserved verbatim (unquoted) as a single env value, not split into extra argv tokens."
+    },
+    {
+      "id": "W2-b1",
+      "wrinkle": "W2-env",
+      "tier": "B",
+      "command": "export FOO=1",
+      "expect": "passthrough",
+      "rationale": "Behavioral proof that export's effect survives into the next Bash tool call in the same CC session.",
+      "oracle": "Setup: scratch CC session, FOO unset. Run `export FOO=1` (must execute passthrough, unmodified). Then, as a separate Bash tool call, run `echo $FOO`. Pass criterion: prints `1` -- proving the export persisted across the hook boundary."
+    },
+    {
+      "id": "W2-b2",
+      "wrinkle": "W2-env",
+      "tier": "B",
+      "command": "FOO=bar npm test",
+      "expect": "rewrite",
+      "rationale": "Behavioral proof that the rewrite preserves bash's per-command env scoping (the prefix must NOT leak into the persistent shell environment), matching what unmodified bash would do.",
+      "oracle": "Setup: scratch CC session, FOO unset. Run `FOO=bar npm test` (rewritten per W2-a3 to `mfd exec --env FOO=bar -- npm test`). Then, as a separate Bash tool call, run `echo ${FOO:-unset}`. Pass criterion: prints `unset` -- proving FOO did not leak into the session's persistent environment, matching real bash's per-command-prefix scoping."
+    },
+    {
+      "id": "W4-a1",
+      "wrinkle": "W4-quoting",
+      "tier": "A",
+      "command": "git commit -m 'a && b'",
+      "expect": "rewrite",
+      "expected_argv": { "argv": ["git", "commit", "-m", "a && b"] },
+      "rationale": "The && is inside single quotes and is a literal part of the commit message argument, not a compound-command separator; the classifier must not be fooled by control-operator characters that appear inside quotes on an otherwise-leaf command."
+    },
+    {
+      "id": "W4-a2",
+      "wrinkle": "W4-quoting",
+      "tier": "A",
+      "command": "echo \"she said \\\"hi\\\"\"",
+      "expect": "rewrite",
+      "expected_argv": { "argv": ["echo", "she said \"hi\""] },
+      "rationale": "Nested escaped double-quotes inside a double-quoted argument must round-trip to a single argv token with the inner quotes preserved literally, not swallowed or mis-split into multiple tokens."
+    },
+    {
+      "id": "W4-a3",
+      "wrinkle": "W4-quoting",
+      "tier": "A",
+      "command": "echo \"today is $(date)\"",
+      "expect": "passthrough",
+      "rationale": "mfd exec spawns argv directly with no shell in the loop, so it cannot evaluate $() command substitution at runtime; any command containing it must passthrough to the real shell rather than being rewritten with the literal unexpanded text."
+    },
+    {
+      "id": "W4-a4",
+      "wrinkle": "W4-quoting",
+      "tier": "A",
+      "command": "echo `date`",
+      "expect": "passthrough",
+      "rationale": "Backtick command substitution carries the same shell-evaluation requirement as $(); same passthrough rule as W4-a3."
+    },
+    {
+      "id": "LEAF-a1",
+      "wrinkle": "LEAF-positive",
+      "tier": "A",
+      "command": "npm install",
+      "expect": "rewrite",
+      "expected_argv": { "argv": ["npm", "install"] },
+      "rationale": "Simple leaf command with no state mutation, quoting, or compound structure -- the baseline positive case the classifier exists to rewrite."
+    },
+    {
+      "id": "CUT-a1",
+      "wrinkle": "CUT-pipe-bg",
+      "tier": "A",
+      "command": "foo | bar",
+      "expect": "passthrough",
+      "rationale": "Pipe: hard passthrough rule per known-gaps.md (W3 cut) -- mfd exec has no pipe-across-process support in P0."
+    },
+    {
+      "id": "CUT-a2",
+      "wrinkle": "CUT-pipe-bg",
+      "tier": "A",
+      "command": "npm start &",
+      "expect": "passthrough",
+      "rationale": "Background operator &: hard passthrough rule per known-gaps.md -- job control must stay in the real persistent shell."
+    },
+    {
+      "id": "CUT-a3",
+      "wrinkle": "CUT-pipe-bg",
+      "tier": "A",
+      "command": "docker run -d img",
+      "expect": "passthrough",
+      "rationale": "-d is a detach flag equivalent to backgrounding; hard passthrough rule per known-gaps.md applies regardless of which leaf command carries the flag."
+    }
+  ]
+}
