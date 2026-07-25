@@ -26,7 +26,10 @@ fn run_hook_pre(stdin: &str, envs: &[(&str, &str)]) -> (Option<i32>, String) {
         .write_all(stdin.as_bytes())
         .expect("write stdin");
     let out = child.wait_with_output().expect("wait");
-    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 const VALID_PAYLOAD: &str =
@@ -43,7 +46,10 @@ fn version_runs() {
 fn kill_switch_is_verbatim_noop() {
     let (code, stdout) = run_hook_pre(VALID_PAYLOAD, &[("MANIFOLD_DISABLE", "1")]);
     assert_eq!(code, Some(0));
-    assert!(stdout.is_empty(), "kill-switch must emit nothing (no changes)");
+    assert!(
+        stdout.is_empty(),
+        "kill-switch must emit nothing (no changes)"
+    );
 }
 
 #[test]
@@ -74,11 +80,76 @@ fn fail_open_fixture_3_panic_is_nonblocking() {
     );
 }
 
+// The 0.1 version of this file had one test asserting that a valid `npm install` payload emitted
+// nothing, because `hook pre` was a stub. Task 0.4 makes `npm install` fixture LEAF-a1 — a rewrite —
+// so that assertion is now in direct conflict with the 0.2 contract and had to change. The kill-
+// switch and fail-open fixtures above are untouched: those are the safety contract.
+
+/// Regression for the live 0.4 finding: bash resolves a bare `npm` on Windows, `CreateProcess`
+/// does not, so without the PATHEXT fallback the rewrite of fixture LEAF-a1 turns a working
+/// `npm install` into exit 127. Skips if the shim isn't installed on this machine.
+#[cfg(windows)]
 #[test]
-fn hook_stub_passes_through_valid_payload() {
+fn exec_resolves_windows_pathext_shims() {
+    let probe = mfd().args(["exec", "--", "npm.cmd", "--version"]).output();
+    if !probe.is_ok_and(|o| o.status.success()) {
+        eprintln!("SKIP exec_resolves_windows_pathext_shims: npm.cmd not installed");
+        return;
+    }
+    let out = mfd()
+        .args(["exec", "--", "npm", "--version"])
+        .output()
+        .expect("run");
+    assert!(
+        out.status.success(),
+        "bare `npm` must resolve via PATHEXT: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn exec_missing_program_is_127() {
+    let out = mfd()
+        .args(["exec", "--", "mfd-no-such-program-xyz"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(127));
+}
+
+#[test]
+fn hook_pre_passthrough_emits_nothing() {
+    let payload = r#"{"tool_name":"Bash","tool_input":{"command":"cd /tmp/foo"}}"#;
+    let (code, stdout) = run_hook_pre(payload, &[]);
+    assert_eq!(code, Some(0));
+    assert!(stdout.is_empty(), "passthrough must not modify anything");
+}
+
+#[test]
+fn hook_pre_ignores_non_bash_tools() {
+    let payload = r#"{"tool_name":"Read","tool_input":{"file_path":"npm install"}}"#;
+    let (code, stdout) = run_hook_pre(payload, &[]);
+    assert_eq!(code, Some(0));
+    assert!(stdout.is_empty(), "only Bash tool calls are ours");
+}
+
+#[test]
+fn hook_pre_rewrites_a_leaf_command() {
     let (code, stdout) = run_hook_pre(VALID_PAYLOAD, &[]);
     assert_eq!(code, Some(0));
-    assert!(stdout.is_empty(), "0.1 stub must not modify anything");
+    let v: serde_json::Value = serde_json::from_str(&stdout).expect("response is JSON");
+    let out = &v["hookSpecificOutput"];
+    assert_eq!(out["hookEventName"], "PreToolUse");
+    let rewritten = out["updatedInput"]["command"]
+        .as_str()
+        .expect("updatedInput.command");
+    assert!(
+        rewritten.contains("exec -- 'npm' 'install'"),
+        "unexpected rewrite: {rewritten}"
+    );
+    assert!(
+        rewritten.contains('/') && !rewritten.contains('\\'),
+        "the mfd path must use forward slashes (bash eats backslashes): {rewritten}"
+    );
 }
 
 #[test]

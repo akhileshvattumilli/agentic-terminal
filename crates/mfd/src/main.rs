@@ -1,8 +1,8 @@
-//! `mfd` — Manifold's single user-facing binary (P0 spike, task 0.1).
+//! `mfd` — Manifold's single user-facing binary (P0 spike, tasks 0.1 + 0.4).
 //!
-//! Subcommands: `exec` (pipe-spawn passthrough), `shape` (identity stub),
-//! `hook pre` / `hook post` (Claude Code hook entry points, no-op passthrough
-//! until the 0.4 classifier lands), `--version`.
+//! Subcommands: `exec` (pipe-spawn passthrough, `--env K=V` per-command scoping),
+//! `shape` (identity stub), `hook pre` (classify + L1 rewrite) / `hook post` (no-op until
+//! task 0.5), `--version`.
 //!
 //! Safety contract (the reason this file exists before anything clever):
 //! - Kill-switch: `MANIFOLD_DISABLE=1` → the hook never modifies anything.
@@ -10,6 +10,7 @@
 //!   Any crash/abort → non-zero exit ≠ 2, which Claude Code treats as a
 //!   non-blocking hook error and proceeds with the original input untouched.
 
+use mfd::hook;
 use std::env;
 use std::io::{self, Read, Write};
 use std::process::{exit, Command};
@@ -21,8 +22,19 @@ fn main() {
         Some("exec") => cmd_exec(&args[1..]),
         Some("shape") => cmd_shape(),
         Some("hook") => cmd_hook(args.get(1).map(String::as_str)),
+        // Test-only argv oracle: prints each remaining arg on its own line. Used by
+        // `tests/rewrite_quoting.rs` to prove bash reconstructs argv byte-for-byte from the
+        // string `hook pre` emits. Undocumented in the usage line on purpose.
+        Some("__echo-argv") => {
+            let mut out = String::new();
+            for a in &args[1..] {
+                out.push_str(a);
+                out.push('\n');
+            }
+            print!("{out}");
+        }
         _ => {
-            eprintln!("usage: mfd <exec -- <cmd> [args…] | shape | hook <pre|post> | --version>");
+            eprintln!("usage: mfd <exec [--env K=V]… -- <cmd> [args…] | shape | hook <pre|post> | --version>");
             exit(2);
         }
     }
@@ -30,19 +42,87 @@ fn main() {
 
 /// Spawn the given command with inherited stdio and propagate its exit code.
 /// P0 stub: pure passthrough — no capture, no shaping, no envelope (that's 1.3).
+///
+/// `--env K=V` (repeatable) sets a variable on the CHILD's environment only. That is what makes
+/// the rewrite of `FOO=bar npm test` faithful to bash's per-command prefix scoping: fixture
+/// `W2-b2`'s oracle requires `FOO` NOT to leak into the persistent shell.
 fn cmd_exec(rest: &[String]) {
-    let argv: Vec<&String> = rest.iter().skip_while(|a| a.as_str() == "--").collect();
-    let Some((program, prog_args)) = argv.split_first() else {
+    let mut envs: Vec<(&str, &str)> = Vec::new();
+    let mut i = 0;
+    while i < rest.len() {
+        match rest[i].as_str() {
+            "--env" => {
+                let Some(pair) = rest.get(i + 1) else {
+                    eprintln!("mfd exec: --env needs a K=V argument");
+                    exit(2);
+                };
+                let Some(kv) = pair.split_once('=') else {
+                    eprintln!("mfd exec: --env expects K=V, got {pair}");
+                    exit(2);
+                };
+                envs.push(kv);
+                i += 2;
+            }
+            "--" => {
+                i += 1;
+                break;
+            }
+            _ => break,
+        }
+    }
+
+    // Counterpart to MFD_HOOK_LOG: proves WHICH process actually ran, independently of what the
+    // transcript's tool_use says. W7's pass criterion needs exactly this — the transcript only
+    // records the pre-hook command, so without a trace from the child side there is no evidence
+    // the rewrite took effect. Never allowed to affect the run.
+    if let Some(path) = env::var_os("MFD_EXEC_LOG") {
+        let line = format!("exec {:?}\n", &rest[i..]);
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+            .and_then(|mut f| f.write_all(line.as_bytes()));
+    }
+
+    let Some((program, prog_args)) = rest[i..].split_first() else {
         eprintln!("mfd exec: no command given");
         exit(2);
     };
-    match Command::new(program).args(prog_args).status() {
+    let spawn = |prog: &str| {
+        let mut cmd = Command::new(prog);
+        cmd.args(prog_args);
+        for (k, v) in &envs {
+            cmd.env(k, v);
+        }
+        cmd.status()
+    };
+
+    let mut err = match spawn(program) {
         Ok(status) => exit(status.code().unwrap_or(1)),
-        Err(e) => {
-            eprintln!("mfd exec: failed to spawn {program}: {e}");
-            exit(127);
+        Err(e) => e,
+    };
+
+    // Windows PATHEXT fallback. `CreateProcess` does not append extensions, so a bare `npm`
+    // resolves to nothing even though bash runs it fine — which would make the rewrite of
+    // fixture LEAF-a1 (`npm install`) FAIL where the original command succeeds. That is a
+    // false-positive rewrite, exactly what the fidelity claim forbids, so it is fixed here in
+    // `exec` rather than by declining the rewrite. Retrying is safe: nothing ran.
+    //
+    // Known gap: bash can also execute EXTENSIONLESS shebang scripts (Git's `/c/Program
+    // Files/nodejs/npm` is one). Those stay unsupported; `npm.cmd` covers the same tool, and no
+    // fixture exercises the extensionless form.
+    if cfg!(windows) && err.kind() == std::io::ErrorKind::NotFound && !program.contains('.') {
+        let pathext = env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string());
+        for ext in pathext.split(';').filter(|e| !e.is_empty()) {
+            match spawn(&format!("{program}{ext}")) {
+                Ok(status) => exit(status.code().unwrap_or(1)),
+                Err(e) => err = e,
+            }
         }
     }
+
+    eprintln!("mfd exec: failed to spawn {program}: {err}");
+    exit(127);
 }
 
 /// stdin → shape() → stdout. Identity until Phase 1.
@@ -92,11 +172,19 @@ fn hook_inner(which: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
 
     let mut buf = String::new();
     io::stdin().read_to_string(&mut buf)?;
-    let _payload: serde_json::Value = serde_json::from_str(&buf)?;
+    let payload: serde_json::Value = serde_json::from_str(&buf)?;
 
     match which {
-        // 0.1 stub: always pass through. The 0.4 classifier decides rewrites.
-        Some("pre") | Some("post") => Ok(()),
+        Some("pre") => {
+            // `None` (passthrough) and a formatting failure are the same observable event:
+            // nothing on stdout, exit 0.
+            if let Some(response) = hook::pre::decide(&payload) {
+                io::stdout().write_all(response.as_bytes())?;
+            }
+            Ok(())
+        }
+        // 0.5 will give `post` the L2 backstop. Until then: always pass through.
+        Some("post") => Ok(()),
         _ => Err("unknown hook (expected `pre` or `post`)".into()),
     }
 }
