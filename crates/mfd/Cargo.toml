@@ -1,0 +1,13 @@
+[package]
+name = "mfd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mfd"
+path = "src/main.rs"
+
+[dependencies]
+shape = { path = "../shape" }
+serde_json = "1"

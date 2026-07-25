@@ -1,0 +1,29 @@
+{
+  "_comment": "Task 0.1 — hook registration for a scratch Claude Code project. LIVE-VERIFIED on CC 2.1.220/Windows (2026-07-25): (1) hooks are ALWAYS wrapped in `/usr/bin/bash -c` on Windows — the `args` field is honored but does NOT bypass the shell, so there is no true exec form on this CC version; (2) therefore the command path MUST use FORWARD slashes — backslashes are eaten by bash and the hook silently never fires; (3) MFD_HOOK_LOG=<path> in the parent env makes mfd append a trace line per hook fire (verification aid). `timeout` kept short so a hung hook can never stall a command.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/AVattumilli/agentic-terminal/target/release/mfd.exe hook pre",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/AVattumilli/agentic-terminal/target/release/mfd.exe hook post",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
