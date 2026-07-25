@@ -18,9 +18,18 @@
       "cwd-description": "Scratch npm project (package.json depends on express, lodash, axios, moment, chalk; devDependency jest) with a pre-generated package-lock.json (354 packages in the lockfile). node_modules was deleted before capture and npm's local package cache was left warm from the initial lockfile-generating install, so this is a cold-node_modules / warm-cache install, not a fully cold network fetch.",
       "notes": "Output is intentionally thin (2 stdout lines, 2 stderr warning lines) because npm suppresses its progress-bar/spinner noise when stdout is not a TTY -- this is the realistic, faithful capture of what Claude Code's Bash tool actually receives from npm install piped through redirection, not a truncation.",
       "files": {
-        "raw.stdout.txt": { "bytes": 26, "sha256": "f31ceacd66d610e44dbc217150fbbffb9cb897823f0f53e0c0273c43b6979b8d" },
-        "raw.stderr.txt": { "bytes": 519, "sha256": "48ef7f5585f4466411c62d6ebc6e8cdcc2154536defb0e3312cd486f7e1114a8" },
-        "exit-code.txt": { "bytes": 2, "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa" }
+        "raw.stdout.txt": {
+          "bytes": 26,
+          "sha256": "f31ceacd66d610e44dbc217150fbbffb9cb897823f0f53e0c0273c43b6979b8d"
+        },
+        "raw.stderr.txt": {
+          "bytes": 519,
+          "sha256": "48ef7f5585f4466411c62d6ebc6e8cdcc2154536defb0e3312cd486f7e1114a8"
+        },
+        "exit-code.txt": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        }
       },
       "exit-code": 0
     },
@@ -31,20 +40,43 @@
       "cwd-description": "Scratch Python project with two test files (tests/test_math_ops.py, tests/test_strings.py) totaling 15 tests: 13 passing, 2 intentionally-wrong assertions that fail with real tracebacks (test_add_wrong_expectation, test_word_count_wrong). pytest 9.1.1 installed into a local venv.",
       "notes": "Verbose per-test PASSED/FAILED lines plus full failure tracebacks and the summary line, all on stdout; pytest writes essentially nothing to stderr in this run.",
       "files": {
-        "raw.stdout.txt": { "bytes": 2869, "sha256": "f481fad0c527f3ee481f0e5cc0d16efdcc73ed1c71841a35a30daf596e96c1de" },
-        "raw.stderr.txt": { "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
-        "exit-code.txt": { "bytes": 2, "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865" }
+        "raw.stdout.txt": {
+          "bytes": 2869,
+          "sha256": "f481fad0c527f3ee481f0e5cc0d16efdcc73ed1c71841a35a30daf596e96c1de"
+        },
+        "raw.stderr.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "exit-code.txt": {
+          "bytes": 2,
+          "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+        }
       },
       "exit-code": 1
     },
     {
       "name": "docker-build",
-      "status": "BLOCKED",
+      "status": "captured",
       "exact-command": "docker build --no-cache --progress=plain -t canonical-fixture:latest .",
       "cwd-description": "Scratch Dockerfile (FROM python:3.12-slim, 4 RUN layers: apt install curl, pip install requests+flask, pip install numpy+pandas, write+list 20 generated app files) preserved at fixtures/docker-build/Dockerfile.",
-      "notes": "Docker daemon was reachable (`docker info` and `docker ps` both exited 0). Three attempts (1 `docker build`, 2 `docker pull python:3.12-slim`) all failed with a transient registry/CDN error pulling the base image -- a different blob layer failed to copy each time (httpReadSeeker EOF against production.cloudfront.docker.com), indicating a network-layer flake rather than a Dockerfile problem. Exceeded the 2-honest-attempt cutoff; marked BLOCKED. Full error text and re-capture command are in fixtures/docker-build/BLOCKED.md.",
-      "files": {},
-      "exit-code": null
+      "notes": "Initially BLOCKED by a transient Docker Hub CDN flake (3 attempts); re-captured successfully on retry same day. BuildKit --progress=plain writes the entire build log to STDERR (stdout is 0 bytes); exit 0. Dockerfile (4 RUN layers) lives in this fixture dir.",
+      "files": {
+        "raw.stdout.txt": {
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "bytes": 0
+        },
+        "raw.stderr.txt": {
+          "sha256": "cc94d4224b69a41ded7ac9bbb71d1159cb32fdb9eed27321f96caddb0ea81c09",
+          "bytes": 25234
+        },
+        "exit-code.txt": {
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+          "bytes": 2
+        }
+      },
+      "exit-code": null,
+      "captured-date": "2026-07-25"
     },
     {
       "name": "git-log-stat",
@@ -53,9 +85,18 @@
       "cwd-description": "Pinned public fixture: `git clone --depth 50 https://github.com/chalk/chalk chalk-repo`, then `git log --stat -n 30` run at the clone's HEAD.",
       "notes": "HEAD SHA at capture time: 678e5505458d0cf40134e205aed4454e0eeac45c. Shallow clone had 50 commits available; -n 30 selected the most recent 30 for the fixture. To re-capture identically, re-clone chalk and check out this SHA (shallow history may shift if the upstream repo is re-cloned at a later depth/date).",
       "files": {
-        "raw.stdout.txt": { "bytes": 8757, "sha256": "c6d5ea5160a0e664e85bb525c94d6fe40ac99eb623a189595cc822be6b64d4c6" },
-        "raw.stderr.txt": { "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
-        "exit-code.txt": { "bytes": 2, "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa" }
+        "raw.stdout.txt": {
+          "bytes": 8757,
+          "sha256": "c6d5ea5160a0e664e85bb525c94d6fe40ac99eb623a189595cc822be6b64d4c6"
+        },
+        "raw.stderr.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "exit-code.txt": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        }
       },
       "exit-code": 0
     },
@@ -68,12 +109,30 @@
       "cwd-description": "Small committed 3-project TS solution with project references: pkg-core (Point/distance/Vector) -> pkg-utils (totalPathLength/clamp, depends on pkg-core) -> pkg-app (entrypoint, depends on both). Root tsconfig.json has no files, only references. TypeScript 5.9.3 installed locally as a devDependency; run via npx.",
       "notes": "Both runs built clean (exit 0, no errors) since the fixture is about capturing tsc's verbose/diagnostic noise on a successful multi-project build, not a failing one.",
       "files": {
-        "raw.stdout.txt": { "bytes": 4495, "sha256": "1de6b7a9641cc9bf39496b9352648e8aaa9e4d6f37820fdddbce4b7da11c2038" },
-        "raw.stderr.txt": { "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
-        "exit-code.txt": { "bytes": 2, "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa" },
-        "verbose-fallback.stdout.txt": { "bytes": 995, "sha256": "cb81db184fba98a0f6c577a39f7aeca50167f1826e85cdf249538f083d2c9b06" },
-        "verbose-fallback.stderr.txt": { "bytes": 0, "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
-        "verbose-fallback.exit-code.txt": { "bytes": 2, "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa" }
+        "raw.stdout.txt": {
+          "bytes": 4495,
+          "sha256": "1de6b7a9641cc9bf39496b9352648e8aaa9e4d6f37820fdddbce4b7da11c2038"
+        },
+        "raw.stderr.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "exit-code.txt": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        },
+        "verbose-fallback.stdout.txt": {
+          "bytes": 995,
+          "sha256": "cb81db184fba98a0f6c577a39f7aeca50167f1826e85cdf249538f083d2c9b06"
+        },
+        "verbose-fallback.stderr.txt": {
+          "bytes": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "verbose-fallback.exit-code.txt": {
+          "bytes": 2,
+          "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+        }
       },
       "exit-code": 0
     }
