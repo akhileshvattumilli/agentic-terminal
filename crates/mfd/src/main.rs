@@ -1,8 +1,8 @@
 //! `mfd` — Manifold's single user-facing binary (P0 spike, tasks 0.1 + 0.4).
 //!
 //! Subcommands: `exec` (pipe-spawn passthrough, `--env K=V` per-command scoping),
-//! `shape` (identity stub), `hook pre` (classify + L1 rewrite) / `hook post` (no-op until
-//! task 0.5), `--version`.
+//! `shape` (mechanical head/tail truncation), `hook pre` (classify + L1 rewrite) /
+//! `hook post` (L2 head/tail backstop), `--version`.
 //!
 //! Safety contract (the reason this file exists before anything clever):
 //! - Kill-switch: `MANIFOLD_DISABLE=1` → the hook never modifies anything.
@@ -125,7 +125,8 @@ fn cmd_exec(rest: &[String]) {
     exit(127);
 }
 
-/// stdin → shape() → stdout. Identity until Phase 1.
+/// stdin → shape() → stdout. Mechanical head/tail truncation (task 0.5); the real
+/// pipeline (stages a-e) arrives in Phase 1.
 fn cmd_shape() {
     let mut raw = Vec::new();
     if io::stdin().read_to_end(&mut raw).is_err() {
@@ -183,8 +184,12 @@ fn hook_inner(which: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(())
         }
-        // 0.5 will give `post` the L2 backstop. Until then: always pass through.
-        Some("post") => Ok(()),
+        Some("post") => {
+            if let Some(response) = hook::post::decide(&payload) {
+                io::stdout().write_all(response.as_bytes())?;
+            }
+            Ok(())
+        }
         _ => Err("unknown hook (expected `pre` or `post`)".into()),
     }
 }

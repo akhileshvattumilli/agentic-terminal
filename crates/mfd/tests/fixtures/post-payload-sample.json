@@ -1,0 +1,25 @@
+{
+  "session_id": "79dfa5fe-d17f-434d-a3a8-cefaf6c9176d",
+  "transcript_path": "C:\\Users\\dev\\.claude\\projects\\scratch\\79dfa5fe-d17f-434d-a3a8-cefaf6c9176d.jsonl",
+  "cwd": "C:\\repo",
+  "prompt_id": "9770c07a-1d04-4882-90c2-4047b0c9045c",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git log --oneline -20",
+    "description": "Show last 20 commits"
+  },
+  "tool_response": {
+    "stdout": "fab51e9 commit 5\nd919194 commit 4\n4e5c2c7 commit 3\n6bab048 commit 2\n4e32a84 commit 1",
+    "stderr": "",
+    "interrupted": false,
+    "isImage": false,
+    "noOutputExpected": false
+  },
+  "tool_use_id": "toolu_01PDcvwku5k8Qr47NXWoynDV",
+  "duration_ms": 2354
+}
