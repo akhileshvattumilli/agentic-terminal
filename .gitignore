@@ -1,0 +1,14 @@
+/target
+**/target/
+**/*.rs.bk
+Cargo.lock.orig
+node_modules/
+bench/overhead/payload-30k.json
+*.log
+.DS_Store
+
+# Task 1.0 live-probe scratch Claude Code projects — disposable; the captured fixtures and the
+# written results are committed instead.
+probes/scratch-*/
+# Regenerable from build-p2-replacement.js; 100 KB of filler is not worth versioning.
+probes/p2-replacement.txt

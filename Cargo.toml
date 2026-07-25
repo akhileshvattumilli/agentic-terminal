@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["crates/manifoldd", "crates/mfd", "crates/mfd-mcp", "crates/protocol", "crates/shape"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT"
+
+# Size profile — committed from day 1 per spec §10 (v1.1).
+# `mfd` is spawned on every Bash tool call (twice); binary size and init time are product features.
+# The P2 daemon (`manifoldd`) will override with opt-level = 3 when it joins the workspace.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# `mfd-mcp` opts out of the size profile deliberately. The reason `mfd` is optimized for size and
+# spawn time is that Claude Code launches it on every Bash tool call; the MCP server is a
+# long-lived stdio child started once per session, so its init cost and binary size are paid once
+# and are irrelevant at that frequency. Optimizing it for size would trade real request latency
+# for a saving on an axis that does not bind here.
+[profile.release.package.mfd-mcp]
+opt-level = 3
+
+# `manifoldd` takes the same override, for the same reason and one more. It is a long-lived
+# daemon started once, so its size and init cost are paid once and are irrelevant; and unlike
+# either `mfd` binary it spends its life moving PTY bytes, where throughput is the product.
+[profile.release.package.manifoldd]
+opt-level = 3
