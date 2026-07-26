@@ -1,7 +1,7 @@
 ---
 title: Manifold — Agent-Forward Terminal Roadmap
 type: roadmap-index
-status: p0-complete-no-go-on-l1 — P1 re-scope pending owner ratification (see docs/p0-gate.md)
+status: p0-complete-no-go-on-l1 — P1 re-scoped to v2 (L2-only + MCP) 2026-07-26; ready to execute (see docs/p0-gate.md + phase-1 v2)
 tags: [roadmap, manifold, agentic-terminal]
 ---
 
@@ -12,9 +12,10 @@ Codename **Manifold**: the terminal layer that treats the AI coding agent as its
 **Context:** solo developer side project, **Rust core** (re-decided 2026-07-24 under an owner efficiency mandate — see spec §10; TypeScript survives only in the P3 browser UI). "Parallel" throughout means the developer's own concurrent agent-assisted sessions on disjoint files — never a team.
 
 ## Cargo workspace layout (path key for all task file references)
-- `crates/mfd/` — single user-facing binary: `init`/`uninstall`/`exec`/`shape`/`hook pre`/`hook post`. **No tokio.** Size profile (`opt-level="z"`, fat LTO, `codegen-units=1`, `panic="abort"`, `strip`).
-- `crates/shape/` — shaping-pipeline lib (`vte`, `avt`, `memchr`); pure `shape(buffer) -> ShapedResult`, shared by `mfd` and `manifoldd`.
-- `crates/protocol/` — envelope v0 + daemon↔client types (serde; TS types for the UI generated via `ts-rs`).
+- `crates/mfd/` — the per-command binary: `init`/`uninstall`/`shape`/`hook post`. **No tokio.** Size profile (`opt-level="z"`, fat LTO, `codegen-units=1`, `panic="abort"`, `strip`) — it is spawned on every Bash tool call. (`hook pre` and `exec` are P0 artifacts: `hook pre` is dead with L1; `exec` survives bench-only. P1 v2 ruling (a).)
+- `crates/shape/` — shaping-pipeline lib (`vte`, `avt`, `memchr`); pure `shape(buffer, opts) -> ShapedResult`, shared by `mfd` and `manifoldd`. Stays syntax-agnostic — command classification lives in `mfd`.
+- `crates/protocol/` — envelope v0, the `~/.manifold/buf` store layout (`buf.rs`), + daemon↔client types (serde; TS types for the UI generated via `ts-rs`). Shared by `mfd` (writer) and `mfd-mcp` (reader).
+- `crates/mfd-mcp/` — **(P1 v2)** the MCP recovery server: `rmcp` (pinned 2.x, `server,macros,transport-io`), stdio, read-only tools over the buffer store. Long-lived (one spawn per CC session), so tokio + `opt-level=3` are correct here and the no-tokio rule that governs `mfd` does not apply.
 - `crates/manifoldd/` — P2 daemon: tokio, `portable-pty`, VT grid, `rmcp` MCP, `interprocess` IPC, asciicast recorder. `opt-level=3`.
 - `ui/` — P3 browser app (TypeScript + xterm.js), served by `manifoldd` over localhost.
 - `bench/`, `wrinkle-suite/`, `dist/` (cargo-dist config), `npm/` (wrapper package) — language-agnostic support dirs.
@@ -24,7 +25,7 @@ Codename **Manifold**: the terminal layer that treats the AI coding agent as its
 
 ## Phases
 - [[phase-0-steering-shaping-spike]] — ✅ **COMPLETE 2026-07-25. Verdict: NO-GO on L1 command rewriting; GO on L2-only + MCP re-architecture** (`docs/p0-gate.md`). Decisive: CC 2.1.220 re-matches permission rules against the rewritten command (live deny bypass); hooks bash-wrapped ~139 ms each (no exec form); no persistent shell across Bash calls. 0.1 scaffold + 0.5 L2 backstop graduate; L1 classifier archived in-tree (58 tests).
-- [[phase-1-headless-shaping-core]] — ⚠️ **NEEDS RE-SCOPE before execution** (assumes L1; see p0-gate.md §Corrections). Original intent: **The true MVP.** One-line install (`curl`/`irm`, npm channel parallel) + `mfd init` shapes every CC session's output; full raw always recoverable; secrets/malicious escapes handled; benchmark proves real task-completion help. Pipe-based, no PTY. Parallel saving ~4–5d (biggest phase).
+- [[phase-1-headless-shaping-core]] — ✅ **RE-SCOPED to v2 (L2-only + MCP), 2026-07-26** — carries p0-gate.md §Corrections 1–4. **The true MVP.** One-line install (`curl`/`irm`, npm channel parallel) ships **two** binaries (`mfd` + `mfd-mcp`); `mfd init` registers **only a PostToolUse hook** (L1 is dead — mfd can never alter a command) plus an MCP server; shaping happens via `updatedToolOutput`, and everything elided is recoverable through MCP tools over a store written **before** shaping. Secrets/malicious escapes handled (L2 is now the only sanitization point); benchmark proves real task-completion help **and** publishes the ~139 ms/command overhead beside the token win. Pipe-based, no PTY. Parallel saving ~4–5d (biggest phase).
 - [[phase-2-session-daemon]] — **PTY ownership begins.** `manifoldd` owns interactive sessions; VT grid, OSC133, input-state (3 wedges), L3 MCP tools, asciicast, Codex adapter. Parallel saving ~5–6d (two of the biggest levers).
 - [[phase-3-supervisor-ui]] — **Supervision surface.** Dashboard of every concurrent session, stuck-flagging, live intervention with an automated keystroke-isolation safety test, replay. Parallel saving ~2–3d.
 - [[phase-4-gated]] — **Build only what clears its gate.** Persistence → multi-client → state-diff sync, each gated on real dogfooding pain. Parallel saving ~0d.
@@ -33,20 +34,21 @@ Codename **Manifold**: the terminal layer that treats the AI coding agent as its
 - [[risk-register]] — sequencing risk register (R1–R12; R11/R12 added at the Rust re-decision), the three stress-test rulings, and the full parallelization verdict table.
 
 ## Decisions resolved (the A-vs-B tensions)
-1. **Envelope v0 = spec §6 verbatim:** `{v, id, cmd, cwd, exit, duration_ms, shaped_output, bytes_raw, bytes_shaped, truncated, full_ref}` (11 required) + one optional `redactions_applied`.
-2. **P0 overhead threshold:** added latency ≤ max(200 ms, 10% of raw median), per canonical command, median of ≥20 runs.
+1. **Envelope v0 = spec §6:** `{v, id, cmd, cwd, exit, duration_ms, shaped_output, bytes_raw, bytes_shaped, truncated, full_ref}` + optional `redactions_applied`. **Amended 2026-07-26 (P1 v2 ruling (a)), one ratified break:** the PostToolUse payload carries **no exit code** (evidence: `crates/mfd/tests/fixtures/post-payload-sample.json`), so `exit` widens to `integer | null` and gains optional `exit_source: observed|unavailable|inferred`. Done once, now, while there are zero external consumers; extend-never-break resumes after task 1.3.
+2. **Overhead threshold:** added latency ≤ max(200 ms, 10% of raw median), per canonical command, median of ≥20 runs. **P1 v2 reality:** with L1 gone there is one hook, ~139 ms/command on the dev machine, paid unconditionally — no *in-hook* optimization touches it (the bash wrapper spawns first). The one lever that could: a working hook **`if`** predicate would stop the spawn entirely for non-shapeable commands (contested — see Decision 7; probed at 1.0 P4, with both branches pre-decided in the phase-1 doc). The number is measured early (1.0-oh), re-measured after signing (1.8), and **published beside the token win** as a §12 criterion rather than being engineered around.
 3. **P0 parallelization:** opportunistic, not planned — the classifier track is the critical path.
 4. **verbose-build canonical =** `tsc --build --verbose --force` on a committed multi-project TS solution (`--force` defeats the incremental cache → reproducible full output).
 5. **P1 detector precision ≥95%** (≤1 false trigger / 20) + **100% error retention (recall)** as a separate hard binary gate.
 6. **P2 granularity:** explicit `2.13` ConPTY hardening as its own task; `2.9a/2.9b` spike/module split; spikes-first-and-parallel.
-7. **Stack (2026-07-24, supersedes "Node/TypeScript settled"):** Rust core per spec §10 — `mfd` + `manifoldd` binaries, crates per the workspace layout above; hooks registered in **exec form** with matcher+`if` (no per-command shell spawn); distribution = cargo-dist one-line installer primary, npm wrapper (optionalDeps + postinstall fallback) parallel; VT-grid crate decided by 1-day bake-off at 2.5 (`wezterm-term` lean, `alacritty_terminal` fallback); P3 UI = localhost browser app served by `manifoldd` (no Electron; Tauri = optional later gate).
+7. **Stack (2026-07-24, supersedes "Node/TypeScript settled"):** Rust core per spec §10 — `mfd` + `manifoldd` binaries (+ `mfd-mcp` from P1 v2), crates per the workspace layout above; ~~hooks registered in **exec form** with matcher+`if` (no per-command shell spawn)~~ **PARTLY FALSIFIED by P0: CC 2.1.220 has no true exec form — every hook is wrapped in `/usr/bin/bash -c`, and hook paths must use forward slashes on Windows or they silently never fire. The `if` predicate is CONTESTED** (documented for PostToolUse on v2.1.210+, but not honored in P0's live probe) **— re-probed at P1 task 1.0 probe P4, because a working `if` would remove the hook spawn entirely for non-shapeable commands**; distribution = cargo-dist one-line installer primary, npm wrapper (optionalDeps + postinstall fallback) parallel; VT-grid crate decided by 1-day bake-off at 2.5 (`wezterm-term` lean, `alacritty_terminal` fallback); P3 UI = localhost browser app served by `manifoldd` (no Electron; Tauri = optional later gate).
 
 ## Cross-phase invariants
-- Envelope v0 is **extended (new optional fields) never broken**; `id` stays per-command; P2 adds `session_id`+`seq` as new optional fields; offsets live in a separate table keyed by `id`, not embedded.
-- Classifier reused P0→P1 **verbatim**, and **never extends to PTY input** (PTY input is raw/unshaped; only output-shaping carries forward, after re-validation at 2.6).
-- Kill-switch + fail-open protect every phase; `uninstall` + `manifoldd stop`/force-kill = the full off-switch.
-- **Two decoupled execution paths:** CC's Bash-tool calls always run through the P1 pipe-exec hooks; the P2 daemon owns only its own PTY sessions. P1 pipe-exec is never torn out — a wedged daemon degrades only daemon-owned sessions, CC keeps working.
-- Full raw buffer on disk = a **data** recoverability net distinct from the kill-switch **control** net; redaction protects LLM context, not local forensics (stated, not silent).
+- Envelope v0 is **extended (new optional fields) never broken** — with exactly one ratified break, the `exit` widening in Decision 1, taken at task 1.3 and closed there; `id` stays per-command (= `tool_use_id` on the L2 path); P2 adds `session_id`+`seq` as new optional fields; offsets live in a separate table keyed by `id`, not embedded.
+- **Manifold never alters a command.** P0 proved a `PreToolUse` rewrite bypasses CC's permission rules; from P1 v2 on, `tool_input.command` is **read-only** — legitimate for classification, never for rewriting. The archived P0 classifier is reused for tokenizing only; its `Decision::Rewrite` path ships nowhere.
+- **Store-before-shape:** nothing is ever elided from output that has not first been persisted recoverably. A failed store write means shape nothing. The store is **raw**, written content-first with `meta.json` as the atomic commit marker; **redaction is applied at READ time** — to the hook replacement and to every MCP tool response — never to the stored bytes.
+- Kill-switch + fail-open protect every phase; `uninstall` (both binaries) + `manifoldd stop`/force-kill = the full off-switch. Shaping and MCP recovery are independently disableable.
+- **Two decoupled execution paths:** CC's Bash-tool calls run through the P1 PostToolUse hook (CC executes the command itself); the P2 daemon owns only its own PTY sessions. The P1 hook path is never torn out — a wedged daemon degrades only daemon-owned sessions, CC keeps working.
+- Full raw buffer on disk = a **data** recoverability net distinct from the kill-switch **control** net; redaction protects LLM context, not local forensics (stated, not silent). **P1 v2 bound:** on the L2 path the store holds only what CC handed the hook — if CC pre-truncates (probe 1.0 P1), "full" means "everything the hook received", and recovering what CC itself dropped waits for P2's PTY ownership. Never claim more than the mechanism delivers.
 - Two standing drift checks: the cross-version job (1.10, recurring) and the PTY re-validation (2.6, gating).
 
 ## Parallelization summary
@@ -54,12 +56,12 @@ Codename **Manifold**: the terminal layer that treats the AI coding agent as its
 
 **Highest-value opportunities to prioritize:**
 1. **P2 — `2.7 ∥ 2.9(a/b) ∥ 2.11` after 2.6 clears (~4–5d, single largest win).** Three read-only consumers of the frozen VT grid, on the critical path.
-2. **P1 — `1.4a-d` 2-way split + `1.5` concurrent (~2–2.5d + ~1.5–2.5d).** Preceded by the 1.4-pre PTY-escape fixture pre-step and the `ShapedResult` interface freeze.
+2. **P1 — `1.4a-d` 2-way split + the `1.3-mcp`/`1.5` track concurrent (~2–2.5d + ~1.5–2.5d).** Preceded by the 1.4-pre PTY-escape fixture pre-step and a double interface freeze: `ShapeOpts`/`ShapedResult` **and** the `crates/protocol::buf` store layout (`mfd` writes it, `mfd-mcp` reads it).
 3. **P2 — `2.1 ∥ 2.2` (~1–2d, on the critical path).** Two cheap disjoint spikes that unblock the entire daemon.
-4. **P1 — FIXTURE track (1.1→1.2 + 1.9a) ∥ CORE track (1.3→1.4) (~2–3d).**
+4. **P1 — FIXTURE track (1.1→1.2→1.4-pre + 1.9a) ∥ CONTRACT track (1.0→1.3) ∥ OVERHEAD (1.0-oh) (~2–3d).**
 
 **Gate-discipline reminders (non-negotiable):**
 - **2.6-first.** Never start 2.7/2.9/2.11 concurrent with or before the 2.6 PTY re-validation blocker, even though their Deps list only 2.5 — 2.6 gates them in spirit.
 - **No gate-jumping.** Nothing from P1 (including "free" 1.1 corpus curation) starts before the §0.8 GO; nothing from P2 (spikes or daemon code) starts before §12 clears — and 1.11's dogfood outcome is itself a §12 criterion; no P4 item is built on dependency-readiness, only on observed dogfooding pain.
-- **Interface freezes before every fan-out:** `ShapedResult` before the 1.4/1.5 fan-out; 2.4's `pty.rs` interface before 2.13; 3.1's transport schema before the P3 UI split.
+- **Interface freezes before every fan-out, and each freeze is an OWNED TASK, not an instruction:** P1 task **1.3f** freezes `ShapeOpts`/`ShapedResult`, the `crates/protocol::buf` layout, and every manifest edit in one commit before the Wave-2 fan-out (1.3-mcp/1.5/1.4a-d) — after which only 1.3f's owner touches a manifest; 2.4's `pty.rs` interface before 2.13; 3.1's transport schema before the P3 UI split.
 - **Keep dangerous chains serial:** multi-session keystroke routing (3.1→3.2→3.3→3.4b) and persistence→multi-client→sync (4.1→4.2→4.3).
