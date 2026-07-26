@@ -45,9 +45,13 @@
   script (the workspace's standard release output).
 
 .EXAMPLE
-  pwsh ./run.ps1 -Arm as-is
-  pwsh ./run.ps1 -Arm defender-exclusion
-  pwsh ./run.ps1 -MatchedUnmatched
+  Verified working under Windows PowerShell 5.1 (pwsh/PowerShell 7 is not installed on this
+  machine -- do not assume it is on a dev box):
+    powershell.exe -File .\run.ps1 -Arm as-is
+    powershell.exe -File .\run.ps1 -Arm defender-exclusion
+    powershell.exe -File .\run.ps1 -MatchedUnmatched
+  Also runs as `.\run.ps1 ...` from an interactive Windows PowerShell 5.1 session in this
+  directory.
 #>
 [CmdletBinding()]
 param(
@@ -56,10 +60,18 @@ param(
     [ValidateSet('as-is', 'defender-exclusion', 'signed')]
     [string]$Arm = 'as-is',
     [switch]$MatchedUnmatched,
-    [string]$MfdPath = (Join-Path $PSScriptRoot '..\..\target\release\mfd.exe')
+    [string]$MfdPath
 )
 
 $ErrorActionPreference = 'Stop'
+
+# $PSScriptRoot is not reliably populated yet when a param() default value expression is
+# evaluated on Windows PowerShell 5.1 (observed: "Join-Path : Cannot bind argument to
+# parameter 'Path' because it is an empty string" at bind time) -- resolve the default in
+# the body instead, where $PSScriptRoot is guaranteed set.
+if (-not $MfdPath) {
+    $MfdPath = Join-Path $PSScriptRoot '..\..\target\release\mfd.exe'
+}
 
 # ---------------------------------------------------------------------------
 # P4-gated matched/unmatched plan (no measurement -- see .DESCRIPTION).
@@ -69,7 +81,7 @@ if ($MatchedUnmatched) {
     Write-Host "P4 has not landed at the time this scaffold was built (2026-07-26)."
     Write-Host ""
     Write-Host "Intended plan once P4 lands and 'if' is confirmed honored on the installed CC version:"
-    Write-Host "  matched command   (hook registered with e.g. \`"if\`": \`"Bash(git *)\`"): git log --oneline -20"
+    Write-Host '  matched command   (hook registered with e.g. "if": "Bash(git *)"): git log --oneline -20'
     Write-Host "    -> measure identically to the 'as-is' arm below (the hook DOES spawn)."
     Write-Host "  unmatched command (falls outside the registered prefix allowlist): curl https://example.com"
     Write-Host "    -> not measurable by direct binary invocation: the whole point of a matched 'if'"
@@ -130,7 +142,7 @@ switch ($Arm) {
             Write-Host "Arm 'defender-exclusion' SKIPPED: no Windows Defender path exclusion detected for $MfdPath."
             Write-Host "Manual step (this script deliberately does not do this -- policy-gated, dev-only mitigation):"
             Write-Host "  Add-MpPreference -ExclusionPath '$MfdPath'"
-            Write-Host "Re-run 'pwsh ./run.ps1 -Arm defender-exclusion' after adding the exclusion to get real numbers."
+            Write-Host "Re-run '.\run.ps1 -Arm defender-exclusion' after adding the exclusion to get real numbers."
             exit 0
         }
         Write-Host "Defender exclusion confirmed present for $MfdPath -- measuring."
@@ -140,7 +152,7 @@ switch ($Arm) {
         if (-not $signed) {
             Write-Host "Arm 'signed' SKIPPED: $MfdPath does not carry a valid Authenticode signature."
             Write-Host "This lands with task 1.8 (Azure Trusted Signing wired into the release pipeline)."
-            Write-Host "Re-run 'pwsh ./run.ps1 -Arm signed' against a signed build to get real numbers."
+            Write-Host "Re-run '.\run.ps1 -Arm signed' against a signed build to get real numbers."
             exit 0
         }
         Write-Host "Valid Authenticode signature confirmed on $MfdPath -- measuring."
@@ -153,6 +165,14 @@ switch ($Arm) {
 # (crates/mfd/tests/fixtures/post-payload-sample.json, CC 2.1.220) with the
 # bulk padded into tool_response.stdout, since that is where a real large
 # command's output lives.
+#
+# Padded as MANY newline-delimited lines, not one unbroken line: crates/shape/src/lib.rs
+# only shapes input that is either >200 lines (LINE_THRESHOLD) or >16 KiB AND has more
+# lines than HEAD_LINES+TAIL_LINES (80+80=160) to leave a gap to elide. A single ~30 KB
+# line trips the byte threshold but has exactly 1 line, so shape() falls back to
+# byte-identical passthrough and `mfd hook post` prints nothing -- the measured path
+# would silently skip shaping and serialization entirely. This generator produces
+# hundreds of short lines so the real shaping path is what gets timed.
 # ---------------------------------------------------------------------------
 function New-PostPayloadJson {
     param([int]$TargetBytes = 30KB)
@@ -179,25 +199,54 @@ function New-PostPayloadJson {
     }
 
     $baseBytes = [Text.Encoding]::UTF8.GetByteCount(($obj | ConvertTo-Json -Depth 6 -Compress))
-    $padLen = [Math]::Max(0, $TargetBytes - $baseBytes)
-    $obj.tool_response.stdout = ('x' * $padLen)
+    $padTarget = [Math]::Max(0, $TargetBytes - $baseBytes)
+
+    $lines = New-Object System.Collections.Generic.List[string]
+    $builtLen = 0
+    $i = 0
+    while ($builtLen -lt $padTarget) {
+        $line = "line {0:D4}: sample shaped-command output filler for the 1.0-oh payload" -f $i
+        $lines.Add($line)
+        $builtLen += $line.Length + 1
+        $i++
+    }
+    $obj.tool_response.stdout = [string]::Join("`n", $lines)
+
     return ($obj | ConvertTo-Json -Depth 6 -Compress)
 }
 
 $payloadJson = New-PostPayloadJson
-$payloadPath = Join-Path $PSScriptRoot 'postonly-payload-30k.json'
+$payloadPath = Join-Path $env:TEMP 'mfd-postonly-payload-30k.json'
 [IO.File]::WriteAllText($payloadPath, $payloadJson, [Text.UTF8Encoding]::new($false))
 Write-Host "payload bytes: $((Get-Item $payloadPath).Length)"
 
 $mfdFwd = $MfdPath -replace '\\', '/'
 $payloadFwd = $payloadPath -replace '\\', '/'
-$bashCmd = "`"$mfdFwd`" hook post < `"$payloadFwd`""
+# No inner quoting needed: neither path contains a space (Git Bash's own install path is
+# the only one that does, and it is never interpolated inside this inner command string).
+$bashCmd = "$mfdFwd hook post < $payloadFwd"
 $label = "bash -c 'mfd hook post < 30k' (CC-realistic, arm=$Arm)"
+
+# Validate once, before any timed loop, that this payload actually exercises shaping --
+# `mfd hook post` prints an empty stdout (fail-open passthrough) when nothing was shaped,
+# and an empty/broken payload would be silently indistinguishable from a working one.
+Write-Host "validating: does this payload actually get shaped (non-empty stdout expected)..."
+$validateOut = & $BashPath -c $bashCmd 2>$null
+if (-not $validateOut) {
+    Write-Error "mfd hook post produced EMPTY stdout for this payload -- shaping was not exercised (fail-open passthrough). This payload does not exceed crates/shape/src/lib.rs's thresholds; do not trust any timing measured against it."
+    exit 1
+}
+Write-Host "validation OK: $($validateOut.Length) chars of shaped JSON on stdout (shaping path exercised)."
 
 if ($hyperfine) {
     Write-Host "hyperfine found -- using it."
-    $resultsFile = Join-Path $PSScriptRoot "postonly-$Arm-results.md"
-    & hyperfine --warmup $Warmup --runs $Runs `
+    $resultsFile = Join-Path $env:TEMP "mfd-postonly-$Arm-results.md"
+    # -N: hyperfine shlex-parses this command string itself and execs it directly, with NO
+    # extra shell layer of its own -- so the process tree is exactly bash.exe -> mfd.exe,
+    # matching CC's real invocation and the PowerShell-loop fallback below. Without -N,
+    # hyperfine would wrap this in its own default shell, adding a THIRD process layer and
+    # measuring something CC does not do.
+    & hyperfine -N --warmup $Warmup --runs $Runs `
         --export-markdown $resultsFile `
         --command-name $label `
         "`"$BashPath`" -c `"$bashCmd`""
@@ -206,9 +255,11 @@ if ($hyperfine) {
 }
 
 # ---------------------------------------------------------------------------
-# No hyperfine on PATH: PowerShell timing-loop fallback per 1.0-oh's acceptance
-# ("if absent, implement an equivalent PowerShell timing loop n>=50 warm with
-# mean/median/min").
+# No hyperfine on PATH: implemented PowerShell timing-loop fallback (n>=50 warm,
+# mean/median/min) as the documented substitute -- see the team-lead task assignment for
+# 1.0-oh, which asked for this specific fallback when hyperfine is unavailable. The
+# process tree this times is identical to the hyperfine -N branch above: PowerShell's
+# call operator spawns $BashPath directly (bash.exe -> mfd.exe), no extra shell layer.
 # ---------------------------------------------------------------------------
 Write-Host "hyperfine not found on PATH -- using the PowerShell timing-loop fallback."
 
@@ -242,7 +293,7 @@ $row = [PSCustomObject]@{
 }
 $row | Format-Table -AutoSize
 
-$resultsFile = Join-Path $PSScriptRoot "postonly-$Arm-results.md"
+$resultsFile = Join-Path $env:TEMP "mfd-postonly-$Arm-results.md"
 @"
 | Command | Mean [ms] | Median [ms] | Min [ms] | Max [ms] | N | Warmup |
 |:---|---:|---:|---:|---:|---:|---:|
