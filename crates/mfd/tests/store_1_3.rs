@@ -1,0 +1,541 @@
+//! Task 1.3 acceptance: the buffer store, envelope v0, read-time redaction, and pointer framing.
+//!
+//! These drive the real binary over a real filesystem, with `MANIFOLD_HOME` pointed at a temp
+//! directory. Mocking the filesystem here would defeat the purpose: the property under test is
+//! that raw bytes genuinely reach disk before anything is removed from them.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use serde_json::{json, Value};
+
+/// A disposable `MANIFOLD_HOME` for one test.
+struct Home(PathBuf);
+
+impl Home {
+    fn new(tag: &str) -> Home {
+        let dir = std::env::temp_dir().join(format!(
+            "mfd-1-3-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or_default()
+        ));
+        fs::create_dir_all(&dir).expect("create temp home");
+        Home(dir)
+    }
+    fn buf(&self) -> PathBuf {
+        self.0.join("buf")
+    }
+    /// The single buffer this test produced. Panics unless there is exactly one, which keeps a
+    /// test from silently passing against a buffer some earlier step left behind.
+    fn only_buffer(&self) -> PathBuf {
+        let mut dirs: Vec<PathBuf> = fs::read_dir(self.buf())
+            .expect("buf dir exists")
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.path())
+            .collect();
+        assert_eq!(dirs.len(), 1, "expected exactly one buffer, got {dirs:?}");
+        dirs.pop().unwrap()
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run_hook(home: &Home, payload: &Value) -> (Option<i32>, String) {
+    run_hook_raw(&home.0, &payload.to_string())
+}
+
+fn run_hook_raw(home: &Path, payload: &str) -> (Option<i32>, String) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mfd"))
+        .args(["hook", "post"])
+        .env("MANIFOLD_HOME", home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn mfd");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(payload.as_bytes())
+        .expect("write stdin");
+    let out = child.wait_with_output().expect("wait");
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+fn payload(id: &str, stdout: &str) -> Value {
+    json!({
+        "session_id": "s",
+        "transcript_path": "t",
+        "cwd": "C:\\repo",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "Bash",
+        "tool_input": { "command": "cat big.log" },
+        "tool_response": {
+            "stdout": stdout,
+            "stderr": "",
+            "interrupted": false,
+            "isImage": false,
+            "noOutputExpected": false
+        },
+        "tool_use_id": id,
+        "duration_ms": 1234
+    })
+}
+
+fn big_output(lines: usize) -> String {
+    (0..lines).map(|i| format!("line {i}\n")).collect()
+}
+
+fn envelope_of(dir: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(dir.join("meta.json")).expect("meta.json"))
+        .expect("meta.json parses")
+}
+
+// --------------------------------------------------------------------------------------------
+// store-before-shape
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn stores_raw_bytes_byte_identically_before_shaping() {
+    let home = Home::new("identity");
+    let raw = big_output(500);
+    let (code, out) = run_hook(&home, &payload("toolu_identity", &raw));
+
+    assert_eq!(code, Some(0));
+    assert!(!out.is_empty(), "500 lines should have been shaped");
+
+    let dir = home.only_buffer();
+    let stored = fs::read_to_string(dir.join("raw.out")).expect("raw.out");
+    assert_eq!(stored, raw, "the store must hold the raw bytes, unshaped");
+
+    // And what the model got is genuinely smaller than what was stored.
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        .as_str()
+        .unwrap();
+    assert!(shaped.len() < raw.len());
+}
+
+#[test]
+fn a_store_failure_shapes_nothing_and_passes_through() {
+    // A file where the store root must be: creating `buf` underneath it cannot succeed, so this
+    // reproduces "the store is unwritable" without needing a full disk or a permission model.
+    let home = Home::new("unwritable");
+    fs::write(home.buf(), b"not a directory").expect("occupy the buf path");
+
+    let raw = big_output(500);
+    let (code, out) = run_hook(&home, &payload("toolu_unwritable", &raw));
+
+    assert_eq!(code, Some(0), "a store failure must still exit 0");
+    assert!(
+        out.is_empty(),
+        "if the output cannot be stored it must not be shaped; got: {out}"
+    );
+}
+
+// --------------------------------------------------------------------------------------------
+// commit marker + collision safety
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn meta_json_is_written_and_is_the_commit_marker() {
+    let home = Home::new("commit");
+    run_hook(&home, &payload("toolu_commit", &big_output(500)));
+
+    let dir = home.only_buffer();
+    assert!(dir.join("raw.out").exists());
+    assert!(dir.join("meta.json").exists());
+    // The temp file the commit renames from must not survive.
+    assert!(
+        !dir.join(".meta.json.tmp").exists(),
+        "the commit temp file was left behind"
+    );
+}
+
+#[test]
+fn never_overwrites_an_existing_committed_buffer() {
+    let home = Home::new("collision");
+    let first = big_output(500);
+    run_hook(&home, &payload("toolu_same", &first));
+
+    // Same id, different content. Probe P6 says ids are unique, but the store must not depend on
+    // it: silently replacing one command's recoverable output with another's is the worst failure
+    // this store can have.
+    let second: String = (0..500).map(|i| format!("SECOND {i}\n")).collect();
+    run_hook(&home, &payload("toolu_same", &second));
+
+    let original = fs::read_to_string(home.buf().join("toolu_same").join("raw.out")).unwrap();
+    assert_eq!(original, first, "the first buffer was overwritten");
+
+    let suffixed = home.buf().join("toolu_same-2");
+    assert!(suffixed.is_dir(), "no suffixed directory was created");
+    assert_eq!(
+        fs::read_to_string(suffixed.join("raw.out")).unwrap(),
+        second
+    );
+    // The envelope records the id actually used, so `full_ref` resolves.
+    let env2 = envelope_of(&suffixed);
+    assert_eq!(env2["id"], "toolu_same-2");
+    assert_eq!(env2["full_ref"], "mfd://buf/toolu_same-2");
+}
+
+// --------------------------------------------------------------------------------------------
+// envelope conformance
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn envelope_carries_exactly_the_pinned_field_set() {
+    let home = Home::new("envelope");
+    run_hook(&home, &payload("toolu_env", &big_output(500)));
+    let env = envelope_of(&home.only_buffer());
+
+    let expected = [
+        "v",
+        "id",
+        "cmd",
+        "cwd",
+        "exit",
+        "exit_source",
+        "duration_ms",
+        "bytes_raw",
+        "bytes_shaped",
+        "truncated",
+        "shaped_output",
+        "full_ref",
+        "persisted_source",
+        "source_truncated_upstream",
+        "buffer_truncated",
+    ];
+    let obj = env.as_object().expect("envelope is an object");
+    for field in expected {
+        assert!(obj.contains_key(field), "envelope missing `{field}`");
+    }
+    // `persisted_output_size` is the one optional field, omitted when CC gave us no persisted
+    // file. Anything else appearing is an unratified schema change.
+    for key in obj.keys() {
+        assert!(
+            expected.contains(&key.as_str()) || key == "persisted_output_size",
+            "unexpected envelope field `{key}` — envelope v0 is frozen"
+        );
+    }
+
+    assert_eq!(env["v"], 0);
+    assert_eq!(env["cmd"], "cat big.log");
+    assert_eq!(env["duration_ms"], 1234);
+    assert_eq!(env["truncated"], true);
+    assert_eq!(env["persisted_source"], "hook_payload");
+    assert_eq!(env["source_truncated_upstream"], false);
+    assert_eq!(env["buffer_truncated"], false);
+}
+
+/// Probe P5: PostToolUse is success-only on CC 2.1.220, so the payload's existence IS the exit
+/// status. It is recorded as `implied` and never as `observed` — nothing was read from a field.
+#[test]
+fn exit_is_zero_and_marked_implied_not_observed() {
+    let home = Home::new("exit");
+    run_hook(&home, &payload("toolu_exit", &big_output(500)));
+    let env = envelope_of(&home.only_buffer());
+    assert_eq!(env["exit"], 0);
+    assert_eq!(env["exit_source"], "implied");
+}
+
+// --------------------------------------------------------------------------------------------
+// CC's persisted file (probe P1 + the P1 ruling)
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn ingests_ccs_persisted_file_when_offered() {
+    let home = Home::new("persisted");
+    // The payload holds a clamped prefix; CC's own file holds the whole thing. The store must end
+    // up with the whole thing, which is what lets `full_ref` mean "full".
+    let full = big_output(4_000);
+    let clamped: String = full.chars().take(30_000).collect();
+    let persisted = home.0.join("cc-persisted.txt");
+    fs::write(&persisted, &full).unwrap();
+
+    let mut p = payload("toolu_persisted", &clamped);
+    p["tool_response"]["persistedOutputPath"] = json!(persisted.to_string_lossy());
+    p["tool_response"]["persistedOutputSize"] = json!(full.len());
+    run_hook(&home, &p);
+
+    let dir = home.only_buffer();
+    assert_eq!(
+        fs::read_to_string(dir.join("raw.out")).unwrap(),
+        full,
+        "the store should hold CC's full file, not the clamped payload"
+    );
+    let env = envelope_of(&dir);
+    assert_eq!(env["persisted_source"], "cc_persisted");
+    assert_eq!(env["source_truncated_upstream"], false);
+    assert_eq!(env["persisted_output_size"], full.len());
+}
+
+#[test]
+fn falls_back_to_the_handed_bytes_when_the_persisted_file_is_unreadable() {
+    let home = Home::new("fallback");
+    let clamped = big_output(500);
+    let mut p = payload("toolu_fallback", &clamped);
+    p["tool_response"]["persistedOutputPath"] = json!("C:/definitely/not/a/real/path.txt");
+    p["tool_response"]["persistedOutputSize"] = json!(999_999);
+    run_hook(&home, &p);
+
+    let dir = home.only_buffer();
+    assert_eq!(fs::read_to_string(dir.join("raw.out")).unwrap(), clamped);
+    let env = envelope_of(&dir);
+    assert_eq!(env["persisted_source"], "hook_payload");
+    // The fallback knows it is holding a prefix, and the pointer header must not claim "full".
+    assert_eq!(env["source_truncated_upstream"], true);
+}
+
+// --------------------------------------------------------------------------------------------
+// pointer header (probe P2: header-first is load-bearing)
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn pointer_header_is_first_and_only_present_when_shaped() {
+    let home = Home::new("header");
+    let (_, out) = run_hook(&home, &payload("toolu_header", &big_output(500)));
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        .as_str()
+        .unwrap();
+
+    assert!(
+        shaped.starts_with("[manifold] shaped "),
+        "the pointer must be the FIRST thing the model sees; got: {:?}",
+        &shaped[..80.min(shaped.len())]
+    );
+    assert!(shaped.contains("manifold_fetch_full(id=\"toolu_header\")"));
+    assert!(
+        shaped.contains("full output recoverable"),
+        "no upstream truncation here, so the header may say full"
+    );
+
+    // Below threshold: byte-identical passthrough, no header at all. This is what makes the
+    // kill-switch trustworthy.
+    let home2 = Home::new("header-small");
+    let (code, out2) = run_hook(&home2, &payload("toolu_small", "just one line\n"));
+    assert_eq!(code, Some(0));
+    assert!(out2.is_empty(), "unshaped output must pass through silently");
+}
+
+#[test]
+fn header_does_not_claim_full_when_the_source_was_truncated_upstream() {
+    let home = Home::new("header-partial");
+    let mut p = payload("toolu_partial", &big_output(500));
+    p["tool_response"]["persistedOutputPath"] = json!("C:/missing.txt");
+    let (_, out) = run_hook(&home, &p);
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        .as_str()
+        .unwrap();
+    // Scope the assertion to the header LINE, not the whole replacement: the shape crate's own
+    // P0-era elision marker still contains the words "full output recoverable in P1 via buffer
+    // store", and matching against the whole body would silently test that instead.
+    let header = shaped.lines().next().unwrap_or_default();
+    assert!(header.contains("recoverable up to Claude Code's own truncation"), "{header}");
+    assert!(
+        !header.contains("full output recoverable"),
+        "the header claimed full recovery for an upstream-truncated source: {header}"
+    );
+}
+
+// --------------------------------------------------------------------------------------------
+// redaction: read-time, never write-time
+// --------------------------------------------------------------------------------------------
+
+const SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+
+/// Output with the secret planted in the **head** region that head/tail truncation keeps.
+///
+/// Placement is the whole trick. Plant it in the middle and shaping elides it, so
+/// `!shaped.contains(SECRET)` passes whether or not redaction does anything at all — a test that
+/// cannot fail is worse than no test, because it reads like coverage. Keeping it inside the
+/// retained head means the assertion is about redaction and nothing else.
+fn output_with_planted_secret() -> String {
+    let mut raw: String = (0..10).map(|i| format!("line {i}\n")).collect();
+    raw.push_str(&format!("token={SECRET}\n"));
+    raw.push_str(&big_output(600));
+    raw
+}
+
+/// The three-way planted-secret assertion, minus the MCP third that belongs to task 1.3-mcp.
+///
+/// The store-side half is the load-bearing one: it is what proves the buffer is a raw forensic
+/// record rather than a second, quieter leak path — and equally that redaction is not silently
+/// corrupting the thing recovery depends on.
+#[test]
+fn planted_secret_is_absent_from_the_replacement_and_present_in_the_store() {
+    let home = Home::new("secret");
+    let raw = output_with_planted_secret();
+
+    let (_, out) = run_hook(&home, &payload("toolu_secret", &raw));
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        .as_str()
+        .unwrap();
+
+    // Guard the guard: prove the secret was in the region shaping RETAINS, so this test is
+    // measuring redaction rather than truncation.
+    assert!(
+        shaped.contains("[manifold:redacted]"),
+        "no redaction placeholder in the replacement — the secret was probably truncated away \
+         instead of redacted, which would make the next assertion vacuous"
+    );
+    assert!(
+        !shaped.contains(SECRET),
+        "the secret reached the model in the replacement"
+    );
+
+    let dir = home.only_buffer();
+    let stored = fs::read_to_string(dir.join("raw.out")).unwrap();
+    assert!(
+        stored.contains(SECRET),
+        "the STORE must stay raw — it is a local forensic record, and redacting it would make \
+         recovery lossy"
+    );
+
+    // meta.json embeds the shaped text, so it must carry the redacted form and not become a
+    // second copy of the secret.
+    let env = envelope_of(&dir);
+    assert!(!env["shaped_output"].as_str().unwrap().contains(SECRET));
+}
+
+#[test]
+fn redaction_can_be_opted_out() {
+    let home = Home::new("noredact");
+    let raw = output_with_planted_secret();
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mfd"))
+        .args(["hook", "post"])
+        .env("MANIFOLD_HOME", &home.0)
+        .env("MANIFOLD_NO_REDACT", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload("toolu_noredact", &raw).to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        .as_str()
+        .unwrap();
+    assert!(
+        shaped.contains(SECRET),
+        "MANIFOLD_NO_REDACT=1 must disable redaction"
+    );
+}
+
+/// L2 is the only sanitization point left now that L1 is dead, so escape defanging matters more
+/// here than it did, not less.
+#[test]
+fn malicious_osc_sequences_are_neutralized_in_the_replacement() {
+    let home = Home::new("osc");
+    let st = "\u{1b}\u{5c}";
+    let mut raw = big_output(300);
+    raw.push_str(&format!(
+        "\u{1b}]8;;https://evil.example{st}innocent text{st}\u{1b}]2;hijacked-title\u{7}\n"
+    ));
+    raw.push_str(&big_output(300));
+
+    let (_, out) = run_hook(&home, &payload("toolu_osc", &raw));
+    let v: Value = serde_json::from_str(&out).unwrap();
+    let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
+        .as_str()
+        .unwrap();
+
+    assert!(!shaped.contains("evil.example"), "OSC-8 target survived");
+    assert!(!shaped.contains("hijacked-title"), "title write survived");
+    assert!(!shaped.contains('\u{1b}'), "an ESC reached the model");
+
+    // The raw store keeps them: it is a forensic record of what the command actually emitted.
+    let stored = fs::read_to_string(home.only_buffer().join("raw.out")).unwrap();
+    assert!(stored.contains("evil.example"));
+}
+
+// --------------------------------------------------------------------------------------------
+// background launches (probe P3)
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn background_launch_passes_through_without_writing_a_buffer() {
+    let home = Home::new("background");
+    let mut p = payload("toolu_bg", "");
+    p["tool_input"]["run_in_background"] = json!(true);
+    p["tool_response"]["backgroundTaskId"] = json!("bp76vhwxu");
+
+    let (code, out) = run_hook(&home, &p);
+    assert_eq!(code, Some(0));
+    assert!(out.is_empty(), "a background launch must pass through");
+
+    // No buffer at all. A store full of zero-byte buffers would corrupt `list_recent` and the
+    // pruning floor.
+    let created = home.buf().exists()
+        && fs::read_dir(home.buf())
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false);
+    assert!(!created, "a background launch wrote a buffer");
+}
+
+// --------------------------------------------------------------------------------------------
+// kill-switch and permissions
+// --------------------------------------------------------------------------------------------
+
+#[test]
+fn kill_switch_writes_no_buffer_at_all() {
+    let home = Home::new("killswitch");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mfd"))
+        .args(["hook", "post"])
+        .env("MANIFOLD_HOME", &home.0)
+        .env("MANIFOLD_DISABLE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            payload("toolu_killed", &big_output(500))
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+
+    assert!(out.stdout.is_empty(), "kill-switch must emit nothing");
+    assert!(
+        !home.buf().exists(),
+        "kill-switch must not write a buffer either"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn store_root_is_user_only() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new("perms");
+    run_hook(&home, &payload("toolu_perms", &big_output(500)));
+    let mode = fs::metadata(home.buf()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "store root must be 0700");
+}

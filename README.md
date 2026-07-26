@@ -41,6 +41,32 @@ Several pre-P0 "verified" facts were falsified live. The corrected list (evidenc
 - **Windows gotcha:** bare `npm`/`npx`/`tsc` don't resolve under CreateProcess (PATHEXT) — `mfd exec` retries with extensions.
 - **Phase gates are hard:** §0.8 returned NO-GO for L1 → per the roadmap this is a hard stop, no iterating in place. Nothing from Phase 1 starts until P1 is re-scoped around L2-only + MCP and the owner signs off.
 
+## Local data: what Manifold keeps on your machine
+
+Manifold's PostToolUse hook writes the **raw, unredacted** output of every Bash command it sees to
+`~/.manifold/buf/<tool_use_id>/` before it shapes anything. That store is what makes shaping safe:
+nothing is removed from the model's view that has not first been made recoverable. It is worth
+stating plainly rather than burying:
+
+- **The store is raw on purpose.** Redaction is applied on the way *out* — to the replacement the
+  model reads, and to every MCP recovery response — never on the way in. A store that were both
+  byte-identical to its source and redacted cannot exist, and a lossy forensic record is not a
+  forensic record. The one guarantee redaction makes is precise: Manifold never re-introduces a
+  secret through a path of its own making.
+- **This is not a new exposure class.** Claude Code already persists full, unredacted tool output
+  to disk in the same trust domain: every hook payload carries a `transcript_path`, and above
+  ~30 KB CC writes the complete output to its own `tool-results/` file. Manifold is duplicating an
+  existing local record, not creating the first one. That is a reason to be unsurprised, not a
+  reason to be careless — so it is disclosed here rather than implied.
+- **Bounds.** 8 MiB per buffer, tail-truncated with a marker when exceeded. Directory quota and
+  pruning arrive in task 1.7. On Unix the store is created `0700`; on Windows the default
+  `%USERPROFILE%` ACLs already restrict it to your account.
+- **Controls.** `MANIFOLD_DISABLE=1` turns the hook into a no-op and writes no buffer at all.
+  `MANIFOLD_NO_REDACT=1` disables redaction of the model-facing text. `MANIFOLD_HOME` relocates
+  the store.
+- **Uninstall does not delete it.** Removing your local record is not a decision an uninstaller
+  gets to make silently; `mfd uninstall` prints the path and the command to remove it.
+
 ## Next action
 
 1. **Owner ratifies the P0 gate verdict** (`docs/p0-gate.md`): NO-GO on L1 PreToolUse command rewriting; GO on the L2-only (PostToolUse shaping) + MCP-native re-architecture. This is an owner decision — the memo presents evidence, it does not enact the re-scope.
