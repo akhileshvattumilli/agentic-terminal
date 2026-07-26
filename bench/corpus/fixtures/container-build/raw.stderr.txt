@@ -1,0 +1,138 @@
+#0 building with "desktop-linux" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 358B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/alpine:3.20
+#2 DONE 0.3s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [1/5] FROM docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+#4 resolve docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc 0.0s done
+#4 sha256:25f1d6b1951ac8eb3740558fe94cb83d377bdadf95fd9f98b50d2e1b96130471 0B / 3.63MB 0.2s
+#4 sha256:25f1d6b1951ac8eb3740558fe94cb83d377bdadf95fd9f98b50d2e1b96130471 3.63MB / 3.63MB 0.3s done
+#4 extracting sha256:25f1d6b1951ac8eb3740558fe94cb83d377bdadf95fd9f98b50d2e1b96130471 0.1s done
+#4 DONE 0.4s
+
+#5 [2/5] RUN apk update && apk add --no-cache curl git bash python3 py3-pip
+#5 0.211 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+#5 0.352 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+#5 0.742 v3.20.10-114-ga410d2306e5 [https://dl-cdn.alpinelinux.org/alpine/v3.20/main]
+#5 0.742 v3.20.10-106-gcfb1a4769c3 [https://dl-cdn.alpinelinux.org/alpine/v3.20/community]
+#5 0.742 OK: 24171 distinct packages available
+#5 0.789 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+#5 0.902 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+#5 1.207 (1/39) Installing ncurses-terminfo-base (6.4_p20240420-r2)
+#5 1.223 (2/39) Installing libncursesw (6.4_p20240420-r2)
+#5 1.247 (3/39) Installing readline (8.2.10-r0)
+#5 1.268 (4/39) Installing bash (5.2.26-r0)
+#5 1.322 Executing bash-5.2.26-r0.post-install
+#5 1.324 (5/39) Installing ca-certificates (20260413-r0)
+#5 1.351 (6/39) Installing brotli-libs (1.1.0-r2)
+#5 1.397 (7/39) Installing c-ares (1.33.1-r0)
+#5 1.420 (8/39) Installing libunistring (1.2-r0)
+#5 1.490 (9/39) Installing libidn2 (2.3.7-r0)
+#5 1.513 (10/39) Installing nghttp2-libs (1.62.1-r0)
+#5 1.533 (11/39) Installing libpsl (0.21.5-r1)
+#5 1.550 (12/39) Installing zstd-libs (1.5.6-r0)
+#5 1.595 (13/39) Installing libcurl (8.14.1-r2)
+#5 1.631 (14/39) Installing curl (8.14.1-r2)
+#5 1.654 (15/39) Installing libexpat (2.8.1-r0)
+#5 1.670 (16/39) Installing pcre2 (10.43-r0)
+#5 1.704 (17/39) Installing git (2.45.4-r0)
+#5 2.073 (18/39) Installing git-init-template (2.45.4-r0)
+#5 2.087 (19/39) Installing libbz2 (1.0.8-r6)
+#5 2.103 (20/39) Installing libffi (3.4.6-r0)
+#5 2.118 (21/39) Installing gdbm (1.23-r1)
+#5 2.133 (22/39) Installing xz-libs (5.8.3-r0)
+#5 2.158 (23/39) Installing libgcc (13.2.1_git20240309-r1)
+#5 2.176 (24/39) Installing libstdc++ (13.2.1_git20240309-r1)
+#5 2.273 (25/39) Installing mpdecimal (4.0.0-r0)
+#5 2.297 (26/39) Installing libpanelw (6.4_p20240420-r2)
+#5 2.310 (27/39) Installing sqlite-libs (3.45.3-r3)
+#5 2.396 (28/39) Installing python3 (3.12.13-r0)
+#5 3.319 (29/39) Installing python3-pycache-pyc0 (3.12.13-r0)
+#5 3.793 (30/39) Installing pyc (3.12.13-r0)
+#5 3.805 (31/39) Installing py3-setuptools-pyc (70.3.0-r0)
+#5 3.972 (32/39) Installing py3-pip-pyc (24.0-r2)
+#5 4.267 (33/39) Installing py3-parsing (3.1.2-r1)
+#5 4.294 (34/39) Installing py3-parsing-pyc (3.1.2-r1)
+#5 4.325 (35/39) Installing py3-packaging-pyc (24.0-r1)
+#5 4.351 (36/39) Installing python3-pyc (3.12.13-r0)
+#5 4.364 (37/39) Installing py3-packaging (24.0-r1)
+#5 4.385 (38/39) Installing py3-setuptools (70.3.0-r0)
+#5 4.481 (39/39) Installing py3-pip (24.0-r2)
+#5 4.703 Executing busybox-1.36.1-r31.trigger
+#5 4.706 Executing ca-certificates-20260413-r0.trigger
+#5 4.742 OK: 89 MiB in 53 packages
+#5 DONE 4.9s
+
+#6 [3/5] RUN echo "layer 2: installing more tools" && apk add --no-cache jq nodejs npm
+#6 0.226 layer 2: installing more tools
+#6 0.232 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+#6 0.362 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+#6 0.705 (1/8) Installing oniguruma (6.9.9-r0)
+#6 0.733 (2/8) Installing jq (1.7.1-r0)
+#6 0.768 (3/8) Installing ada-libs (2.7.8-r0)
+#6 0.793 (4/8) Installing libbase64 (0.5.2-r0)
+#6 0.810 (5/8) Installing icu-data-en (74.2-r1)
+#6 0.916 Executing icu-data-en-74.2-r1.post-install
+#6 0.919 *
+#6 0.919 * If you need ICU with non-English locales and legacy charset support, install
+#6 0.919 * package icu-data-full.
+#6 0.919 *
+#6 0.919 (6/8) Installing icu-libs (74.2-r1)
+#6 1.119 (7/8) Installing nodejs (20.15.1-r0)
+#6 2.931 (8/8) Installing npm (10.9.1-r0)
+#6 3.364 Executing busybox-1.36.1-r31.trigger
+#6 3.371 OK: 153 MiB in 61 packages
+#6 DONE 3.6s
+
+#7 [4/5] RUN mkdir -p /app && for i in $(seq 1 15); do echo "generated file $i" > /app/file_$i.txt; done && ls -la /app
+#7 0.380 total 68
+#7 0.380 drwxr-xr-x    2 root     root          4096 Jul 26 22:36 .
+#7 0.380 drwxr-xr-x    1 root     root          4096 Jul 26 22:36 ..
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_1.txt
+#7 0.380 -rw-r--r--    1 root     root            18 Jul 26 22:36 file_10.txt
+#7 0.380 -rw-r--r--    1 root     root            18 Jul 26 22:36 file_11.txt
+#7 0.380 -rw-r--r--    1 root     root            18 Jul 26 22:36 file_12.txt
+#7 0.380 -rw-r--r--    1 root     root            18 Jul 26 22:36 file_13.txt
+#7 0.380 -rw-r--r--    1 root     root            18 Jul 26 22:36 file_14.txt
+#7 0.380 -rw-r--r--    1 root     root            18 Jul 26 22:36 file_15.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_2.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_3.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_4.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_5.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_6.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_7.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_8.txt
+#7 0.380 -rw-r--r--    1 root     root            17 Jul 26 22:36 file_9.txt
+#7 DONE 0.4s
+
+#8 [5/5] RUN echo "final layer" && cat /etc/os-release
+#8 0.251 final layer
+#8 0.251 NAME="Alpine Linux"
+#8 0.251 ID=alpine
+#8 0.251 VERSION_ID=3.20.10
+#8 0.251 PRETTY_NAME="Alpine Linux v3.20"
+#8 0.251 HOME_URL="https://alpinelinux.org/"
+#8 0.251 BUG_REPORT_URL="https://gitlab.alpinelinux.org/alpine/aports/-/issues"
+#8 DONE 0.3s
+
+#9 exporting to image
+#9 exporting layers
+#9 exporting layers 2.7s done
+#9 exporting manifest sha256:523ead0d2807f021a575edeaa133110479b20f3329b45c47ef8490046c296e8d 0.0s done
+#9 exporting config sha256:848c72d1a70f16787574359ef1384937769ca1bef2ea25767b2bdec56244ebc1 done
+#9 exporting attestation manifest sha256:1fa2ff984c4e5430de0d746a84ba4b4a2c059a40b57d25c194ba3ffa7175f7b8 0.0s done
+#9 exporting manifest list sha256:0c456252e631fa657aade01b75a4cac075921e8fa7d351b45176d88550fdc8ac 0.0s done
+#9 naming to docker.io/library/mfd-corpus-fixture:latest done
+#9 unpacking to docker.io/library/mfd-corpus-fixture:latest
+#9 unpacking to docker.io/library/mfd-corpus-fixture:latest 1.0s done
+#9 DONE 3.7s
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/coxdzd98q0ogey2slo4o3384p
