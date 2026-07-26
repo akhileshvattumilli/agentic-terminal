@@ -226,11 +226,10 @@ fn build_envelope(
             .unwrap_or_default()
             .to_string(),
         // Probes P5 + P7: the two events partition Bash outcomes exactly, so a PostToolUse
-        // payload only ever exists for a command that exited 0. That is reasoning about the
-        // platform rather than a value read from the payload, so it is `Implied` — see the
-        // variant's doc comment for why the distinction is worth a field.
+        // payload only ever exists for a command that exited 0. Its arrival IS the observation --
+        // the platform reports success by choosing which event to fire.
         exit: Some(0),
-        exit_source: ExitSource::Implied,
+        exit_source: ExitSource::Observed,
         duration_ms: payload.get("duration_ms").and_then(Value::as_u64),
         bytes_raw: pending.bytes_raw,
         // The body only: the pointer header is Manifold's own framing, not shaped content, and
