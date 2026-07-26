@@ -207,8 +207,12 @@ understate real coverage.
   not something this harness can drive reliably, and on the P5 evidence an interrupted command
   likely does not fire the hook either. Not simulated — a hand-written fixture would assert a
   shape nobody has observed.
-- **The persisted file's lifetime is unmeasured.** Whether CC ever prunes `tool-results/`, and on
-  what schedule, is unknown and bears directly on decision 1 above.
+- **The persisted file's lifetime is partially settled: no pruning observed.** 39 `tool-results`
+  directories exist across this machine's Claude Code projects, with surviving files dating back
+  roughly four weeks, and this probe's own file was intact after six later sessions. That
+  de-risks decision 1 considerably. It is still not a retention *guarantee* — the behavior is
+  undocumented and a future release could add a cleanup policy — so any design reading those
+  files needs a present-check and a fallback, and 1.10 should re-check per version.
 - **Incidental:** in an untrusted workspace, CC ignores `permissions.allow` from a project-local
   `.claude/settings.json` but **still executes that file's hooks**. Not in 1.0's scope; possibly
   relevant to 1.8's install story.

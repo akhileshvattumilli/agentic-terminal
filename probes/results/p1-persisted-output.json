@@ -24,8 +24,13 @@
   ],
   "threshold_conclusion": "Inline stdout is clamped at exactly 30000 chars; persistence engages for total output above roughly that same 30000-char point. Below it there is no truncation and no persistence.",
   "stderr_finding": "tool_response.stderr was EMPTY in every payload captured across all probes. CC folds the child's stderr into tool_response.stdout: `node emit-large.js 5 stderr` writes 5 lines to stderr only, and those lines arrive in stdout with stderr empty. persistedOutputSize is likewise the combined total.",
+  "persisted_file_durability": {
+    "question": "Does CC prune tool-results/, and on what schedule?",
+    "observation": "No pruning observed. 39 tool-results directories exist across this machine's Claude Code projects; the oldest surviving files date to 2026-06-29, roughly four weeks before this probe, and the probe's own 104,036-byte file was still intact after six subsequent sessions.",
+    "conclusion": "Persisted outputs appear to be retained indefinitely on this version. That materially de-risks any design that reads or ingests them.",
+    "caveat": "Absence of pruning over four weeks is not a retention guarantee. It is undocumented behavior that a future CC release could add a cleanup policy to without notice, so a design depending on these files still needs a present-check and a fallback, and 1.10 should re-check per version."
+  },
   "open_unknowns": [
-    "Lifetime of the persisted file — whether CC ever prunes tool-results/, and on what schedule. NOT measured.",
     "persistedOutputPath / persistedOutputSize are undocumented fields; they are absent from the P0-era fixture and could change without notice. 1.10 must pin them per version."
   ]
 }
