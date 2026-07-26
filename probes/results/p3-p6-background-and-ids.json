@@ -1,0 +1,25 @@
+{
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "P3": {
+    "question": "Does PostToolUse fire for run_in_background Bash, and with what tool_response?",
+    "finding": "Fires immediately, with an EMPTY output and a background task id. This is the branch table's third P3 outcome.",
+    "tool_response_observed": {
+      "stdout": "",
+      "stderr": "",
+      "interrupted": false,
+      "isImage": false,
+      "noOutputExpected": false,
+      "backgroundTaskId": "bp76vhwxu"
+    },
+    "model_visible_tool_result": "Command running in background with ID: bp76vhwxu. Output is being written to: %TEMP%\\claude\\<session>\\tasks\\<id>.output. You will be notified when it completes. To check interim output, use Read on that file path.",
+    "poll_tool_correction": "The real output is retrieved later through a separate tool call. On 2.1.220 the model used **TaskOutput**, not BashOutput — the roadmap's 1.8 exclusion list names `BashOutput` and `KillShell` and would therefore miss the tool actually in use. The robust guard is not the tool name at all: detect `tool_response.backgroundTaskId` and passthrough. 1.8 should exclude TaskOutput as well, and 1.3's background-launch detection should key on the field.",
+    "selected_branch": "Background output is OUT OF SCOPE for P1. hook post must detect the background-launch payload shape and passthrough WITHOUT writing an empty buffer."
+  },
+  "P6": {
+    "question": "Is tool_use_id unique within a session and stable across /resume?",
+    "finding": "Unique and stable. Four Bash calls in one session produced four distinct ids; after `claude --resume <session_id>` and a fifth call, all four prior ids were unchanged, the fifth was distinct (5 total, 5 unique), the session_id was unchanged, and the resumed turn appended to the SAME transcript file rather than forking a new one.",
+    "selected_branch": "tool_use_id is the store key and envelope `id` as designed.",
+    "note": "1.3's store write stays collision-safe by construction (create-new-or-suffix, never overwrite a committed buffer) regardless — the roadmap makes this unconditional, and this probe does not relax it."
+  }
+}

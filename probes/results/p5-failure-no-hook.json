@@ -1,0 +1,39 @@
+{
+    "probe":  "P5",
+    "cc_version":  "2.1.220 (Claude Code)",
+    "captured":  "2026-07-26",
+    "finding":  "PostToolUse does not fire for Bash commands that exit non-zero on this CC version. The exit code reaches the model as a literal \u0027Exit code N\u0027 prefix on the tool_result, but no hook payload is produced, so the hook can neither observe nor shape failing-command output.",
+    "method":  "One headless session, five Bash calls mixing zero and non-zero exits. Hook fires counted from captured payloads; ground truth read from the session transcript JSONL (the platform\u0027s own record), never the model\u0027s rendered answer.",
+    "calls":  [
+                  {
+                      "command":  "echo ok-before",
+                      "is_error":  false,
+                      "tool_result_head":  "ok-before",
+                      "posttooluse_fired":  true
+                  },
+                  {
+                      "command":  "exit 7",
+                      "is_error":  true,
+                      "tool_result_head":  "Exit code 7",
+                      "posttooluse_fired":  false
+                  },
+                  {
+                      "command":  "ls /definitely-does-not-exist-manifold-probe",
+                      "is_error":  true,
+                      "tool_result_head":  "Exit code 2\nls: cannot access \u0027/definitely-does-not-exist-manifold-probe\u0027: No such file or directory",
+                      "posttooluse_fired":  false
+                  },
+                  {
+                      "command":  "node C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/fail.js 1",
+                      "is_error":  true,
+                      "tool_result_head":  "Exit code 1\nP5-STDOUT-LINE\nP5-STDERR-LINE: deliberate failure for probe P5",
+                      "posttooluse_fired":  false
+                  },
+                  {
+                      "command":  "echo ok-after",
+                      "is_error":  false,
+                      "tool_result_head":  "ok-after",
+                      "posttooluse_fired":  true
+                  }
+              ]
+}

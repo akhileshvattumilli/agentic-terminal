@@ -1,0 +1,26 @@
+{
+  "probe": "P2",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "question": "Is updatedToolOutput re-processed/re-truncated by CC after the hook returns?",
+  "finding": "Yes. An oversized replacement receives exactly the same treatment as an oversized original: CC persists it to a file and hands the model a <persisted-output> wrapper with a 2KB preview. Only the HEAD of the replacement reaches the model inline.",
+  "method": "A small original (`echo p2-small-original`) so the original itself would not be persisted, replaced by the hook with a 104053-byte body carrying unique markers at head, middle and tail plus self-identifying lines throughout. Survival read from the session transcript JSONL and byte-compared — never from the model's rendered answer.",
+  "replacement_bytes": 104053,
+  "model_visible_tool_result_chars": 2308,
+  "marker_survival_inline": {
+    "MFDP2-HEAD-MARKER": true,
+    "MFDP2-MID-MARKER": false,
+    "MFDP2-TAIL-MARKER": false
+  },
+  "persisted_file": {
+    "bytes": 104052,
+    "contains_all_three_markers": true,
+    "contains_original_output": false,
+    "naming": "named after the tool_use_id (toolu_…​.txt), unlike the pre-hook persist in P1 which used a random stem — suggesting two distinct persist paths, one before the hook and one after the replacement is applied"
+  },
+  "consequences": [
+    "Header-first pointer framing is LOAD-BEARING, not a precaution: a trailing footer is eaten completely, a leading header survives. The roadmap's ruling (b) choice is vindicated on evidence.",
+    "1.6 must cap shaped_output BELOW the persistence threshold (~30000 chars) so our own replacement never triggers the wrapper. Shaping that gets re-truncated to a 2KB preview is shaping we cannot reason about.",
+    "When the hook DOES replace, CC's post-hook persisted file holds our shaped text, not the raw original — so CC's own recovery path cannot be relied on to recover what Manifold elided. A Manifold-owned store remains necessary."
+  ]
+}
