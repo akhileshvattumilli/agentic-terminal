@@ -1,0 +1,47 @@
+{
+  "note": "Each fixture's stdout+stderr are concatenated (stdout first) before matching, matching bench/injected-errors/harness.mjs and mfd's own stdout+stderr shaping unit. Line numbers below are 1-indexed into that concatenated text and are informational (checked at harness run time, not trusted blindly) — what the harness actually asserts is substring presence in the shaped output.",
+  "retention-metric-caveat": "2026-07 review round (MEDIUM-1): retention here is strictly a 'did this EXACT line survive shaping' metric, not 'did the agent lose access to the underlying fact'. Every marker below is tagged information-class: 'unique' means this text (or the fact it carries) appears nowhere else in the fixture, so its loss is a genuine information loss; 'restated' means cargo/jest's own trailing failure-detail block repeats the test name, panic location, and expected/received values elsewhere in the SAME fixture -- verified directly (grepped the raw files), not assumed -- so even when the exact marker line is dropped by shaping, the underlying fact (which test failed and why) remains recoverable from that restated block if it happens to land in a preserved region. 1.4e should not read a 'mid' FAIL on a restated marker as proof an agent would be stuck; it proves only that this literal line is gone. Whether the restated block itself lands in head/tail/dropped is a separate, per-fixture question (documented per fixture below).",
+  "fixtures": [
+    {
+      "name": "cargo-test-long",
+      "source-command": "cargo test --verbose -- --test-threads=1",
+      "description": "240 generated tests (zero-padded names so alphabetical == declaration order), 3 deliberately-wrong assertions at test #10 (early), #120 (mid), #230 (late). Combined stdout+stderr is 288 lines (281 stdout + 7 stderr) — over the current mechanical shape() LINE_THRESHOLD (200), so head=80/tail=80 truncation drops lines 81-208.",
+      "markers": [
+        { "position": "early", "text": "test test_010_marker_early ... FAILED", "expected_line_in_raw": 17, "information-class": "restated", "note": "the running-phase announcement; cargo's own 'failures:' summary (lines ~250-269, inside the preserved tail) restates this test's name, panic location and the MARKER_EARLY tag independently of this line's fate." },
+        { "position": "mid", "text": "test test_120_marker_mid ... FAILED", "expected_line_in_raw": 127, "information-class": "restated", "note": "same restatement applies: cargo's failures summary at ~line 262 independently carries 'MARKER_MID_UNIQUE_TAG_c91e: expected 9 got 5' regardless of whether this specific announcement line survives." },
+        { "position": "late", "text": "test test_230_marker_late ... FAILED", "expected_line_in_raw": 237, "information-class": "restated", "note": "same restatement applies." }
+      ],
+      "why_mid_is_at_risk": "Line 127 falls inside the truncated middle region (81-208) of 288 total lines under the current LINE_THRESHOLD=200/HEAD_LINES=80/TAIL_LINES=80 mechanical backstop, and harness.mjs confirms this EXACT line is dropped. Honest scope (corrected 2026-07 review, MEDIUM-1): this demonstrates literal-line retention loss on a REDUNDANT announcement, not loss of the underlying fact -- cargo's own trailing 'failures:' block (lines ~250-269) independently restates test_120_marker_mid's name and its MARKER_MID_UNIQUE_TAG panic message, and that block sits inside the preserved tail (209-288). An agent would still learn which test failed and why from the tail alone. This fixture is retained in the corpus because 100%-exact-line retention is still a real, useful thing to measure (it is what 1.2's harness literally asserts), but it is not evidence that shaping would strand an agent on this specific case -- bench/tasks/task1-cargo-mid-test-failure (1.9a) is the fixture engineered so the fact itself, not just one redundant line, is genuinely elided."
+    },
+    {
+      "name": "jest-test-long",
+      "source-command": "npx jest --verbose --no-coverage --colors=false",
+      "description": "Same design as cargo-test-long but via jest: 240 generated tests, 3 deliberately-wrong expect() calls at test #10/#120/#230. All output lands on stderr. 298 lines total.",
+      "markers": [
+        { "position": "early", "text": "  × t010_marker_early (1 ms)", "expected_line_in_raw": 11, "information-class": "restated", "note": "jest's own '●' detail heading + code-frame + Expected/Received block later (inside the preserved tail) restates this test's name and failure values independently." },
+        { "position": "mid", "text": "  × t120_marker_mid", "expected_line_in_raw": 121, "information-class": "restated", "note": "verified directly: raw.stderr.txt lines 260-269 (inside the preserved tail, 219-298) contain '● t120_marker_mid', 'Expected: 9', 'Received: 5', and the source code-frame naming t120_marker_mid -- the full fact survives even though this exact '×' line does not." },
+        { "position": "late", "text": "  × t230_marker_late (1 ms)", "expected_line_in_raw": 231, "information-class": "restated", "note": "same restatement applies." }
+      ],
+      "why_mid_is_at_risk": "298 lines total; head=80/tail=80 truncation drops lines 81-218. Line 121 (the mid '×' marker) falls inside that dropped region, and harness.mjs confirms this EXACT line is dropped. Marker text is the exact '× <name>' summary-list line, NOT the bare test name substring, because jest ALSO prints a '● <name>' detail heading + Expected/Received values later (always in the tail, since jest appends its failure-detail block at the end) -- a bare-substring check would spuriously report retention regardless of truncation. Honest scope (corrected 2026-07 review, MEDIUM-1): as with cargo, this proves literal-line loss on a REDUNDANT announcement, not loss of the underlying fact -- the tail's '●' block independently carries the test name, the exact expected/received values (9 vs 5), and a source code-frame. An agent would still learn which test failed and why. bench/tasks/task2-jest-mid-test-failure (1.9a) is the fixture engineered so the fact itself is genuinely elided (three separate jest invocations concatenated, so nothing later restates the middle one)."
+    },
+    {
+      "name": "docker-build-fail",
+      "source-command": "docker build --no-cache --progress=plain -t mfd-injected-docker-fail:latest .",
+      "description": "2-layer Dockerfile: layer 1 echoes a success marker, layer 2 deliberately fails (echo + false). Real docker daemon, real failure. Short output (43 lines) — below the truncation threshold, so both markers are expected to survive; this fixture's job is retention diversity (a real docker failure, not truncation stress).",
+      "markers": [
+        { "position": "early", "text": "MARKER_EARLY_LAYER_OK_9d1c", "expected_line_in_raw": 18, "information-class": "restated", "note": "corrected line number (was 19, the echoed-output line; 18 is the RUN command line itself, the first occurrence). Not unique: appears twice (command echo at 18, its stdout at 19) -- both survive regardless since the whole fixture is well under the truncation threshold." },
+        { "position": "fail-point", "text": "MARKER_FAIL_LAYER_b48e", "expected_line_in_raw": 27, "information-class": "restated", "note": "corrected line number (was 29; 27 is the RUN command line, the first occurrence). Not unique: docker repeats this string across at least 6 lines (command echo, stdout, the ERROR line, the failed-step recap, the Dockerfile-context snippet, and the final 'failed to solve' summary) -- BuildKit's own error reporting is inherently redundant, which is exactly why this fixture needs no truncation-position engineering to be retained." }
+      ],
+      "why_mid_is_at_risk": "N/A — docker build halts at the first failing RUN layer, so there is no reachable 'late' position past the failure; documented honestly rather than fabricating a post-failure marker. Output is short enough (43 lines) that no truncation applies regardless."
+    },
+    {
+      "name": "git-fail",
+      "source-command": "git checkout does-not-exist-branch-xyz-MARKER_GIT_FAIL_a12f",
+      "description": "Real git error (unknown pathspec) in a scratch repo. Single-line stderr; the marker is git's own real error text (the branch name we chose to fail on), not an artificially injected tag.",
+      "markers": [
+        { "position": "only", "text": "MARKER_GIT_FAIL_a12f", "expected_line_in_raw": 1, "information-class": "unique", "note": "the only line in the fixture; there is nothing else to restate it." }
+      ],
+      "why_mid_is_at_risk": "N/A — 1-line output, far below any truncation threshold. Included for command-class diversity (vcs-log/generic error path), not truncation stress."
+    }
+  ]
+}

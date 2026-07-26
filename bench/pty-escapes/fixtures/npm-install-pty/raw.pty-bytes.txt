@@ -1,0 +1,8 @@
+[?9001h[?1004h[?25l[2J[m[H]0;npm[?25h]0;npm install\[?25l[H[?25h|[K[?25l[H[?25h/[K[?25l[H[?25h-[K[?25l[H[?25h\[K[?25l[H[?25h|[K[?25l[H[?25h/[K[?25l[H[?25h-[K[?25l[H[?25h\[K[?25l[H[?25h|[K[?25l[H[?25h/[K[?25l[H[?25h-[K[?25l[H[?25h\[K[?25l[H[?25h|[K[?25l[H[K[?25h/[?25l[H[?25h-[K[?25l[H[?25h\[K[?25l[H[?25h|[K[?25l[H[?25h/[K[?25l[H[?25h-[K[?25l[H[?25h\[K[?25l[H[?25h[K
+added 85 packages, and audited 86 packages in 3s
+[K
+18 packages are looking for funding[K
+  run `npm fund` for details[K
+[K
+found [32m[1m0[m vulnerabilities
+[K

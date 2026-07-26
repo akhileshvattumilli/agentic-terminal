@@ -1,0 +1,1 @@
+{ "name": "npm-install-clean-fixture", "version": "1.0.0", "dependencies": { "chalk": "^5.3.0", "dayjs": "^1.11.13" } }

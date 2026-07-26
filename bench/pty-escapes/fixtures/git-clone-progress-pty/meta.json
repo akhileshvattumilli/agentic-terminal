@@ -1,0 +1,10 @@
+{
+  "source-command": "git clone --progress --depth 30 https://github.com/chalk/chalk C:/Users/AVattumilli/AppData/Local/Temp/pty-chalk-clone",
+  "capture-mode": "pty",
+  "mechanism": "node-pty (ConPTY on Windows)",
+  "cwd": "C:\\Users\\AVattumilli\\agentic-terminal-p1-fixture\\bench\\pty-escapes\\capture",
+  "captured-date": "2026-07-26",
+  "exit-code": 0,
+  "duration_ms": 2009,
+  "bytes": 619
+}

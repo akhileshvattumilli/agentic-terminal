@@ -1,0 +1,8 @@
+{
+  "name": "corpus-checksum-assert",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/tokenizer": "0.0.4"
+  }
+}
