@@ -1,7 +1,7 @@
 ---
 title: Manifold — Agent-Forward Terminal Roadmap
 type: roadmap-index
-status: ready-to-build
+status: p0-complete-no-go-on-l1 — P1 re-scope pending owner ratification (see docs/p0-gate.md)
 tags: [roadmap, manifold, agentic-terminal]
 ---
 
@@ -23,8 +23,8 @@ Codename **Manifold**: the terminal layer that treats the AI coding agent as its
 `P0 spike (GO/NO-GO)` → `P1 headless shaping core (MVP)` → `P2 PTY session daemon` → `P3 supervisor UI` → `P4 gated`. Appendix-A items (ATP protocol publication, LLM-summarization tier, native face/libghostty) are **gate-watch only** in P4 — never resurrected.
 
 ## Phases
-- [[phase-0-steering-shaping-spike]] — **~5.5–8 days, GO/NO-GO gate.** Prove L1/L2 interception shapes real Bash without corrupting shell state, and that token/overhead gains justify building. Minimum-viable wrinkle suite (cd/env/quoting/permission-prompt); pipes+timeouts hard-coded to passthrough. Parallel saving ~0.5–1d.
-- [[phase-1-headless-shaping-core]] — **The true MVP.** One-line install (`curl`/`irm`, npm channel parallel) + `mfd init` shapes every CC session's output; full raw always recoverable; secrets/malicious escapes handled; benchmark proves real task-completion help. Pipe-based, no PTY. Parallel saving ~4–5d (biggest phase).
+- [[phase-0-steering-shaping-spike]] — ✅ **COMPLETE 2026-07-25. Verdict: NO-GO on L1 command rewriting; GO on L2-only + MCP re-architecture** (`docs/p0-gate.md`). Decisive: CC 2.1.220 re-matches permission rules against the rewritten command (live deny bypass); hooks bash-wrapped ~139 ms each (no exec form); no persistent shell across Bash calls. 0.1 scaffold + 0.5 L2 backstop graduate; L1 classifier archived in-tree (58 tests).
+- [[phase-1-headless-shaping-core]] — ⚠️ **NEEDS RE-SCOPE before execution** (assumes L1; see p0-gate.md §Corrections). Original intent: **The true MVP.** One-line install (`curl`/`irm`, npm channel parallel) + `mfd init` shapes every CC session's output; full raw always recoverable; secrets/malicious escapes handled; benchmark proves real task-completion help. Pipe-based, no PTY. Parallel saving ~4–5d (biggest phase).
 - [[phase-2-session-daemon]] — **PTY ownership begins.** `manifoldd` owns interactive sessions; VT grid, OSC133, input-state (3 wedges), L3 MCP tools, asciicast, Codex adapter. Parallel saving ~5–6d (two of the biggest levers).
 - [[phase-3-supervisor-ui]] — **Supervision surface.** Dashboard of every concurrent session, stuck-flagging, live intervention with an automated keystroke-isolation safety test, replay. Parallel saving ~2–3d.
 - [[phase-4-gated]] — **Build only what clears its gate.** Persistence → multi-client → state-diff sync, each gated on real dogfooding pain. Parallel saving ~0d.

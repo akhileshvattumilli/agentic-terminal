@@ -1,7 +1,9 @@
 # Agent-Forward Terminal (codename "Manifold") — Project Package
 
-**State: fully researched + planned, zero code written. Next action: execute Phase 0.**
-Packaged 2026-07-22; **updated 2026-07-24 — tech stack re-decided to a Rust core** (owner efficiency mandate; spec is now v1.1). This folder is a self-contained snapshot — everything a fresh machine/session needs to start building. (Canonical master copies also live in the Obsidian vault under `Projects/Agentic Terminal/`; if the two ever diverge, whichever you actively work from becomes the truth — keep them synced or pick one.)
+**State: PHASE 0 COMPLETE (2026-07-25) — gate verdict: NO-GO on L1 command rewriting, GO on the L2-only + MCP re-architecture. Next action: owner ratifies the verdict, then re-scope Phase 1 before any P1 work starts.**
+Read **`docs/p0-gate.md`** first — it is the authoritative current state: axis-by-axis evidence, what graduates (0.1 scaffold, 0.5 L2 backstop, fixtures/bench), what's archived (the L1 classifier + its 58-test suite), and the corrections any new P1 roadmap must carry. The repo is **local-only by owner mandate: no remotes, never push.** All P0 work is committed (`630d335..`, 36/36 workspace tests green, `cargo test --workspace`).
+
+Packaged 2026-07-22; updated 2026-07-24 (Rust core re-decision, spec v1.1); updated 2026-07-25 (P0 executed + gate memo). (Canonical planning masters also live in the Obsidian vault under `Projects/Agentic Terminal/`; the vault does NOT yet reflect the P0 outcome — this repo is ahead.)
 
 ## What this project is
 
@@ -26,21 +28,30 @@ It intercepts Claude Code's Bash traffic via documented hooks, shapes command ou
    - `stack-efficiency-rust.md` — **(v1.1)** the 3-leg evidence base for the Rust re-decision: hook cold-start latency, crate ecosystem (portable-pty / wezterm-term / avt / rmcp), distribution (cargo-dist + npm), Windows signing
 6. `docs/review-contrarian.md` — the adversarial review (RETHINK → re-sequenced) + resolution note.
 
-## Load-bearing facts (verified — do not re-derive, do not doubt without re-checking)
+## Load-bearing facts — REVISED BY P0 LIVE EVIDENCE (CC 2.1.220/Windows, 2026-07-25)
 
-- **Steering is deterministic, not model-dependent:** Claude Code `PreToolUse` hooks can rewrite tool input via `hookSpecificOutput.updatedInput` (works for Bash; the modified command is what executes), and `PostToolUse` hooks can replace the result the model sees via `hookSpecificOutput.updatedToolOutput`. Verified against code.claude.com/docs/en/hooks (2026-07). Caveat: the permission prompt shows the ORIGINAL command; rewrite applies post-approval.
-- **CC's Bash tool = one persistent shell over pipes (no PTY):** cwd/env persist across calls; `\r`/ANSI arrive raw; output middle-truncated at 30k chars (can drop the error line). Therefore command-wrapping must be **selective** — `cd`/`export`/built-ins pass through untouched or shell state breaks. This is the #1 Phase 0 wrinkle.
-- **Progress bars are TTY-gated:** pipe-captured fixtures under-represent them; Phase 1 shaping fixtures must include PTY-captured output (roadmap task 1.4-pre).
-- **Tech stack is DECIDED: Rust core** (re-decided 2026-07-24 by owner directive — efficiency + lightweight footprint over shipping fluency; spec §10 v1.1 has the full rationale + evidence). Two binaries: `mfd` (CLI + hooks + shaping; no tokio; size-optimized) and `manifoldd` (P2 daemon; tokio; opt-level=3). TypeScript survives ONLY in the P3 browser UI. Hooks MUST be registered in **exec form** (`args` set) with matcher+`if` — this is half the latency win on Windows. Distribution: cargo-dist one-line `curl`/`irm` installer primary; npm channel parallel. Do not reopen without a new owner directive.
-- **Phase gates are hard:** nothing from Phase 1 starts before Phase 0's GO (§0.8); nothing from Phase 2 before Phase 1's exit (§12). Appendix-A deferrals (public "ATP" protocol, LLM summarization tier, native libghostty face) stay deferred — gate-watch only.
+Several pre-P0 "verified" facts were falsified live. The corrected list (evidence in `docs/p0-gate.md` + `bench/overhead/early-findings.md`):
+
+- **`updatedInput` rewriting works — but is UNSAFE:** CC 2.1.220 re-matches Bash permission allow/deny rules against the POST-hook (rewritten) command. An L1 rewrite of a denied command bypassed the deny rule and ran (controlled A/B). This — not the prompt display — is what killed L1. ~~"the permission prompt shows the ORIGINAL command"~~ FALSE in substance.
+- **`updatedToolOutput` (L2) works and is PROVEN live** — marker round-trip through a real session. `tool_response` is an object `{stdout, stderr, interrupted, isImage, noOutputExpected}`; the hook must return the whole object with only the changed fields replaced. This is the load-bearing mechanism for the re-architecture.
+- ~~"CC's Bash tool = one persistent shell"~~ **FALSE on 2.1.220:** cwd and exports do NOT survive across tool calls (verified with kill-switch control arms). The selective-wrapping classifier was built and works (archived), but the state-corruption risk it guards is largely moot on this version.
+- ~~"Hooks MUST be registered in exec form (`args`)"~~ **NO true exec form exists on 2.1.220:** `args` is honored but every hook is still wrapped in `/usr/bin/bash -c` (~139 ms/hook on the dev machine; ~300 ms per command with 2 hooks). Hook command paths MUST use forward slashes on Windows or they silently never fire. There is no `if`-predicate schema field.
+- **Progress bars are TTY-gated — CONFIRMED and stronger than assumed:** in pipe mode `npm install` emits 546 bytes; only docker-build and git-log were big enough for mechanical shaping to pay (−50% / −44%). The P1 token thesis must be re-validated against pipe-mode reality.
+- **Rust core: VALIDATED (axis e).** 34 ms direct hook with a 30 KB payload against a ~30 ms machine spawn floor; zero-dep hand-rolled classifier (see `crates/mfd/spikes/parser-eval.md` — all four parser crates rejected). Keep Rust; do not reopen.
+- **Windows gotcha:** bare `npm`/`npx`/`tsc` don't resolve under CreateProcess (PATHEXT) — `mfd exec` retries with extensions.
+- **Phase gates are hard:** §0.8 returned NO-GO for L1 → per the roadmap this is a hard stop, no iterating in place. Nothing from Phase 1 starts until P1 is re-scoped around L2-only + MCP and the owner signs off.
 
 ## Next action
 
-Run **Phase 0** (~5.5–8 days): a minimal `mfd` CLI + PreToolUse rewrite hook + PostToolUse backstop, measured against the wrinkle suite (cd/env persistence, quoting, permission-prompt behavior) and 5 canonical noisy commands. It is a deliberate GO/NO-GO gate — it can kill or confirm the project for a week's cost. Overhead threshold: added latency ≤ max(200 ms, 10% of raw median). Everything is specified in `docs/roadmap/phase-0-steering-shaping-spike.md`.
+1. **Owner ratifies the P0 gate verdict** (`docs/p0-gate.md`): NO-GO on L1 PreToolUse command rewriting; GO on the L2-only (PostToolUse shaping) + MCP-native re-architecture. This is an owner decision — the memo presents evidence, it does not enact the re-scope.
+2. **Re-scope Phase 1**: `docs/roadmap/phase-1-headless-shaping-core.md` assumes L1 exists and is now partially invalid. Rewrite it around L2 + MCP, carrying the four corrections in `docs/p0-gate.md` §Corrections (bash-wrapper overhead pricing, pipe-mode token re-validation, CC-version behavior tracking, `updatedToolOutput` as the shaping vehicle with an MCP server for full-buffer recovery).
+3. Then execute the revised Phase 1.
+
+Open loose ends: no `ANTHROPIC_API_KEY` on the dev machine (token numbers are from the pinned local tokenizer, flagged PROVISIONAL — `bench/canonical/measure/measure-tokens.mjs` auto-upgrades to the real `count_tokens` API when a key is set); the literal interactive permission-prompt UI was never observed (headless `permission_denials` evidence only — needs a human at an interactive session if it ever matters).
 
 ## Kickoff prompt for a fresh agent session
 
-> Read README.md, docs/spec.md, docs/roadmap/_roadmap.md, and docs/roadmap/phase-0-steering-shaping-spike.md in this folder. The project is fully planned; do not re-litigate settled decisions (spec Appendix A + roadmap "Decisions resolved" — including the 2026-07-24 Rust re-decision). Begin executing Phase 0 as specified: set up the cargo workspace per the layout in _roadmap.md (crates/mfd + crates/shape stubs, size-profile release settings committed from day 1, hooks registered in exec form) and implement the spike tasks in dependency order, treating §0.8 as a hard GO/NO-GO gate before any Phase 1 work.
+> Read README.md, then docs/p0-gate.md (authoritative current state), then docs/spec.md and docs/roadmap/_roadmap.md. Phase 0 is COMPLETE with a NO-GO on L1 command rewriting and a GO on the L2-only + MCP re-architecture; do not re-litigate settled decisions (spec Appendix A, the 2026-07-24 Rust re-decision, or the P0 gate evidence). The repo is local-only: never push, never add remotes. If the owner has ratified the gate verdict, the next task is re-scoping docs/roadmap/phase-1-headless-shaping-core.md around L2-only + MCP per docs/p0-gate.md §Corrections; produce the revised P1 roadmap for owner review before writing any Phase 1 code. Build/test: `export PATH="$HOME/.cargo/bin:$PATH"; cargo test --workspace` (36 tests, all green as of 2026-07-25).
 
 ## Provenance
 
