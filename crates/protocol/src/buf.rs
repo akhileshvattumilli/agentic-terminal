@@ -69,7 +69,28 @@ pub fn ensure_root(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Is `id` safe to use as a single path component?
+///
+/// `tool_use_id` comes from the payload, and the store joins it straight onto the root, so it is
+/// an untrusted string in a filesystem position. Every id observed on CC 2.1.220 looks like
+/// `toolu_01PDcvwku5k8Qr47NXWoynDV`, so a strict allowlist costs nothing and forecloses the whole
+/// class: `..` walking out of the store, an absolute path replacing the root, a drive-relative
+/// prefix on Windows, a NUL byte, or a nested path quietly creating directories elsewhere.
+///
+/// Deny-by-default, the same posture the P0 classifier took: anything unrecognized is refused
+/// rather than sanitized, because a rewritten id would no longer match the `full_ref` the model
+/// was handed.
+pub fn is_safe_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
 /// Path of a buffer directory for an id (no I/O, no existence check).
+///
+/// Callers must have checked [`is_safe_id`] first; [`reserve_dir`] does.
 pub fn dir_for(root: &Path, id: &str) -> PathBuf {
     root.join(id)
 }
@@ -97,6 +118,12 @@ pub fn read_envelope(dir: &Path) -> io::Result<Envelope> {
 /// reuse: it is either this same write retrying or the debris of a crashed one, and in neither
 /// case does it hold data anyone can read.
 pub fn reserve_dir(root: &Path, id: &str) -> io::Result<(PathBuf, String)> {
+    if !is_safe_id(id) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "tool_use_id is not usable as a path component",
+        ));
+    }
     for attempt in 0..1_000 {
         let candidate_id = if attempt == 0 {
             id.to_string()
@@ -149,7 +176,7 @@ pub fn list_committed(root: &Path, limit: usize) -> io::Result<Vec<(PathBuf, Env
             .unwrap_or(std::time::UNIX_EPOCH);
         found.push((mtime, dir, envelope));
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|entry| std::cmp::Reverse(entry.0));
     Ok(found
         .into_iter()
         .take(limit)
@@ -194,6 +221,7 @@ mod tests {
             source_truncated_upstream: false,
             buffer_truncated: false,
             error_summary: None,
+            is_interrupt: None,
         }
     }
 

@@ -81,7 +81,7 @@ pub fn store_raw(payload: &Value, response: &Value, raw: &str) -> io::Result<Pen
     let persisted_path = response
         .get("persistedOutputPath")
         .and_then(Value::as_str)
-        .filter(|p| !p.is_empty());
+        .filter(|p| is_plausible_persisted_path(Path::new(p)));
     let persisted_output_size = response.get("persistedOutputSize").and_then(Value::as_u64);
 
     let (bytes, persisted_source, source_truncated_upstream) = match persisted_path {
@@ -163,6 +163,30 @@ pub fn reserve_meta_only(payload: &Value) -> io::Result<PendingBuffer> {
 /// Write `meta.json` — the commit marker — making the record visible to readers.
 pub fn commit(pending: &PendingBuffer, envelope: &Envelope) -> io::Result<()> {
     buf::commit(&pending.dir, envelope)
+}
+
+/// Does this look like a path Claude Code would have written a persisted tool result to?
+///
+/// The value arrives in the payload and the hook then opens it, so it is an untrusted path used
+/// for a read. Two cheap checks keep that honest:
+///
+/// - **absolute**, because a relative path would resolve against whatever cwd the hook inherited
+///   and could name something entirely unrelated to the command that ran;
+/// - **inside a `tool-results` directory**, which is CC's own layout for these files
+///   (`<project>/<session-id>/tool-results/<name>`), observed in probe P1.
+///
+/// A path failing either check is not an error — the caller falls back to the bytes the hook was
+/// handed, exactly as it does when the file is unreadable. That fallback is what makes depending
+/// on an undocumented field acceptable, and it applies just as well to a field whose *value*
+/// looks wrong as to one that is missing.
+///
+/// This is a plausibility check, not a security boundary: the payload comes from Claude Code, and
+/// anything able to forge it already has more direct options than making `mfd` read a file.
+fn is_plausible_persisted_path(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .components()
+            .any(|c| c.as_os_str().eq_ignore_ascii_case("tool-results"))
 }
 
 /// Read a file, stopping one byte past the cap so the overflow is detectable without loading a

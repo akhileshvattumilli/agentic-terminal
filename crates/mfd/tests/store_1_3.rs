@@ -224,19 +224,25 @@ fn envelope_carries_exactly_the_pinned_field_set() {
     for field in expected {
         assert!(obj.contains_key(field), "envelope missing `{field}`");
     }
-    // Two optional fields, each omitted when it does not apply: `persisted_output_size` when CC
-    // gave us no persisted file, and `error_summary` on anything that is not a failure record.
-    // Anything else appearing is an unratified schema change — see
-    // docs/envelope-v0-forward-compat.md, which is explicit that adding a field means updating
-    // this list in the same commit, so a schema change is a visible decision and not an accident.
+    // The required list above is spelled out literally so a rename shows up as a test diff. The
+    // optional list comes from the type itself, since those fields are absent from a success
+    // record and cannot be checked by presence. Anything in neither list is an unratified schema
+    // change — see docs/envelope-v0-forward-compat.md, which is explicit that adding a field
+    // means updating these lists in the same commit, so it is a visible decision and not an
+    // accident.
     for key in obj.keys() {
         assert!(
             expected.contains(&key.as_str())
-                || key == "persisted_output_size"
-                || key == "error_summary",
+                || protocol::Envelope::OPTIONAL_FIELDS.contains(&key.as_str()),
             "unexpected envelope field `{key}` — envelope v0 is frozen"
         );
     }
+    // And the literal list must not drift from the type's own.
+    assert_eq!(
+        expected.as_slice(),
+        protocol::Envelope::FIELDS,
+        "Envelope::FIELDS and this test's list disagree"
+    );
 
     assert_eq!(env["v"], 0);
     assert_eq!(env["cmd"], "cat big.log");
@@ -248,15 +254,19 @@ fn envelope_carries_exactly_the_pinned_field_set() {
 }
 
 /// Probes P5 + P7: the two events partition Bash outcomes exactly, so a PostToolUse payload only
-/// ever exists for a command that exited 0. That makes `exit: 0` an observation by partition,
-/// not a guess — hence `observed`.
+/// ever exists for a command that exited 0.
+///
+/// That conclusion is reasoning about the platform rather than a value read from the payload, so
+/// it is recorded as `implied` — observed-by-partition implies `Implied`. A consumer can trust an
+/// `observed` code as far as it trusts the child, and an `implied` one only as far as it trusts
+/// that the partition still holds.
 #[test]
-fn exit_is_zero_and_observed_by_partition() {
+fn exit_is_zero_and_implied_by_partition() {
     let home = Home::new("exit");
     run_hook(&home, &payload("toolu_exit", &big_output(500)));
     let env = envelope_of(&home.only_buffer());
     assert_eq!(env["exit"], 0);
-    assert_eq!(env["exit_source"], "observed");
+    assert_eq!(env["exit_source"], "implied");
     // A success record has no error summary; its absence is what tells a reader `raw.out` exists.
     assert!(env.get("error_summary").is_none());
 }
@@ -272,7 +282,11 @@ fn ingests_ccs_persisted_file_when_offered() {
     // up with the whole thing, which is what lets `full_ref` mean "full".
     let full = big_output(4_000);
     let clamped: String = full.chars().take(30_000).collect();
-    let persisted = home.0.join("cc-persisted.txt");
+    // Mirror CC's real layout (`<project>/<session-id>/tool-results/<name>`): the hook only reads
+    // a persisted path that looks like one of CC's own files.
+    let persisted_dir = home.0.join("session-abc").join("tool-results");
+    fs::create_dir_all(&persisted_dir).unwrap();
+    let persisted = persisted_dir.join("b2u53si0i.txt");
     fs::write(&persisted, &full).unwrap();
 
     let mut p = payload("toolu_persisted", &clamped);
@@ -297,7 +311,10 @@ fn falls_back_to_the_handed_bytes_when_the_persisted_file_is_unreadable() {
     let home = Home::new("fallback");
     let clamped = big_output(500);
     let mut p = payload("toolu_fallback", &clamped);
-    p["tool_response"]["persistedOutputPath"] = json!("C:/definitely/not/a/real/path.txt");
+    // Plausible shape (absolute, under a tool-results directory) but the file is not there, so
+    // this exercises the unreadable-file fallback rather than the path-shape rejection.
+    p["tool_response"]["persistedOutputPath"] =
+        json!("C:/definitely/not/a/real/session/tool-results/gone.txt");
     p["tool_response"]["persistedOutputSize"] = json!(999_999);
     run_hook(&home, &p);
 
@@ -345,7 +362,7 @@ fn pointer_header_is_first_and_only_present_when_shaped() {
 fn header_does_not_claim_full_when_the_source_was_truncated_upstream() {
     let home = Home::new("header-partial");
     let mut p = payload("toolu_partial", &big_output(500));
-    p["tool_response"]["persistedOutputPath"] = json!("C:/missing.txt");
+    p["tool_response"]["persistedOutputPath"] = json!("C:/missing/tool-results/gone.txt");
     let (_, out) = run_hook(&home, &p);
     let v: Value = serde_json::from_str(&out).unwrap();
     let shaped = v["hookSpecificOutput"]["updatedToolOutput"]["stdout"]
@@ -650,4 +667,119 @@ fn a_failure_record_cannot_overwrite_a_committed_buffer() {
     let env = envelope_of(&home.buf().join("toolu_shared-2"));
     assert_eq!(env["id"], "toolu_shared-2");
     assert_eq!(env["exit"], 1);
+}
+
+// --------------------------------------------------------------------------------------------
+// Conformance over the committed task-1.0 probe fixtures
+// --------------------------------------------------------------------------------------------
+
+/// Drive every live-captured probe fixture through the real hook and assert the envelope never
+/// falls back to `exit_source: "unavailable"`.
+///
+/// This is the assertion that would have caught a missing failure branch. If `hook post` stopped
+/// recognizing the failure event, or the `Exit code N` parse broke, those payloads would either
+/// produce no record at all or a record admitting it does not know the exit status — and both are
+/// visible here in a way that reading the code is not.
+///
+/// The fixtures are the contract's own evidence, so this keeps the shipped behavior and the
+/// documented platform contract pinned to the same bytes.
+#[test]
+fn every_probe_fixture_yields_a_known_exit_status() {
+    let fixtures = [
+        ("post-payload-sample.json", true),
+        ("post-payload-large.json", true),
+        ("post-payload-stderr-only.json", true),
+        ("post-failure-payload-small.json", true),
+        ("post-failure-payload-large.json", true),
+        // A background launch is the one payload that legitimately produces no record: it is a
+        // launch acknowledgement, not a finished command.
+        ("post-payload-background.json", false),
+    ];
+
+    for (name, expect_record) in fixtures {
+        let home = Home::new(&format!("conf-{}", name.replace('.', "-")));
+        let text = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(name),
+        )
+        .unwrap_or_else(|e| panic!("read {name}: {e}"));
+
+        let (code, _) = run_hook_raw(&home.0, &text);
+        assert_eq!(code, Some(0), "{name}: hook did not exit 0");
+
+        let records: Vec<PathBuf> = fs::read_dir(home.buf())
+            .map(|d| {
+                d.filter_map(|e| e.ok())
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        if !expect_record {
+            assert!(records.is_empty(), "{name}: expected no record, got {records:?}");
+            continue;
+        }
+        assert_eq!(records.len(), 1, "{name}: expected one record, got {records:?}");
+
+        let env = envelope_of(&records[0]);
+        let source = env["exit_source"].as_str().unwrap_or("<missing>");
+        assert_ne!(
+            source, "unavailable",
+            "{name}: the exit status was not determined. Either the success/failure partition \
+             stopped being recognized, or the `Exit code N` parse broke."
+        );
+        assert!(
+            source == "observed" || source == "implied",
+            "{name}: unexpected exit_source {source:?}"
+        );
+        if source == "observed" {
+            assert!(env["exit"].is_i64(), "{name}: observed but no exit value");
+        }
+    }
+}
+
+/// `tool_use_id` lands in a filesystem path, so a hostile one must be refused outright rather
+/// than sanitized -- a rewritten id would no longer match the `full_ref` handed to the model.
+#[test]
+fn a_path_traversing_tool_use_id_is_refused() {
+    for hostile in ["../escape", "..", "a/b", "C:/abs", "with space", ""] {
+        let home = Home::new("traversal");
+        let mut p = payload("placeholder", &big_output(500));
+        p["tool_use_id"] = json!(hostile);
+
+        let (code, out) = run_hook(&home, &p);
+        assert_eq!(code, Some(0), "id {hostile:?}: must still exit 0");
+        assert!(
+            out.is_empty(),
+            "id {hostile:?}: output that cannot be stored must not be shaped"
+        );
+        // Nothing was created anywhere under the store root.
+        let created = fs::read_dir(home.buf())
+            .map(|mut d| d.next().is_some())
+            .unwrap_or(false);
+        assert!(!created, "id {hostile:?}: something was written to the store");
+    }
+}
+
+/// A `persistedOutputPath` that is not plausibly one of CC's own tool-result files is ignored,
+/// falling back to the handed bytes -- the same degradation as an unreadable file.
+#[test]
+fn an_implausible_persisted_path_falls_back_instead_of_being_read() {
+    let home = Home::new("badpath");
+    let decoy = home.0.join("decoy.txt");
+    fs::write(&decoy, "SHOULD-NOT-BE-INGESTED").unwrap();
+
+    let clamped = big_output(500);
+    let mut p = payload("toolu_badpath", &clamped);
+    // Absolute and readable, but nowhere near CC's tool-results layout.
+    p["tool_response"]["persistedOutputPath"] = json!(decoy.to_string_lossy());
+    run_hook(&home, &p);
+
+    let dir = home.only_buffer();
+    let stored = fs::read_to_string(dir.join("raw.out")).unwrap();
+    assert!(!stored.contains("SHOULD-NOT-BE-INGESTED"), "an arbitrary path was read");
+    assert_eq!(stored, clamped);
+    assert_eq!(envelope_of(&dir)["persisted_source"], "hook_payload");
 }

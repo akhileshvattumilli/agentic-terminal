@@ -11,13 +11,14 @@
     "model_visible_form": "CC's <persisted-output> wrapper reporting 891.7KB, with our shaped text as its preview",
     "envelope": {
       "exit": 0,
-      "exit_source": "observed",
+      "exit_source": "implied",
       "bytes_raw": 913137,
       "bytes_shaped": 9642,
       "truncated": true,
       "persisted_source": "cc_persisted"
     },
     "raw_out_present": true,
+    "exit_source_note": "Recorded as implied on the success path: observed-by-partition implies Implied, because nothing was read from a field. The failure case below is observed, since Exit code N is genuinely parsed.",
     "verdict": "The ingest path works live. The hook payload could only have held 30,000 chars, yet the store holds 913,137 bytes because CC's persisted file was copied during the hook window. This is the P1 ruling working end to end: full_ref genuinely means full."
   },
 

@@ -181,6 +181,9 @@ fn record_failure(payload: &Value) {
         source_truncated_upstream: false,
         buffer_truncated: false,
         error_summary: Some(summarize_error(error)),
+        // Without this a reader cannot tell a cancelled command from one whose error line simply
+        // would not parse: both land on `exit: null` with `Unavailable`.
+        is_interrupt: payload.get("is_interrupt").and_then(Value::as_bool),
     };
     let _ = store::commit(&pending, &envelope);
 }
@@ -223,17 +226,25 @@ fn build_envelope(
             .unwrap_or_default()
             .to_string(),
         // Probes P5 + P7: the two events partition Bash outcomes exactly, so a PostToolUse
-        // payload only ever exists for a command that exited 0. Its arrival is an observation of
-        // success by partition, not an inference about it.
+        // payload only ever exists for a command that exited 0. That is reasoning about the
+        // platform rather than a value read from the payload, so it is `Implied` — see the
+        // variant's doc comment for why the distinction is worth a field.
         exit: Some(0),
-        exit_source: ExitSource::Observed,
+        exit_source: ExitSource::Implied,
         duration_ms: payload.get("duration_ms").and_then(Value::as_u64),
         bytes_raw: pending.bytes_raw,
         // The body only: the pointer header is Manifold's own framing, not shaped content, and
         // counting it here would overstate what shaping produced.
         bytes_shaped: replacement_body.len() as u64,
         truncated,
-        shaped_output: replacement_body.to_string(),
+        // Only when shaping actually changed something. On a passthrough the "shaped output" is
+        // just the input again, and storing a second copy of it next to `raw.out` would double
+        // the store's size to say nothing.
+        shaped_output: if truncated {
+            replacement_body.to_string()
+        } else {
+            String::new()
+        },
         full_ref: Envelope::full_ref_for(&pending.id),
         persisted_source: pending.persisted_source,
         persisted_output_size: pending.persisted_output_size,
@@ -242,6 +253,7 @@ fn build_envelope(
         // Success records have no error summary; its absence is what distinguishes them from a
         // meta-only failure record, which has no `raw.out` beside it.
         error_summary: None,
+        is_interrupt: None,
     }
 }
 
@@ -285,7 +297,7 @@ fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

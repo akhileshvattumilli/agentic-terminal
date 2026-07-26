@@ -153,17 +153,51 @@ pub fn defang_escapes(text: &str) -> Cow<'_, str> {
         }
         match chars.peek().map(|&(_, c)| c) {
             // OSC / DCS / SOS / PM / APC: everything up to ST (ESC \) or BEL is a payload the
-            // terminal would interpret. Drop the introducer and the payload together.
+            // terminal would interpret, so a *terminated* sequence is dropped whole.
+            //
+            // The scan is bounded, and that bound is load-bearing rather than tidy. An earlier
+            // version consumed to end-of-input when the terminator never arrived, so a single
+            // stray `ESC ]` — routine when a binary gets cat'ed, or when a program is killed
+            // mid-title-write — silently deleted the entire rest of the output while the pointer
+            // header still announced "full output recoverable". It was also a gift to hostile
+            // output: two bytes to suppress everything after them.
+            //
+            // Two rules prevent that. A raw newline ends the scan, because real OSC/DCS payloads
+            // never contain one. And an unterminated payload is EMITTED rather than dropped:
+            // uncertain text is data we have no licence to delete, and only a properly closed
+            // sequence has proven itself an instruction to the terminal.
             Some(']') | Some('P') | Some('X') | Some('^') | Some('_') => {
                 chars.next();
-                while let Some((_, c)) = chars.next() {
-                    if c == '\u{7}' {
-                        break;
+                let mut payload = String::new();
+                let mut terminated = false;
+                loop {
+                    match chars.peek().map(|&(_, c)| c) {
+                        None => break,
+                        Some('\u{7}') => {
+                            chars.next();
+                            terminated = true;
+                            break;
+                        }
+                        // Deliberately NOT consumed: the newline belongs to the surrounding text.
+                        Some('\n') => break,
+                        Some('\u{1b}') => {
+                            chars.next();
+                            if chars.peek().map(|&(_, c)| c) == Some('\\') {
+                                chars.next();
+                                terminated = true;
+                                break;
+                            }
+                            // A bare ESC inside the payload: drop the ESC itself and keep going,
+                            // so it can never reach the terminal even on the emit path below.
+                        }
+                        Some(c) => {
+                            chars.next();
+                            payload.push(c);
+                        }
                     }
-                    if c == '\u{1b}' && chars.peek().map(|&(_, c)| c) == Some('\\') {
-                        chars.next();
-                        break;
-                    }
+                }
+                if !terminated {
+                    out.push_str(&payload);
                 }
             }
             // A bare ESC, or one starting a CSI/other sequence: drop only the ESC itself so the
@@ -275,6 +309,38 @@ mod tests {
         // The legitimate visible text must remain.
         assert!(out.contains("click me"));
         assert!(out.contains("done"));
+    }
+
+    /// Regression: an UNTERMINATED introducer must not eat the rest of the output.
+    ///
+    /// A stray `ESC ]` arises ordinarily — cat a binary, or kill a program mid-title-write — and
+    /// is two bytes of output-suppression otherwise. The original scan ran to end-of-input, so
+    /// everything after it vanished while the pointer header still promised full recovery.
+    #[test]
+    fn an_unterminated_osc_does_not_swallow_the_rest_of_the_output() {
+        let body: String = (0..200).map(|i| format!("important line {i}\n")).collect();
+        let hostile = format!("\u{1b}]0;never-closed{body}");
+
+        let out = defang_escapes(&hostile);
+
+        assert!(
+            out.len() > body.len() / 2,
+            "an unterminated OSC collapsed {} bytes to {}",
+            hostile.len(),
+            out.len()
+        );
+        assert!(out.contains("important line 199"), "the tail was eaten");
+        assert!(out.contains("important line 0"), "the head was eaten");
+        assert!(!out.contains('\u{1b}'), "an ESC survived: {out:?}");
+    }
+
+    /// The newline bound on its own: a real OSC payload never contains one, so a newline ends the
+    /// scan and everything past it is ordinary text.
+    #[test]
+    fn an_unterminated_osc_stops_at_the_first_newline() {
+        let out = defang_escapes("\u{1b}]0;title-never-closed\nplain text after\n");
+        assert!(out.contains("plain text after"));
+        assert!(!out.contains('\u{1b}'));
     }
 
     #[test]

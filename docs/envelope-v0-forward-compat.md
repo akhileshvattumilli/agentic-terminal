@@ -14,9 +14,18 @@ last break. No code changes here.
 
 ## The v0 field set as shipped in 1.3
 
-`v`, `id`, `cmd`, `cwd`, `exit`, `exit_source`, `duration_ms`, `bytes_raw`, `bytes_shaped`,
-`truncated`, `shaped_output`, `full_ref`, `persisted_source`, `source_truncated_upstream`,
-`buffer_truncated`, and the optional `persisted_output_size`.
+Required (`Envelope::FIELDS`): `v`, `id`, `cmd`, `cwd`, `exit`, `exit_source`, `duration_ms`,
+`bytes_raw`, `bytes_shaped`, `truncated`, `shaped_output`, `full_ref`, `persisted_source`,
+`source_truncated_upstream`, `buffer_truncated`.
+
+Optional, omitted when they do not apply (`Envelope::OPTIONAL_FIELDS`): `persisted_output_size`,
+and — on failure records only — `error_summary` and `is_interrupt`.
+
+The failure-record fields were added at the end of 1.3f, deliberately while the freeze owner still
+held the freeze, rather than being left for the MCP track to bolt on. **After that commit the
+freeze is final**: both lists live on the type, the conformance test rejects anything in neither,
+and adding a field is a ratified schema decision rather than a consequence of adding a struct
+member.
 
 ## What Phase 2 will need, checked one at a time
 

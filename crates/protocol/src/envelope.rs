@@ -21,19 +21,21 @@ pub const ENVELOPE_VERSION: u32 = 0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExitSource {
-    /// The exit status is known, by either of the two routes the L2 surface provides:
-    ///
-    /// - **read**: parsed from `Exit code N` on the first line of a `PostToolUseFailure`
-    ///   payload's `error`, or a P2 PTY child's actual wait status;
-    /// - **observed by partition**: probes P5 and P7 established that `PostToolUse` and
-    ///   `PostToolUseFailure` partition Bash outcomes exactly, with no overlap and no gap. A
-    ///   `PostToolUse` payload therefore *only* exists for a command that exited 0, so its
-    ///   arrival is an observation of success rather than a guess about it.
-    ///
-    /// The partition is a property of the platform, so it is on the 1.10 cross-version watch
-    /// list: a CC release that let failures reach `PostToolUse` would make `exit: 0` wrong here
-    /// without changing a single field.
+    /// Read from a real field or a documented format: parsed from `Exit code N` on the first line
+    /// of a `PostToolUseFailure` payload's `error`, or a P2 PTY child's actual wait status.
     Observed,
+    /// Deduced from platform behavior rather than read anywhere.
+    ///
+    /// **Observed-by-partition ⇒ `Implied`.** Probes P5 and P7 established that `PostToolUse` and
+    /// `PostToolUseFailure` partition Bash outcomes exactly, so a `PostToolUse` payload only ever
+    /// exists for a command that exited 0 — but that conclusion is reasoning about the platform,
+    /// not a value anybody read out of the payload. The distinction is the whole point of
+    /// recording provenance: a consumer can trust an `Observed` code as far as it trusts the
+    /// child, and an `Implied` one only as far as it trusts that the partition still holds.
+    ///
+    /// Which is why the partition sits on the 1.10 cross-version watch list: a CC release letting
+    /// failures reach `PostToolUse` would make `exit: 0` wrong here without changing a field.
+    Implied,
     /// Derived from output content or heuristics. **Nothing in P1 may produce this.** A guessed
     /// exit code is worse than a null one, because a consumer cannot tell it is a guess.
     Inferred,
@@ -127,6 +129,17 @@ pub struct Envelope {
     /// which is the same store-raw/redact-on-read rule the buffer follows.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error_summary: Option<String>,
+
+    /// Whether the command was interrupted rather than having failed on its own. Present only on
+    /// failure records, mirroring `is_interrupt` from the `PostToolUseFailure` payload.
+    ///
+    /// It is carried because it is the *only* thing that distinguishes "this command was killed"
+    /// from "this command failed" once the exit code is absent — and an interrupt is exactly the
+    /// case that produces `exit: null` with [`ExitSource::Unavailable`], so without this field a
+    /// reader cannot tell a cancelled command from one whose error line we simply could not
+    /// parse. Nothing in P1 branches on it; it exists so the record is not ambiguous.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub is_interrupt: Option<bool>,
 }
 
 /// Parse `Exit code N` from the first line of a `PostToolUseFailure` payload's `error`.
@@ -170,6 +183,14 @@ impl Envelope {
         "source_truncated_upstream",
         "buffer_truncated",
     ];
+
+    /// Fields that are omitted when they do not apply, rather than serialized as null.
+    ///
+    /// Kept beside [`Self::FIELDS`] so the conformance test can reject anything in neither list.
+    /// **The freeze is final after task 1.3f**: adding to either list is a schema change and must
+    /// be a deliberate, ratified decision, not a side effect of adding a struct member.
+    pub const OPTIONAL_FIELDS: &'static [&'static str] =
+        &["persisted_output_size", "error_summary", "is_interrupt"];
 
     /// `mfd://buf/<id>` — the only place this string is constructed.
     pub fn full_ref_for(id: &str) -> String {
