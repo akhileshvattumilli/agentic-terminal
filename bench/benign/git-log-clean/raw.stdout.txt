@@ -1,0 +1,15 @@
+8c38f13 Task 1.1: corpus freeze + 6-class taxonomy (pipe-mode, checksummed)
+4fb3005 P1 re-scope v2: L2-only + MCP per p0-gate §Corrections; contrarian-hardened (U1-U4, I1-I9)
+03081dd docs: update README + roadmap to post-P0 state
+f1a1360 gitignore generated bench payload
+e82de5d P0 task 0.8: GO/NO-GO gate memo — NO-GO on L1, GO on L2-only re-architecture
+f40cfae P0 tasks 0.6+0.7: measurement results
+fde58ce P0 task 0.5: L2 PostToolUse backstop
+31c15d0 P0 task 0.4: classifier + L1 rewrite
+624ebef P0 task 0.6 (measure): token-count runner, dual backend
+4a32d8a P0 task 0.3: shell-parser feasibility spike
+d199ef9 P0 task 0.6 (capture): docker-build fixture captured on retry
+5acf30f P0 task 0.6 (capture): canonical command fixtures
+203d3d1 P0 task 0.7 (scaffold): spawn-bench harness vs 0.1 stub
+5d07288 P0 task 0.2: wrinkle fixtures
+630d335 P0 task 0.1: scaffold, kill-switch, fail-open, stubs + live hook verification

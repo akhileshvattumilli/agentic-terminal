@@ -1,0 +1,46 @@
+{
+  "note": "Each fixture's stdout+stderr are concatenated (stdout first) before matching, matching bench/injected-errors/harness.mjs and mfd's own stdout+stderr shaping unit. Line numbers below are 1-indexed into that concatenated text and are informational (checked at harness run time, not trusted blindly) — what the harness actually asserts is substring presence in the shaped output.",
+  "fixtures": [
+    {
+      "name": "cargo-test-long",
+      "source-command": "cargo test --verbose -- --test-threads=1",
+      "description": "240 generated tests (zero-padded names so alphabetical == declaration order), 3 deliberately-wrong assertions at test #10 (early), #120 (mid), #230 (late). 280 total lines — over the current mechanical shape() LINE_THRESHOLD (200), so head=80/tail=80 truncation drops lines 81-200.",
+      "markers": [
+        { "position": "early", "text": "test test_010_marker_early ... FAILED", "expected_line_in_raw": 17 },
+        { "position": "mid", "text": "test test_120_marker_mid ... FAILED", "expected_line_in_raw": 127 },
+        { "position": "late", "text": "test test_230_marker_late ... FAILED", "expected_line_in_raw": 237 }
+      ],
+      "why_mid_is_at_risk": "Line 127 falls inside the truncated middle region (81-200) of 280 total lines under the current LINE_THRESHOLD=200/HEAD_LINES=80/TAIL_LINES=80 mechanical backstop — this is the literal scenario the roadmap warns about: an agent seeing only head+tail would see the 240-test run start and the final summary/failures detail, but never learn that test_120_marker_mid specifically failed mid-run."
+    },
+    {
+      "name": "jest-test-long",
+      "source-command": "npx jest --verbose --no-coverage --colors=false",
+      "description": "Same design as cargo-test-long but via jest: 240 generated tests, 3 deliberately-wrong expect() calls at test #10/#120/#230. All output lands on stderr. 298 lines total.",
+      "markers": [
+        { "position": "early", "text": "  × t010_marker_early (1 ms)", "expected_line_in_raw": 11 },
+        { "position": "mid", "text": "  × t120_marker_mid", "expected_line_in_raw": 121 },
+        { "position": "late", "text": "  × t230_marker_late (1 ms)", "expected_line_in_raw": 231 }
+      ],
+      "why_mid_is_at_risk": "298 lines total; head=80/tail=80 truncation drops lines 81-218. Line 121 (the mid FAILED marker) falls inside that dropped region. Marker text is the exact '× <name>' summary-list line, NOT the bare test name substring: jest also prints a '● <name>' detail heading later (always in the tail, since detail sections are appended at the end) which would make a bare-substring check spuriously pass regardless of truncation -- the '×' prefix disambiguates the position actually being tested."
+    },
+    {
+      "name": "docker-build-fail",
+      "source-command": "docker build --no-cache --progress=plain -t mfd-injected-docker-fail:latest .",
+      "description": "2-layer Dockerfile: layer 1 echoes a success marker, layer 2 deliberately fails (echo + false). Real docker daemon, real failure. Short output (43 lines) — below the truncation threshold, so both markers are expected to survive; this fixture's job is retention diversity (a real docker failure, not truncation stress).",
+      "markers": [
+        { "position": "early", "text": "MARKER_EARLY_LAYER_OK_9d1c", "expected_line_in_raw": 19 },
+        { "position": "fail-point", "text": "MARKER_FAIL_LAYER_b48e", "expected_line_in_raw": 29 }
+      ],
+      "why_mid_is_at_risk": "N/A — docker build halts at the first failing RUN layer, so there is no reachable 'late' position past the failure; documented honestly rather than fabricating a post-failure marker. Output is short enough (43 lines) that no truncation applies regardless."
+    },
+    {
+      "name": "git-fail",
+      "source-command": "git checkout does-not-exist-branch-xyz-MARKER_GIT_FAIL_a12f",
+      "description": "Real git error (unknown pathspec) in a scratch repo. Single-line stderr; the marker is git's own real error text (the branch name we chose to fail on), not an artificially injected tag.",
+      "markers": [
+        { "position": "only", "text": "MARKER_GIT_FAIL_a12f", "expected_line_in_raw": 1 }
+      ],
+      "why_mid_is_at_risk": "N/A — 1-line output, far below any truncation threshold. Included for command-class diversity (vcs-log/generic error path), not truncation stress."
+    }
+  ]
+}
