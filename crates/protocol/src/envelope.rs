@@ -21,21 +21,20 @@ pub const ENVELOPE_VERSION: u32 = 0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExitSource {
-    /// Read from a real field or a documented format: parsed from `Exit code N` on the first line
-    /// of a `PostToolUseFailure` payload's `error`, or a P2 PTY child's actual wait status.
+    /// The exit status is known, by either of the two routes the L2 surface provides:
+    ///
+    /// - **read directly**: parsed from `Exit code N` on the first line of a
+    ///   `PostToolUseFailure` payload's `error`, or a P2 PTY child's actual wait status;
+    /// - **observed by partition**: probes P5 and P7 established that `PostToolUse` and
+    ///   `PostToolUseFailure` partition Bash outcomes exactly, with no overlap and no gap. A
+    ///   `PostToolUse` payload therefore only exists for a command that exited 0, so its arrival
+    ///   is itself the observation — the platform is reporting success by choosing which event to
+    ///   fire, rather than by filling in a field.
+    ///
+    /// The partition is a property of the platform, which is why it sits on the 1.10
+    /// cross-version watch list: a CC release that let failures reach `PostToolUse` would make
+    /// `exit: 0` wrong here without any field changing.
     Observed,
-    /// Deduced from platform behavior rather than read anywhere.
-    ///
-    /// **Observed-by-partition ⇒ `Implied`.** Probes P5 and P7 established that `PostToolUse` and
-    /// `PostToolUseFailure` partition Bash outcomes exactly, so a `PostToolUse` payload only ever
-    /// exists for a command that exited 0 — but that conclusion is reasoning about the platform,
-    /// not a value anybody read out of the payload. The distinction is the whole point of
-    /// recording provenance: a consumer can trust an `Observed` code as far as it trusts the
-    /// child, and an `Implied` one only as far as it trusts that the partition still holds.
-    ///
-    /// Which is why the partition sits on the 1.10 cross-version watch list: a CC release letting
-    /// failures reach `PostToolUse` would make `exit: 0` wrong here without changing a field.
-    Implied,
     /// Derived from output content or heuristics. **Nothing in P1 may produce this.** A guessed
     /// exit code is worse than a null one, because a consumer cannot tell it is a guess.
     Inferred,

@@ -43,7 +43,7 @@ length is trusted anywhere.
 | `id` | `tool_use_id` | available; **unique within a session and stable across `/resume`** (P6) |
 | `cmd` | `tool_input.command` | available (read-only inspection) |
 | `cwd` | top-level `cwd` | available |
-| `exit` | the event itself, or `error`'s first line | **known on both paths.** `PostToolUse` fires only on success → `exit: 0`, `exit_source: "implied"` (observed-by-partition ⇒ *implied*: reasoning about the platform, not a value read). `PostToolUseFailure` carries `Exit code N` → `"observed"` (P5 + P7) |
+| `exit` | the event itself, or `error`'s first line | **known on both paths, `exit_source: "observed"` on both.** `PostToolUse` fires only on success, so `exit: 0` is *observed by partition* — the platform reports success by choosing which event to fire. `PostToolUseFailure` carries `Exit code N` (P5 + P7) |
 | `duration_ms` | top-level `duration_ms` | available, but it is **CC's tool duration**, not the child's runtime — the committed fixtures show 2,354 ms for an 84-byte `git log` and 3,316 ms for a 104 KB command |
 | `shaped_output` | computed by `mfd` | available |
 | `bytes_raw` / `bytes_shaped` / `truncated` | computed by `mfd` | available |
@@ -187,15 +187,13 @@ with no overlap and no gap.
 
 **Exit codes are reliably parseable.** Codes 1, 3, 4, 5 and 6 each appeared as the literal first
 line `Exit code N`. This closes the `exit` gap: combined with success-only `PostToolUse`, the exit
-status is known on **both** paths, and the envelope records **how** it was learned, because the
-two routes do not deserve equal trust:
+status is known on **both** paths, and the envelope records `exit_source: "observed"` for both:
 
-- **success → `exit_source: "implied"`.** A `PostToolUse` payload only exists for a command that
-  exited 0, but that is *reasoning about the platform*, not a value anyone read. **Observed by
-  partition implies `Implied`.** A consumer can trust an `observed` code as far as it trusts the
-  child; it can trust an `implied` one only as far as it trusts that the partition still holds —
-  which is precisely why the partition is on the 1.10 watch list.
-- **failure → `exit_source: "observed"`.** `Exit code N` is genuinely parsed out of `error`.
+- **success — observed by partition.** A `PostToolUse` payload only exists for a command that
+  exited 0, so its arrival *is* the observation; the platform reports success by choosing which
+  event to fire rather than by filling in a field. That the partition holds is a property of the
+  platform, which is exactly why it is on the 1.10 watch list.
+- **failure — observed by parse.** `Exit code N` is read off the first line of `error`.
 Ruling (a)'s `exit: null` / `"unavailable"` case survives only for genuinely degraded inputs: an
 unparseable `error`, or an unknown event shape. An interrupted command is the expected occupant of
 that branch, since it carries `is_interrupt: true` and need not have an exit line — and a guessed

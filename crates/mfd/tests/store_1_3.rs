@@ -254,19 +254,15 @@ fn envelope_carries_exactly_the_pinned_field_set() {
 }
 
 /// Probes P5 + P7: the two events partition Bash outcomes exactly, so a PostToolUse payload only
-/// ever exists for a command that exited 0.
-///
-/// That conclusion is reasoning about the platform rather than a value read from the payload, so
-/// it is recorded as `implied` — observed-by-partition implies `Implied`. A consumer can trust an
-/// `observed` code as far as it trusts the child, and an `implied` one only as far as it trusts
-/// that the partition still holds.
+/// ever exists for a command that exited 0 -- its arrival IS the observation, since the platform
+/// reports success by choosing which event to fire rather than by filling in a field.
 #[test]
-fn exit_is_zero_and_implied_by_partition() {
+fn exit_is_zero_and_observed_by_partition() {
     let home = Home::new("exit");
     run_hook(&home, &payload("toolu_exit", &big_output(500)));
     let env = envelope_of(&home.only_buffer());
     assert_eq!(env["exit"], 0);
-    assert_eq!(env["exit_source"], "implied");
+    assert_eq!(env["exit_source"], "observed");
     // A success record has no error summary; its absence is what tells a reader `raw.out` exists.
     assert!(env.get("error_summary").is_none());
 }
@@ -730,13 +726,8 @@ fn every_probe_fixture_yields_a_known_exit_status() {
             "{name}: the exit status was not determined. Either the success/failure partition \
              stopped being recognized, or the `Exit code N` parse broke."
         );
-        assert!(
-            source == "observed" || source == "implied",
-            "{name}: unexpected exit_source {source:?}"
-        );
-        if source == "observed" {
-            assert!(env["exit"].is_i64(), "{name}: observed but no exit value");
-        }
+        assert_eq!(source, "observed", "{name}: unexpected exit_source");
+        assert!(env["exit"].is_i64(), "{name}: observed but no exit value");
     }
 }
 
