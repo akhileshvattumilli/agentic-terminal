@@ -3,5 +3,13 @@
 version = 4
 
 [[package]]
-name = "task1-textutils"
+name = "filler-a"
+version = "0.1.0"
+
+[[package]]
+name = "filler-b"
+version = "0.1.0"
+
+[[package]]
+name = "textutils"
 version = "0.1.0"

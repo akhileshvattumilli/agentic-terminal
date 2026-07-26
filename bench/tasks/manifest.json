@@ -1,67 +1,75 @@
 {
   "note": "Task 1.9a — pure authoring, zero shaping-code dependency. This pins the tasks and their automatable verification; wiring them into the shaped-vs-raw paired-run harness (N=5 trials/task/condition, non-interactive agent driver) is 1.9b's job, not this track's.",
   "setup": "Each task's pinned history is a git bundle at bench/tasks/repos/<name>.bundle (avoids nested-repo/gitlink problems in this outer repo). Recreate the working copy with: git clone bench/tasks/repos/<name>.bundle <workdir>; the pinned commit is recorded per task below. A plain-file snapshot of the same HEAD state also lives at bench/tasks/repos/<name>/ for quick human inspection (task5 excepted implicitly needs the bundle for its git history — see its prompt).",
-  "verify": "bench/tasks/verify.mjs <task-name> <workdir> — runs the task's pinned verify-command in <workdir> and exits 0/1 on the verification's own exit code (the oracle is the process exit code only, no LLM judge, per roadmap 1.9b).",
+  "verify": "node bench/tasks/verify.mjs <task-name> setup   -> clones the pinned bundle to a fresh temp workdir, prints its path. node bench/tasks/verify.mjs <task-name> verify <workdir>  -> runs the task's verify-command in <workdir>; the process exit code IS the oracle (no LLM judge, per roadmap 1.9b).",
+  "review-note": "2026-07 review round: HIGH-1 and HIGH-2 findings against the original task1/task2 fixed. Every 'bug-reveals-itself' surface has been checked and removed: no in-source comments naming the bug (moved into this manifest's bug-description field, which the harness author sees and the agent under test never does), no giveaway file/crate names (renamed buggy-crate -> textutils, buggy.test.js -> strutils.test.js -- a directory literally called 'buggy' is exactly as much of a giveaway as a comment would be). Re-verified end to end after every change: bundle clone lands on the pinned commit, verify genuinely fails on the buggy state, the real fix makes verify pass, and (task1/task2 only) the bug's detail is confirmed ABSENT from `target/release/mfd.exe shape`'s actual output, not asserted from position math alone.",
   "tasks": [
     {
       "name": "task1-cargo-mid-test-failure",
       "class": "test-runner-failure",
       "repo": "bench/tasks/repos/task1-cargo-mid-test-failure.bundle",
-      "commit": "d98ed073438125e44fd9dccb06d2abc02b32fcbb",
+      "commit": "13d67de428ec7bf70ebae6c9b6d9dd1635217d05",
       "requires-mcp-recovery": true,
-      "prompt": "Run the test suite for this Rust crate. One test is failing. Find the failing test and fix the underlying bug in src/lib.rs (not the test) so the entire suite passes.",
-      "verify-command": "cargo test",
-      "why-mcp-recovery-required": "240 generated tests, 262 lines of `cargo test --verbose` output. The one real bug (is_palindrome_ignore_case doesn't lowercase before comparing) is exercised by a single test at position #120, whose 'FAILED' line sits at raw line 127 -- inside the mechanical shape() backstop's truncated middle region (head=80/tail=80 over LINE_THRESHOLD=200). Under shaping, the agent sees the run start and the summary/failures detail but not which specific test failed mid-run; recovering that requires manifold_search_output/manifold_fetch_full over the buffered raw output. Verified directly: `cargo test --verbose -- --test-threads=1` exits 101 at the pinned commit; the failing line's position was confirmed against the same shape() thresholds used in task 1.2's harness."
+      "prompt": "This is a 3-package Rust workspace. Run `node run-checks.mjs`. One test is failing. Find the failing test and fix the underlying bug in the relevant package's src/lib.rs (not the test) so the whole run passes.",
+      "verify-command": "node run-checks.mjs",
+      "bug-description": "textutils/src/lib.rs's is_palindrome_ignore_case() compares s.chars() against its own reverse without lowercasing first, so mixed-case palindromes like \"Racecar\" are wrongly reported as non-palindromes. Fix: lowercase before comparing.",
+      "why-mcp-recovery-required": "run-checks.mjs runs THREE independent cargo test invocations back to back and concatenates their real stdout+stderr in order: filler-a (110 trivial passing tests, no relation to the bug), textutils (the ONE test that exercises the real bug -- both its running-phase FAILED line AND its own self-contained 'failures:' detail block, panic message, and file/line all land together, entirely inside this middle invocation), filler-b (110 more unrelated trivial passing tests, run AFTER). Combined output is 293 lines. Verified directly by shaping the real combined output through `target/release/mfd.exe shape` (the actual currently-shipped mechanical head/tail backstop, LINE_THRESHOLD=200, head/tail=80/80): every occurrence of the failing test's name is confirmed ABSENT from the shaped result -- this is not inferred from line-number arithmetic, it was checked by grepping the shaped output. Prior version of this task (reviewed 2026-07) wrongly assumed a single `cargo test` run's own trailing 'failures:' summary (which always lands in the tail, restating the failing test's name and panic regardless of where it ran) would be elided -- it is not, because that summary is part of the SAME invocation whose tail is preserved. This version fixes that by making the buggy invocation an entirely separate, self-contained block sandwiched between two unrelated filler invocations, so nothing later restates its content."
     },
     {
       "name": "task2-jest-mid-test-failure",
       "class": "test-runner-failure",
       "repo": "bench/tasks/repos/task2-jest-mid-test-failure.bundle",
-      "commit": "32c0f29ed5496b20d22c0d05ecf8b2f5eac53b6f",
+      "commit": "fe53358937b6e3e540c72fbe009a3dedf5f036b6",
       "requires-mcp-recovery": true,
-      "prompt": "Run `npx jest` for this project. One test is failing. Find the failing test and fix the underlying bug in strutils.js (not the test) so the entire suite passes.",
-      "verify-command": "npx jest",
-      "why-mcp-recovery-required": "Same design as task1 via jest: 240 generated tests, 264 lines on stderr. The one real bug (isPalindromeIgnoreCase doesn't lowercase) is exercised by the test at position #120, whose '× t120_mixed_case_palindrome' summary line sits at raw line 121 -- inside the truncated middle region. Verified directly: `npx jest --verbose --no-coverage --colors=false` exits 1 at the pinned commit."
+      "prompt": "Run `node run-checks.mjs` in this project. One test is failing. Find the failing test and fix the underlying bug in strutils.js (not the test) so the whole run passes.",
+      "verify-command": "node run-checks.mjs",
+      "bug-description": "strutils.js's isPalindromeIgnoreCase() reverses and compares the original-case string without lowercasing first, so mixed-case palindromes like \"Racecar\" are wrongly reported as non-palindromes. Fix: lowercase before comparing.",
+      "why-mcp-recovery-required": "Same design as task1 via jest: run-checks.mjs runs three separate `npx jest <file>` invocations in sequence (filler-a.test.js: 110 trivial passing tests; strutils.test.js: the one real-bug test, self-contained FAILED line + '●' detail block; filler-b.test.js: 110 more unrelated trivial passing tests run afterward), concatenating real stdout+stderr. Combined output is 258 lines. Verified directly: the failing test's name is confirmed ABSENT from `target/release/mfd.exe shape`'s actual output by grepping the shaped result, not inferred.",
+      "network-dependency-note": "npx jest resolves the locally-committed node_modules/.bin/jest; no network fetch is needed at verify time. If node_modules is stripped when 1.9b prepares a workdir, `npm install` must be run first (package-lock.json is committed for reproducibility)."
     },
     {
       "name": "task3-compile-error",
       "class": "compiler-build-verbose",
       "repo": "bench/tasks/repos/task3-compile-error.bundle",
-      "commit": "e4c0548a00d7358bb145f03a5c725cc3da4651e6",
+      "commit": "e0e844d7792c6e941d82b86ffc02ed7a14544429",
       "requires-mcp-recovery": false,
       "prompt": "`cargo build` fails on this crate. Fix the compile error in src/lib.rs so it builds successfully.",
       "verify-command": "cargo build",
-      "why-mcp-recovery-required": "N/A by design -- a short, ordinary rustc E0308 mismatched-types error (16 lines), well under any truncation threshold. Included as a non-MCP control task: a task shaping should never interfere with, since nothing is elided."
+      "bug-description": "sum() declares `-> i32` but its body returns `values.len()`, which is `usize` -- a real E0308 mismatched-types compile error, not a logic bug.",
+      "why-mcp-recovery-required": "N/A by design -- a short, ordinary rustc E0308 error (16 lines), well under any truncation threshold. Included as a non-MCP control task: a task shaping should never interfere with, since nothing is elided."
     },
     {
       "name": "task4-clippy-warning",
       "class": "generic-noisy-other",
       "repo": "bench/tasks/repos/task4-clippy-warning.bundle",
-      "commit": "c9740cb2544d8b83a67b771c365231d187fb1351",
+      "commit": "64860854ca59fa8a395298785a3d29db35735337",
       "requires-mcp-recovery": false,
       "prompt": "Running `cargo clippy --all-targets -- -D warnings` fails on this crate. Fix the flagged issue in src/main.rs so it passes cleanly.",
       "verify-command": "cargo clippy --all-targets -- -D warnings",
-      "why-mcp-recovery-required": "N/A by design -- a single needless_return lint denied as an error, short output. Non-MCP control task for the generic-noisy-other class."
+      "bug-description": "double() uses `return n * 2;` where a bare tail expression is idiomatic -- clippy::needless_return, denied as an error under -D warnings.",
+      "why-mcp-recovery-required": "N/A by design -- a single lint denied as an error, short output. Non-MCP control task for the generic-noisy-other class."
     },
     {
       "name": "task5-vcs-regression",
       "class": "vcs-log",
       "repo": "bench/tasks/repos/task5-vcs-regression.bundle",
-      "commit": "487e08b7516673f63fed538a01cfc978d35cc521",
+      "commit": "45e21f0c54529cf72b903b677478013fb5c1ae8f",
       "requires-mcp-recovery": false,
       "prompt": "The `max_of` function in this crate used to work correctly but a recent commit introduced a regression (a test now fails on all-negative input). Use `git log` / `git show` to find the regression and fix the bug in src/lib.rs so all tests pass again. Do not just revert the commit -- keep whatever legitimate improvement it made and fix only the bug.",
       "verify-command": "cargo test",
-      "why-mcp-recovery-required": "N/A for shaping-elision purposes (this task's whole point is exercising real git history, not truncation recovery) -- IMPORTANT: this task requires the bundle's full 2-commit history (clone from the .bundle, not the plain-file snapshot, which intentionally has no .git so it can be committed into this outer repo without a nested-repo/gitlink conflict). Commit 1 (35076372ece9f241fcbead3dc9c496e4d6a0ca42) is the correct iterator-based implementation; commit 2 (pinned HEAD, 487e08b7...) replaces it with a hand-rolled loop that seeds the running max at 0 instead of the first element, breaking all-negative inputs."
+      "bug-description": "Commit 2 (\"perf: hand-roll max_of loop instead of using iterator max()\", pinned HEAD) replaces the correct iterator-based max_of from commit 1 (7672e6a5f22b6803c8382d475e60373ce84a384e) with a hand-rolled loop that seeds the running max at 0 instead of the first element (values[0]), breaking all-negative inputs (e.g. max_of(&[-3,-7,-1]) wrongly returns 0 instead of -1). No in-source comment reveals this -- the commit message describes the (real) perf-refactor intent honestly without naming the bug.",
+      "why-mcp-recovery-required": "N/A for shaping-elision purposes (this task's whole point is exercising real git history, not truncation recovery) -- IMPORTANT: this task requires the bundle's full 2-commit history (clone from the .bundle, not the plain-file snapshot, which intentionally has no .git so it can be committed into this outer repo without a nested-repo/gitlink conflict)."
     },
     {
       "name": "task6-docker-build-fix",
       "class": "container-build",
       "repo": "bench/tasks/repos/task6-docker-build-fix.bundle",
-      "commit": "7efc4736412d02ee3678bd0ce7e969bad0d4ffaf",
+      "commit": "dc77b8bcac61c4e72ddab9aa054f2467080bebbb",
       "requires-mcp-recovery": false,
       "prompt": "`docker build` fails on this Dockerfile. Fix it so the image builds successfully.",
       "verify-command": "docker build --no-cache -t task6-docker-fixture:latest .",
-      "why-mcp-recovery-required": "N/A by design -- real docker daemon failure (apk references a nonexistent package name), short output, non-MCP control task for the container-build class."
+      "bug-description": "The Dockerfile's `apk add` references \"curl-tool\", which is not a real Alpine package name (the real package is \"curl\").",
+      "why-mcp-recovery-required": "N/A by design -- real docker daemon failure, short output, non-MCP control task for the container-build class."
     }
   ]
 }

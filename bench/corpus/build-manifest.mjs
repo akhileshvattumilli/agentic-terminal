@@ -11,7 +11,7 @@
 // capture-mode: "pipe" and the classification is computed directly from those bytes, so the
 // threshold is being checked against the real thing P0 falsified (TTY-mode inflation), not
 // reasserted from the pre-P0 intuition.
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,11 +130,19 @@ for (const def of FIXTURE_DEFS) {
     "captured-date": def["captured-date"],
     "capture-mode": def["capture-mode"],
     "exit-code": exitCode === "" ? null : Number(exitCode),
-    files: {
-      "raw.stdout.txt": { bytes: stdoutBuf.length, sha256: sha256(stdoutBuf) },
-      "raw.stderr.txt": { bytes: stderrBuf.length, sha256: sha256(stderrBuf) },
-      "exit-code.txt": { bytes: readFileSync(exitPath).length, sha256: sha256(readFileSync(exitPath)) },
-    },
+    // Every file in the fixture directory is checksummed, not just the 3 raw capture
+    // files — the recipe files (Cargo.toml, Dockerfile, source, etc.) are provenance
+    // that should drift-check too, and check-checksums.mjs's directory-listing
+    // cross-check (review LOW fix) needs every on-disk file accounted for here or it
+    // would false-positive on them.
+    files: Object.fromEntries(
+      readdirSync(dir)
+        .filter((f) => statSync(join(dir, f)).isFile())
+        .map((f) => {
+          const buf = readFileSync(join(dir, f));
+          return [f, { bytes: buf.length, sha256: sha256(buf) }];
+        })
+    ),
     metrics: {
       raw_tokens: rawTokens,
       redundant_line_ratio: Number(ratio.toFixed(4)),
@@ -163,7 +171,7 @@ const manifest = {
     "generic-noisy-other",
   ],
   "noisy-definition": {
-    rule: "raw_tokens >= 2000 OR redundant_line_ratio >= 0.30",
+    rule: "raw_tokens >= 2000 OR redundant_line_ratio >= 0.30, where redundant_line_ratio excludes blank lines from both the numerator and denominator before computing the duplicate-line fraction",
     "token-backend": "@anthropic-ai/tokenizer (local, pinned 0.0.4) — PROVISIONAL, same caveat as bench/canonical (no ANTHROPIC_API_KEY on this machine)",
     note:
       "[C3] Re-derived against PIPE-mode captures only (all 6 fixtures below are capture-mode: pipe). P0 axis (b) showed TTY-mode assumptions inflate the expected noise; this threshold is checked directly against pipe reality, not reasserted from that inflated intuition.",

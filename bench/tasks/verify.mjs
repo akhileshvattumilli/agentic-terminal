@@ -2,15 +2,19 @@
 // Task 1.9a — automatable verification runner.
 //
 // Usage:
-//   node verify.mjs <task-name> setup            -> clones the pinned bundle to a fresh
-//                                                     temp workdir, prints its path
-//   node verify.mjs <task-name> verify <workdir>  -> runs the task's verify-command in
-//                                                     <workdir>; exit code IS the oracle
-//                                                     (no LLM judge, per roadmap 1.9b)
+//   node verify.mjs <task-name> setup             -> clones the pinned bundle to a fresh
+//                                                      temp workdir, prints its path
+//   node verify.mjs <task-name> verify <workdir>   -> runs the task's verify-command in
+//                                                      <workdir>; exit code IS the oracle
+//                                                      (no LLM judge, per roadmap 1.9b)
+//   node verify.mjs <task-name> cleanup <workdir>  -> removes a workdir created by `setup`
+//                                                      (setup does NOT auto-clean; temp
+//                                                      dirs otherwise accumulate under
+//                                                      the OS tmpdir across repeated runs)
 //
 // This is 1.9a's deliverable only: pinning + a runnable verification. Wiring N=5
 // shaped-vs-raw trials per task is 1.9b's job (a separate, later task).
-import { readFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { execFileSync, execSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,5 +58,15 @@ if (mode === "verify") {
   }
 }
 
-console.error("usage: node verify.mjs <task-name> setup|verify [workdir]");
+if (mode === "cleanup") {
+  if (!workdirArg) {
+    console.error("cleanup mode requires a workdir argument (from `setup`)");
+    process.exit(2);
+  }
+  rmSync(workdirArg, { recursive: true, force: true });
+  console.log(`removed ${workdirArg}`);
+  process.exit(0);
+}
+
+console.error("usage: node verify.mjs <task-name> setup|verify|cleanup [workdir]");
 process.exit(2);

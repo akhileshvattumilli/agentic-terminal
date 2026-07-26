@@ -4,7 +4,7 @@ pub fn max_of(values: &[i32]) -> Option<i32> {
     if values.is_empty() {
         return None;
     }
-    let mut m = 0; // BUG: should start from values[0], not 0 -- breaks all-negative input
+    let mut m = 0;
     for &v in values {
         if v > m {
             m = v;
