@@ -4,7 +4,7 @@ type: contract
 task: 1.0
 cc_version_under_test: "2.1.220"
 captured: 2026-07-26
-status: probes complete; two outcomes escalated as off-branch-table
+status: probes P1-P7 complete; P1 ruled by gocrazy (ingest-with-fallback); P5's original conclusion corrected by P7
 tags: [manifold, phase-1, contract]
 ---
 
@@ -43,13 +43,14 @@ length is trusted anywhere.
 | `id` | `tool_use_id` | available; **unique within a session and stable across `/resume`** (P6) |
 | `cmd` | `tool_input.command` | available (read-only inspection) |
 | `cwd` | top-level `cwd` | available |
-| `exit` | — | **no source. Not merely absent from the payload: on this version a failing command produces no payload at all** (P5) |
+| `exit` | the event itself, or `error`'s first line | **available on both paths, `exit_source: "observed"`.** `PostToolUse` fires only on success, so its arrival means `exit == 0`; `PostToolUseFailure` carries `Exit code N` as the first line of `error` (P5 + P7) |
 | `duration_ms` | top-level `duration_ms` | available, but it is **CC's tool duration**, not the child's runtime — a 21-char `echo` reported 2,107 ms |
 | `shaped_output` | computed by `mfd` | available |
 | `bytes_raw` / `bytes_shaped` / `truncated` | computed by `mfd` | available |
 | `full_ref` | `mfd://buf/<tool_use_id>` | available |
 | *(new)* `persistedOutputPath` / `persistedOutputSize` | `tool_response` | **present above the persistence threshold — undocumented, absent from the pre-1.0 capture** (P1) |
 | *(new)* `backgroundTaskId` | `tool_response` | present on background launches only (P3) |
+| *(new)* `error` / `is_interrupt` | `PostToolUseFailure` payload | present on the failure event only, which has **no `tool_response` at all** (P7) |
 
 Payload fields that appeared on **every** capture, and are therefore the only ones `mfd` may rely
 on unconditionally: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `tool_name`,
@@ -114,25 +115,105 @@ Two consequences, both load-bearing:
   never triggers the wrapper. Shaping that is itself re-truncated to a 2 KB preview is shaping
   nobody can reason about.
 
-Note also that CC's post-hook persisted file contains **our replacement**, not the original — the
-original output was absent from it. So CC's own recovery path cannot be relied upon to recover
-what Manifold elided, and a Manifold-owned store remains necessary whichever way the P1 decision
-goes.
+### 3b. …but on a genuinely large original, our replacement applies and the raw output is kept
 
-### 4. Failing commands never reach the hook
+Observation 3 used a *small* original with a *large* replacement. That is not the case shaping
+above 30 KB actually faces, and the case that matters behaves differently — favourably.
 
-On 2.1.220, **a Bash command that exits non-zero does not fire `PostToolUse` at all.** Five
-failing commands across three distinct failure shapes (shell builtin `exit 7`, a real command
-failure, a child process exiting 1 and 3) produced zero hook fires; every zero-exit command in the
-same sessions fired normally. Full evidence: `probes/results/p5-failure-no-hook.json`.
+With a 104,036-byte original (so CC persists) and a 261-byte shaped replacement:
 
-The exit code does exist — CC prefixes the model-facing tool_result with a literal `Exit code N`
-line, and marks it `is_error: true` — but only in the transcript, never in a hook payload.
+- our replacement **applies**; the model saw it complete, head and tail markers both;
+- the original content did **not** reach the model;
+- the persisted file holds the **raw original**, all 104,036 bytes — our replacement was never
+  persisted and never overwrote it;
+- CC still wraps: the model got `<persisted-output>` whose header and recovery path describe the
+  **original**, with the `Preview (first 2KB)` section filled from **our** text.
 
-**Consequence:** every part of the phase aimed at failing-command output — 1.4e error-biased
-truncation, 1.2's injected-error harness, 1.5's `test-runner-failure` profile, and §12 criterion
-3's "100% injected-error retention" — targets output the hook structurally never receives.
-Escalated; this is a scope question, not an implementation one.
+Repeating it with a large replacement gave the same wrapper, exactly one persisted file (the raw
+original), and only the first ~2 KB of our replacement visible.
+
+**The rule:** persistence is decided by the **original's** size, before the hook runs, and is
+unaffected by what the hook returns. Original above the threshold → CC persists the raw original
+(random-stem filename), clamps the hook's inline `stdout` to 30,000, exposes
+`persistedOutputPath`/`Size`, and previews the post-hook text. Original small but replacement
+large → no pre-hook persist, and CC persists the **replacement** post-hook under a
+`tool_use_id`-named file. The two filename schemes map exactly onto which content was persisted.
+
+Three consequences:
+
+- **Shaping above 30 KB is alive.** Our shaped text is what the model reads.
+- **The real budget is ~2 KB, not ~30,000 chars.** Anything past the preview cap is cut, so 1.6's
+  ceiling is far tighter than "below the persistence threshold" implies, and the pointer header
+  is spending a meaningful share of it.
+- **The wrapper is unavoidable** once the original crosses the threshold — even a 261-byte
+  replacement was still wrapped. Manifold's header therefore renders *nested inside* a CC wrapper
+  that already announces a size and a path, and the size CC announces is the **original's**,
+  which will not match what Manifold reports it shaped to. Worth wording the header so the two
+  numbers do not read as a contradiction.
+
+This also settles a question the P1 ruling depended on: ingesting `persistedOutputPath` is sound,
+because on a large original that file is the raw pre-hook output — exactly what the store wants —
+and a replacement never clobbers it.
+
+### 4. Success and failure are two events, and they partition Bash outcomes exactly
+
+`PostToolUse` is **success-only**: a Bash command that exits non-zero does not fire it at all
+(five failures across three distinct shapes, zero fires; every zero-exit command in the same
+sessions fired normally). Failures fire a separate first-class event, **`PostToolUseFailure`**,
+which does work on this version — registered side by side, the two events covered every command
+with no overlap and no gap.
+
+> [!warning] Corrected conclusion
+> This section originally recorded that the failure path was *unreachable*. That was wrong, and
+> the error was mine, not the platform's: the probe registered only `PostToolUse`. The
+> observation (no PostToolUse fire on failure) was right; the inference was not. Kept visible
+> rather than quietly rewritten, because the corrected version is a much better outcome and the
+> reasoning failure is worth remembering. Evidence:
+> `probes/results/{p5-failure-no-hook,p7-posttooluse-failure}.json`.
+
+**The failure payload is a different shape.** No `tool_response` at all — no `stdout`, no
+`stderr`, no `persisted*` fields. Instead:
+
+- **`error`** — `Exit code N` on the first line, then the command's combined output. Both the
+  stdout and stderr markers from a test child were present, so nothing is dropped for small
+  outputs.
+- **`is_interrupt`** — present, `false` for ordinary failures. Very likely the channel by which an
+  interrupted command surfaces.
+
+**Exit codes are reliably parseable.** Codes 1, 3, 4, 5 and 6 each appeared as the literal first
+line `Exit code N`. This closes the `exit` gap: combined with success-only `PostToolUse`, the exit
+status is known on **both** paths, so the envelope populates `exit` with `exit_source: "observed"`
+throughout. Ruling (a)'s ratified `exit: null` / `"unavailable"` case survives only for genuinely
+degraded situations. It is a *string* contract, so it belongs on the 1.10 watch list.
+
+**Large failing output is elided and never persisted.** A 104,036-byte failing command arrived as
+a 10,040-char `error`, middle-elided with an explicit `... [20012 characters truncated] ...`
+marker (surviving `L000000`–`L000095` then `L000481`–`L000576`). There is no
+`persistedOutputPath` and no wrapper anywhere on the failure path, and the model's tool_result is
+**byte-identical to the hook's `error`**. So failing output beyond ~10 KB is lost to everyone;
+Manifold cannot recover it, but neither does it lose anything, since it can only store what it
+was handed.
+
+**The failure path is append-only.** `updatedToolOutput` is **ignored** — the marker appeared in
+the transcript only inside the hook's own echoed stdout, never in the tool_result, which kept its
+original text. `additionalContext` **is** honored, delivered as a distinct
+`{"attachment":{"type":"hook_additional_context",…}}` record appended after the failing result.
+
+Three consequences, and the second is the important one:
+
+- **Manifold structurally cannot drop a line from a failing command.** The only mutation channel
+  on the failure path adds; it cannot remove. So error-biased truncation can never cause the exact
+  failure mode 1.2 and 1.4e exist to prevent — losing the error line the agent needed from a
+  failing command. **Truncation only ever touches successful output.** The detector still earns
+  its place for successful output that *contains* errors (a failing test inside a zero-exit
+  wrapper, warnings in a build that succeeded), but its production risk is far lower than the
+  roadmap assumed, and §12 criterion 3's "100% injected-error retention" should be re-stated to
+  name the class it actually guards.
+- **`additionalContext` is a net token loss on failures.** Failures cannot be shrunk and are
+  already capped at ~10 KB, so adding a Manifold pointer there strictly adds tokens with no
+  offsetting reduction. Only worth spending if the pointer's value justifies it on its own.
+- **1.5's `test-runner-failure` profile still applies** — but to the failure event, where it can
+  only annotate, not shape.
 
 ### 5. Background launches fire immediately, empty, with a task id
 
@@ -182,31 +263,65 @@ understate real coverage.
 
 | Probe | Outcome | Branch selected |
 |---|---|---|
-| **P1** | Pre-truncated to 30,000 chars, **and** the full output separately persisted by CC with the path handed to the hook | **OFF-TABLE — escalated.** Neither "full" nor plain "pre-truncated" |
-| **P2** | Replacement re-processed: persisted + 2 KB preview; head marker survives, mid/tail do not | On-table: *"replacement is re-truncated"* — header-first is load-bearing; 1.6 caps `shaped_output` below ~30,000 chars |
+| **P1** | Pre-truncated to 30,000 chars, **and** the full output separately persisted by CC with the path handed to the hook | Was OFF-TABLE; **ruled** — ingest `persistedOutputPath` with fallback to the handed bytes (see below) |
+| **P2** | Replacement re-processed: persisted + 2 KB preview; head marker survives, mid/tail do not | On-table: *"replacement is re-truncated"* — header-first is load-bearing |
+| **P2v** | On a >30 KB original the replacement **does** apply and becomes the preview; CC persists the **raw original**, not the replacement | Shaping above 30 KB is alive; **1.6's real cap is ~2 KB**, and ingest is safe |
 | **P3** | Fires immediately with `backgroundTaskId` and empty output | On-table, branch 3: background **out of scope for P1**; detect and passthrough without writing an empty buffer |
 | **P4** | `if` **is** honored (hook-entry placement); matching decomposes compound/env-prefixed/piped commands | On-table, provisionally *"register WITH `if`"* — **coverage TODO** pending the frozen corpus |
-| **P5** | Non-zero-exit commands **never fire the hook at all** | **OFF-TABLE — escalated.** Both branches presupposed a payload |
+| **P5** | Non-zero-exit commands never fire `PostToolUse` — it is success-only | Superseded by P7: the partition is exact, so `exit` is observable on both paths |
 | **P6** | Unique within session, stable across `/resume` | On-table: `tool_use_id` is the store key and envelope `id` |
+| **P7** | `PostToolUseFailure` fires, carries `error` + `is_interrupt` and no `tool_response`; `updatedToolOutput` ignored, `additionalContext` honored | Failure path is reachable but **append-only** — Manifold can never drop a failure line |
 
-## Open decisions (escalated to gocrazy — 1.3 is held pending these)
+## Ruling on P1 (gocrazy, 2026-07-26) — what 1.3 implements
 
-1. **P1 — what the store should hold**, given that CC already persists the full bytes: ingest
-   CC's persisted file (highest fidelity, undocumented dependency), store only the 30,000 chars
-   we were handed (safest, strictly worse than the file sitting next to it), or record the path
-   without copying (cheapest, store stops being self-contained).
-2. **P5 — the scope of the failure path.** Error-biased truncation and the injected-error
-   retention guard cannot run against real failing commands on this version. Whether that is a
-   documented gap, a re-scope, or a gate question is above the implementation tier.
+**Ingest with graceful fallback.**
+
+- `persistedOutputPath` present and readable → **copy** (never move, never modify) that file into
+  `~/.manifold/buf/<id>/`. `full_ref` then genuinely means full. The envelope records
+  `persisted_source: "cc_persisted"` and the observed `persistedOutputSize`.
+- Absent or unreadable, including a future CC that drops the field → store exactly what the hook
+  was handed, with `source_truncated_upstream: true` and `persisted_source: "hook_payload"`. This
+  is the branch the roadmap already ratified, and its existence is what makes depending on an
+  undocumented field acceptable.
+
+**Buffer layout is a single combined stream:** `~/.manifold/buf/<id>/{raw.out, meta.json}`. There
+is no `raw.stderr`, because there is no second stream to put in it — confirmed on both paths
+(observation 2 for success, observation 4 for failure).
+
+## 1.10 cross-version watch list
+
+Everything below is undocumented or version-specific, and each would change behaviour silently:
+
+- presence of `persistedOutputPath` / `persistedOutputSize`
+- the **30,000-char** inline clamp on `tool_response.stdout`
+- the **>~30 KB** persistence trigger, and the **2 KB** preview cap inside `<persisted-output>`
+- stderr remaining folded into `stdout`
+- `PostToolUse` remaining success-only, and `PostToolUseFailure` continuing to fire
+- the `Exit code N` first-line format in `error` (a string contract the envelope parses)
+- `updatedToolOutput` still ignored on `PostToolUseFailure`, `additionalContext` still honored
+- the `if` predicate still honored at hook-entry position
+- `backgroundTaskId` remaining the background-launch marker, and the poll tool's name
+
+## Security note — untrusted-workspace hooks still execute
+
+In a workspace that has not been trusted, CC **ignores** `permissions.allow` from a project-local
+`.claude/settings.json` (it says so on stderr) but **still executes that same file's hooks**.
+Observed incidentally throughout this task: every probe ran in an untrusted scratch project, the
+permission entries were rejected, and the hooks fired anyway.
+
+Whatever the intent, the practical shape is that a project-local settings file is a code-execution
+vector that does not wait for the trust dialog, while the *permission* half of the same file does.
+Relevant to 1.8's install story and to the spec's threat model; recorded here because it was found
+here, not because it is Manifold's to fix.
 
 ## Gaps, recorded rather than papered over
 
-- **`post-payload-failure.json` does not exist and cannot.** No failure payload is produced. The
-  evidence for its absence is `probes/results/p5-failure-no-hook.json`.
 - **`post-payload-interrupted.json` was not captured.** Interrupting a headless `claude -p` run is
-  not something this harness can drive reliably, and on the P5 evidence an interrupted command
-  likely does not fire the hook either. Not simulated — a hand-written fixture would assert a
-  shape nobody has observed.
+  not something this harness can drive reliably. P7 narrows where it would live: an interrupt
+  almost certainly surfaces as `PostToolUseFailure` with `is_interrupt: true`, since that field is
+  present and `false` on ordinary failures. Still not simulated — a hand-written fixture would
+  assert a shape nobody has observed, and the point of these fixtures is that they are captures.
+  One targeted probe would settle it if the interrupted case becomes load-bearing.
 - **The persisted file's lifetime is partially settled: no pruning observed.** 39 `tool-results`
   directories exist across this machine's Claude Code projects, with surviving files dating back
   roughly four weeks, and this probe's own file was intact after six later sessions. That

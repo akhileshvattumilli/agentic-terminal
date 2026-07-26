@@ -8,8 +8,14 @@
 //   PROBE_OUT      directory for captured payloads (one numbered file per fire) — required
 //   PROBE_MODE     "capture" (default; emits nothing, pure passthrough)
 //                  "replace" (emits hookSpecificOutput.updatedToolOutput)
+//                  "context" (emits hookSpecificOutput.additionalContext)
+//                  "both"    (emits both, so one run shows which the platform honors)
 //   PROBE_REPLACE  path to a UTF-8 file whose contents become the replacement stdout
-//                  (PROBE_MODE=replace only)
+//                  (replace/both only)
+//   PROBE_CONTEXT  literal string to send as additionalContext (context/both only)
+//
+// `hookEventName` is echoed from the incoming payload rather than hard-coded, so the same
+// script serves PostToolUse and PostToolUseFailure without a second copy to keep in sync.
 //
 // Fail-safe like the real hook: any error is swallowed and the process exits 0 with no
 // stdout, so a broken probe degrades to passthrough instead of corrupting a session.
@@ -32,21 +38,31 @@ function main() {
     );
   }
 
-  if (process.env.PROBE_MODE !== "replace") return;
+  const mode = process.env.PROBE_MODE ?? "capture";
+  if (mode === "capture") return;
 
   const payload = JSON.parse(raw);
-  const response = payload.tool_response;
-  if (!response || typeof response !== "object") return;
-  const replacement = fs.readFileSync(process.env.PROBE_REPLACE, "utf8");
+  const out = { hookEventName: payload.hook_event_name };
 
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "PostToolUse",
-        updatedToolOutput: { ...response, stdout: replacement },
-      },
-    })
-  );
+  if (mode === "replace" || mode === "both") {
+    const replacement = fs.readFileSync(process.env.PROBE_REPLACE, "utf8");
+    const response = payload.tool_response;
+    // A PostToolUse payload carries a tool_response OBJECT and only its text fields may be
+    // swapped, so unknown fields survive. A PostToolUseFailure payload has no tool_response at
+    // all, so there is nothing to spread and the replacement can only be offered as a bare
+    // string. Sending the right shape for each is what makes "the platform ignored it" a real
+    // finding rather than a malformed-response artifact.
+    out.updatedToolOutput =
+      response && typeof response === "object"
+        ? { ...response, stdout: replacement }
+        : replacement;
+  }
+
+  if (mode === "context" || mode === "both") {
+    out.additionalContext = process.env.PROBE_CONTEXT ?? "";
+  }
+
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: out }));
 }
 
 try {

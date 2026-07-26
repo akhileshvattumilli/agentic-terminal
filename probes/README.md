@@ -27,10 +27,18 @@ have nothing to do with platform truncation.
 
 | File | Role |
 |---|---|
-| `hook-probe.js` | stand-in for `mfd hook post`: captures the raw payload, optionally returns an arbitrary `updatedToolOutput` |
+| `hook-probe.js` | stand-in for `mfd hook post`: captures the raw payload, optionally returns `updatedToolOutput` and/or `additionalContext`. Serves both `PostToolUse` and `PostToolUseFailure` by echoing `hook_event_name` back |
 | `run-probe.ps1` | creates a scratch project, registers the project-local hook, runs `claude -p`, collects payloads + transcript |
 | `read-transcript.js` | extracts tool_use / tool_result records from a transcript JSONL for byte-comparison |
+| `analyze.js` | summarizes one captured payload: field sets, stream sizes, and which `emit-large` line indices survived |
+| `emit-large.js` / `fail.js` / `build-p2-replacement.js` | deterministic generators — large output, a known non-zero exit, and the oversized P2 replacement body |
+| `p4-settings.json` / `p7-settings.json` | multi-registration settings for the probes `run-probe.ps1` cannot express: P4's three `if` placements, P7's `PostToolUse` + `PostToolUseFailure` pair |
 | `results/` | per-probe written results (committed) |
+
+Two results files carry a `CORRECTION_NOTICE`: P5's original "failure path is unreachable" and
+P2's original claim about which content CC persists were both wrong, and are corrected in place
+rather than deleted. The observations were sound in each case; the inferences drawn from them
+were not, and the corrections are more useful with the original error visible.
 
 Captured payloads that become contract fixtures are copied to
 `crates/mfd/tests/fixtures/post-payload-*.json` and wired into `crates/mfd/tests/contract.rs`.

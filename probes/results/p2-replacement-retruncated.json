@@ -20,7 +20,37 @@
   },
   "consequences": [
     "Header-first pointer framing is LOAD-BEARING, not a precaution: a trailing footer is eaten completely, a leading header survives. The roadmap's ruling (b) choice is vindicated on evidence.",
-    "1.6 must cap shaped_output BELOW the persistence threshold (~30000 chars) so our own replacement never triggers the wrapper. Shaping that gets re-truncated to a 2KB preview is shaping we cannot reason about.",
-    "When the hook DOES replace, CC's post-hook persisted file holds our shaped text, not the raw original — so CC's own recovery path cannot be relied on to recover what Manifold elided. A Manifold-owned store remains necessary."
-  ]
+    "1.6 must cap shaped_output well below the persistence threshold. See the variant below — the real budget is ~2 KB, not ~30,000 chars."
+  ],
+
+  "CORRECTION_NOTICE": "A third consequence originally recorded here — 'CC's post-hook persisted file holds our shaped text, not the raw original, so CC's own recovery cannot recover what Manifold elided' — was WRONG in the case that actually matters, and is corrected rather than quietly deleted. It is true only for the configuration this first run happened to use (SMALL original + LARGE replacement), where no pre-hook persist occurred. When the ORIGINAL is large, which is the only case shaping above 30 KB applies to, CC persists the RAW original and our replacement is never persisted at all. The mandatory variant below establishes that.",
+
+  "variant_persisted_original_with_replacement": {
+    "why": "The decisive question the first run could not answer: on an output large enough that CC persists it, does our updatedToolOutput still apply, or does CC's <persisted-output> wrapper simply win? If it wins, shaping above 30 KB is dead.",
+    "run_A_small_replacement": {
+      "original_bytes": 104036,
+      "replacement_bytes": 261,
+      "hook_saw_stdout_chars": 30000,
+      "hook_saw_persistedOutputPath": true,
+      "model_visible_chars": 557,
+      "model_saw_our_replacement": "YES — in full, both head and tail markers",
+      "model_saw_original_content": false,
+      "persisted_file_content": "the RAW ORIGINAL, all 104,036 bytes (contains L000000 and L001999, does NOT contain our replacement marker)"
+    },
+    "run_B_large_replacement": {
+      "original_bytes": 104036,
+      "replacement_bytes": 104053,
+      "model_visible_chars": 2284,
+      "model_saw_our_replacement": "only its first ~2 KB (head marker present)",
+      "persisted_files_this_session": "exactly ONE — the raw original (104,036 B). Our replacement was NOT persisted and did NOT overwrite the raw file."
+    },
+    "answer": "Outcome (c), a merge — and a favorable one. Our replacement DOES apply. The model receives CC's <persisted-output> wrapper, whose header and recovery path still describe the RAW ORIGINAL, with the 'Preview (first 2KB)' section filled from whatever the hook returned.",
+    "the_rule": "Persistence is decided by the ORIGINAL's size, before the hook runs, and is unaffected by what the hook returns. Original > ~30 KB: CC persists the RAW original to a random-stem file, clamps the hook's inline stdout to 30,000 chars, and exposes persistedOutputPath/Size; the wrapper then previews the post-hook text. Original small but replacement > ~30 KB: no pre-hook persist, and CC persists the REPLACEMENT post-hook under a tool_use_id-named file. The two file-naming schemes map exactly onto which content was persisted.",
+    "consequences": [
+      "Shaping above 30 KB is ALIVE, not dead. Our shaped text becomes what the model actually reads.",
+      "The real budget for shaped_output on a >30 KB original is ~2 KB, NOT the ~30,000 chars the ruling assumed — anything beyond the preview cap is cut. This is a much tighter constraint on 1.6 and on how much signal the pointer header may spend.",
+      "The wrapper is unavoidable once the original exceeds the threshold: even a 261-byte replacement was still wrapped, because the wrap decision was already made. Manifold cannot suppress it, so the pointer header must read sensibly nested INSIDE a CC wrapper that already announces a size and a path — and note that the size CC announces is the ORIGINAL's, which will not match what Manifold reports it shaped to.",
+      "Ingesting persistedOutputPath (the adopted ruling) is sound: on a large original that file is the raw pre-hook output, exactly what the store wants, and our replacement never clobbers it."
+    ]
+  }
 }

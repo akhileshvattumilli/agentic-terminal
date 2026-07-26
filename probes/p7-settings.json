@@ -1,0 +1,29 @@
+{
+  "_comment": "Probe P7: does the documented PostToolUseFailure event fire on the installed CC version, and what does its payload carry? Registered ALONGSIDE PostToolUse, each firing into its own PROBE_OUT directory, so a single failing-command battery shows which event handles which outcome. The PostToolUse arm doubles as the control: it must keep firing for the zero-exit commands, which proves the instrument is live and that any absence on the failure path is a platform fact rather than a broken registration.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p7-failure/out-success \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p7-failure/out-failure \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

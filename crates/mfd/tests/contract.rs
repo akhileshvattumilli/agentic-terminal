@@ -146,17 +146,19 @@ fn p3_background_launch_has_empty_output_and_a_task_id() {
     );
 }
 
-/// P5. No `exit`-like field exists on ANY captured payload.
+/// P5/P7. The success/failure partition, which is what makes `exit` derivable at all.
 ///
-/// Stronger than the fixtures can show on their own: on 2.1.220 a non-zero-exit Bash command
-/// does not fire PostToolUse at all, so there is no failure payload to capture and no
-/// `post-payload-failure.json` fixture to pin. Evidence for that is
-/// `probes/results/p5-failure-no-hook.json`, taken from the session transcript. This test guards
-/// the narrower, mechanically checkable half: the envelope's `exit` must stay `null` with
-/// `exit_source: "unavailable"`, because no source for it exists here. If a future CC adds one,
-/// this test fails and the envelope may populate it.
+/// PostToolUse is success-only: it never fires for a non-zero-exit command, so its arrival is
+/// itself the observation that the command exited 0. Failures route to `PostToolUseFailure`,
+/// which carries the code in `error`. Between the two events the exit status is always known,
+/// which is why the envelope populates `exit` with `exit_source: "observed"` on both paths
+/// rather than falling back to ruling (a)'s `null`.
+///
+/// This test pins the success half: no exit-like field on a success payload (none is needed —
+/// the event itself carries the information) and no `error` field either, since an `error` on a
+/// PostToolUse payload would mean the partition had broken.
 #[test]
-fn p5_no_exit_field_is_available_on_any_payload() {
+fn p5_success_payloads_carry_no_exit_field_because_the_event_implies_zero() {
     for name in [
         "post-payload-sample.json",
         "post-payload-large.json",
@@ -177,7 +179,82 @@ fn p5_no_exit_field_is_available_on_any_payload() {
         // `is_error` is a transcript-level field, not a payload field. Assert it stays absent so
         // nobody reaches for it as an exit proxy without re-probing.
         assert!(p["tool_response"].get("is_error").is_none(), "{name}");
+        // An `error` here would mean a failure reached PostToolUse — the partition broken.
+        assert!(p.get("error").is_none(), "{name}: a failure reached PostToolUse");
     }
+}
+
+/// P7. `PostToolUseFailure` is the failure half of the partition, and it looks nothing like a
+/// PostToolUse payload: there is no `tool_response` at all, only a combined `error` string.
+///
+/// The exit code is the first line, formatted `Exit code N`. That is a *string* contract, which
+/// is exactly the kind of thing a CC release breaks silently, so it is pinned here.
+#[test]
+fn p7_failure_payload_carries_error_with_a_parseable_exit_code() {
+    for (name, expected_code) in [
+        ("post-failure-payload-small.json", 4),
+        ("post-failure-payload-large.json", 5),
+    ] {
+        let p = fixture(name);
+
+        assert_eq!(p["hook_event_name"], "PostToolUseFailure", "{name}");
+        assert_eq!(p["tool_name"], "Bash", "{name}");
+        assert!(
+            p.get("tool_response").is_none(),
+            "{name}: a tool_response appeared — the failure payload may now carry streams"
+        );
+        // Present and false for an ordinary failure; very likely how an interrupt surfaces.
+        assert_eq!(p["is_interrupt"], false, "{name}");
+
+        let error = p["error"].as_str().unwrap_or_else(|| panic!("{name}: error not a string"));
+        let first_line = error.lines().next().unwrap_or_default();
+        assert_eq!(
+            first_line,
+            format!("Exit code {expected_code}"),
+            "{name}: the `Exit code N` first-line format changed — exit parsing is broken"
+        );
+        assert_eq!(
+            parse_exit_code(error),
+            Some(expected_code),
+            "{name}: exit-code parse failed"
+        );
+    }
+}
+
+/// The parse the envelope will rely on for `exit` on the failure path. Kept next to the contract
+/// test that pins its input format, so the two cannot drift apart.
+fn parse_exit_code(error: &str) -> Option<i64> {
+    error.lines().next()?.strip_prefix("Exit code ")?.trim().parse().ok()
+}
+
+/// P7. The child's combined output rides along in `error` — both streams, no separation.
+///
+/// Small failures carry it whole. Large ones are middle-elided to ~10 KB with an explicit
+/// marker, and — unlike the success path — nothing is persisted, so those bytes are gone for
+/// everyone. The store can only ever hold what it was handed here.
+#[test]
+fn p7_failure_error_carries_combined_output_and_is_elided_when_large() {
+    let small = fixture("post-failure-payload-small.json");
+    let error = small["error"].as_str().unwrap();
+    assert!(error.contains("P5-STDOUT-LINE"), "child stdout missing from error");
+    assert!(error.contains("P5-STDERR-LINE"), "child stderr missing from error");
+
+    let large = fixture("post-failure-payload-large.json");
+    let error = large["error"].as_str().unwrap();
+    assert!(
+        error.contains("characters truncated"),
+        "the middle-elision marker changed — large-failure truncation is no longer self-describing"
+    );
+    assert!(
+        error.chars().count() < 30_000,
+        "the failure error field is no longer capped well below the success clamp"
+    );
+    // No recovery path on failures: CC persists nothing here.
+    assert!(large.get("persistedOutputPath").is_none());
+    assert!(
+        large["error"].as_str().unwrap().find("<persisted-output>").is_none(),
+        "failures gained a persisted-output wrapper — recovery may now be possible"
+    );
 }
 
 /// `duration_ms` is CC's TOOL duration, not the child process's runtime, and it is not present
