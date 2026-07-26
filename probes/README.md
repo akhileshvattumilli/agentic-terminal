@@ -32,7 +32,14 @@ have nothing to do with platform truncation.
 | `read-transcript.js` | extracts tool_use / tool_result records from a transcript JSONL for byte-comparison |
 | `analyze.js` | summarizes one captured payload: field sets, stream sizes, and which `emit-large` line indices survived |
 | `emit-large.js` / `fail.js` / `build-p2-replacement.js` | deterministic generators — large output, a known non-zero exit, and the oversized P2 replacement body |
-| `p4-settings.json` / `p7-settings.json` | multi-registration settings for the probes `run-probe.ps1` cannot express: P4's three `if` placements, P7's `PostToolUse` + `PostToolUseFailure` pair |
+| `p4-settings.json` / `p7-settings.json` | multi-registration **templates** for the probes `run-probe.ps1` cannot express: P4's three `if` placements, P7's `PostToolUse` + `PostToolUseFailure` pair. Carry `__PROBES__` / `__SCRATCH__` placeholders, so no absolute path is baked into a committed file |
+| `gen-probe-settings.ps1` | expands one of those templates into a scratch project |
+
+Captured payloads are named `payload-<tool_use_id>.json` and written with the `wx` flag. Fire
+order comes from file mtime, deliberately not from a filename counter: counting existing files is
+read-then-write, and CC runs Bash calls concurrently, so two hooks could pick the same number and
+one would silently overwrite the other — manufacturing exactly the "the hook never fired" false
+negative that P4 and P5 exist to detect.
 | `results/` | per-probe written results (committed) |
 
 Two results files carry a `CORRECTION_NOTICE`: P5's original "failure path is unreachable" and

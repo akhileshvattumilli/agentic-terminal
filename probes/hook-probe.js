@@ -28,14 +28,22 @@ function main() {
   const outDir = process.env.PROBE_OUT;
   if (outDir) {
     fs.mkdirSync(outDir, { recursive: true });
-    // Numbered by existing count so fire order is recoverable; the payload is written
-    // verbatim (not re-serialized) so field order and exact encoding survive.
-    const n = fs.readdirSync(outDir).filter((f) => f.startsWith("payload-")).length;
-    fs.writeFileSync(
-      path.join(outDir, `payload-${String(n).padStart(3, "0")}.json`),
-      raw,
-      "utf8"
-    );
+    // Filenames come from the payload's own tool_use_id, NOT from a count of existing files.
+    // Counting is read-then-write: two hooks firing concurrently — routine, since CC runs Bash
+    // calls in parallel — both see the same count and the second silently overwrites the first.
+    // That would manufacture exactly the "the hook never fired" false negative P4 and P5 exist
+    // to test for. The `wx` flag makes any residual collision throw into the error log instead
+    // of destroying evidence; the pid keeps the fallback name unique when there is no id.
+    let stem;
+    try {
+      stem = JSON.parse(raw).tool_use_id;
+    } catch {
+      /* fall through to the pid-based name — a malformed payload is still worth capturing */
+    }
+    if (!stem) stem = `nopid-${process.pid}-${Date.now()}`;
+    // The payload is written verbatim (not re-serialized) so field order and exact encoding
+    // survive into the committed fixtures.
+    fs.writeFileSync(path.join(outDir, `payload-${stem}.json`), raw, { flag: "wx" });
   }
 
   const mode = process.env.PROBE_MODE ?? "capture";

@@ -5,6 +5,9 @@
 # User-scope config is never touched: no ~/.claude/settings.json, no ~/.claude.json, no
 # `claude mcp add`. The scratch directory is disposable and gitignored.
 #
+# ASCII only, deliberately: PowerShell 5.1 reads a .ps1 without a BOM as ANSI, so a stray
+# non-ASCII character (an em dash in a comment, say) becomes mojibake and can break tokenizing.
+#
 #   .\run-probe.ps1 -Name p1-truncation -Prompt "..."
 #   .\run-probe.ps1 -Name p2-replacement -Prompt "..." -Mode replace -ReplaceFile big.txt
 #   .\run-probe.ps1 -Name p4-if -Prompt "..." -If "Bash(git *)"
@@ -33,20 +36,27 @@ New-Item -ItemType Directory -Force -Path (Join-Path $scratch "out") | Out-Null
 $node = "C:/Program Files/nodejs/node.exe"
 if (-not (Test-Path $node)) { throw "node.exe not found at $node" }
 
-$envPrefix = "PROBE_OUT=$scratchFwd/out"
+$replaceEnv = ""
 if ($Mode -eq "replace") {
     if (-not $ReplaceFile) { throw "-ReplaceFile is required with -Mode replace" }
     $replaceFwd = ((Resolve-Path $ReplaceFile).Path -replace '\\', '/')
-    $envPrefix += " PROBE_MODE=replace PROBE_REPLACE=$replaceFwd"
+    $replaceEnv = " PROBE_MODE=replace PROBE_REPLACE=`"$replaceFwd`""
 }
 
 $hookEntry = [ordered]@{
     type    = "command"
-    command = "$envPrefix `"$node`" $probesFwd/hook-probe.js"
+    # Every path is quoted: bash expands these, and an unquoted Windows path breaks the moment a
+    # scratch or repo directory contains a space.
+    command = "PROBE_OUT=`"$scratchFwd/out`"$replaceEnv `"$node`" `"$probesFwd/hook-probe.js`""
     timeout = 60
 }
+# `if` goes on the HOOK ENTRY, never on the matcher group. Probe P4 established that CC 2.1.220
+# silently IGNORES a group-level `if` while honoring an entry-level one, which is almost
+# certainly what P0 measured when it concluded the predicate was unsupported. Putting it in the
+# wrong place here would let a future re-run (or the 1.10 cross-version job) reproduce that
+# false negative verbatim.
+if ($If) { $hookEntry["if"] = $If }
 $matcherBlock = [ordered]@{ matcher = "Bash"; hooks = @($hookEntry) }
-if ($If) { $matcherBlock["if"] = $If }
 
 $settings = [ordered]@{
     hooks = [ordered]@{ PostToolUse = @($matcherBlock) }
@@ -59,24 +69,35 @@ $settings = [ordered]@{
     (New-Object System.Text.UTF8Encoding($false))
 )
 
-Push-Location $scratch
-try {
-    $stamp = Get-Date -Format "o"
-    # --allowedTools is a CLI flag, so it survives the untrusted-workspace rule that makes CC
-    # ignore `permissions.allow` from a project-local settings.json. Hooks from that same file
-    # ARE honored (verified), so the probe's instrument works while its permissions would not.
-    $out = & claude -p $Prompt --permission-mode acceptEdits --allowedTools "Bash" 2>&1 | Out-String
-    $out | Out-File -Encoding utf8 (Join-Path $scratch "claude-stdout.txt")
-    [ordered]@{
-        probe       = $Name
-        started     = $stamp
-        cc_version  = (& claude --version) -join " "
-        mode        = $Mode
-        if_clause   = $If
-        prompt      = $Prompt
-    } | ConvertTo-Json -Depth 5 | Out-File -Encoding utf8 (Join-Path $scratch "run-meta.json")
+$stamp = Get-Date -Format "o"
+# Run as a job so -TimeoutSec is actually enforced. A probe session that hangs would otherwise
+# block forever with no output and no diagnosis, and for a measurement harness that is the worst
+# failure mode: you cannot tell a hang from a slow model.
+$job = Start-Job -ScriptBlock {
+    param($dir, $prompt)
+    Set-Location $dir
+    & claude -p $prompt --permission-mode acceptEdits --allowedTools "Bash" 2>&1 | Out-String
+} -ArgumentList $scratch, $Prompt
+
+if (Wait-Job $job -Timeout $TimeoutSec) {
+    $out = Receive-Job $job | Out-String
 }
-finally { Pop-Location }
+else {
+    Stop-Job $job
+    $out = "PROBE TIMED OUT after $TimeoutSec s. No result; treat any captured payloads as partial."
+    Write-Warning $out
+}
+Remove-Job $job -Force
+
+$out | Out-File -Encoding utf8 (Join-Path $scratch "claude-stdout.txt")
+[ordered]@{
+    probe      = $Name
+    started    = $stamp
+    cc_version = (& claude --version) -join " "
+    mode       = $Mode
+    if_clause  = $If
+    prompt     = $Prompt
+} | ConvertTo-Json -Depth 5 | Out-File -Encoding utf8 (Join-Path $scratch "run-meta.json")
 
 Write-Output "scratch:  $scratch"
 Write-Output "payloads: $(@(Get-ChildItem -Path (Join-Path $scratch 'out') -Filter 'payload-*.json' -ErrorAction SilentlyContinue).Count)"

@@ -1,5 +1,5 @@
 {
-  "_comment": "Probe P4: is the hook `if` predicate honored on the installed CC version? Three PostToolUse registrations fire into three different PROBE_OUT directories so attribution is unambiguous: (control) no predicate — must fire for every Bash call, and proves the instrument works; (group) `if` on the matcher group object; (entry) `if` on the individual hook entry. P0 reported `if` was not honored on 2.1.220, but P0 did not disambiguate schema position, so a null result there could have been a placement mistake rather than a platform fact. Testing both positions is what makes a negative result admissible.",
+  "_comment": "Probe P4: is the hook `if` predicate honored on the installed CC version? Three PostToolUse registrations fire into three different PROBE_OUT directories so attribution is unambiguous: (control) no predicate Ã¢â‚¬â€ must fire for every Bash call, and proves the instrument works; (group) `if` on the matcher group object; (entry) `if` on the individual hook entry. P0 reported `if` was not honored on 2.1.220, but P0 did not disambiguate schema position, so a null result there could have been a placement mistake rather than a platform fact. Testing both positions is what makes a negative result admissible.",
   "hooks": {
     "PostToolUse": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p4-if/out-control \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-control\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
             "timeout": 60
           }
         ]
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p4-if/out-group \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-group\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
             "timeout": 60
           }
         ]
@@ -29,7 +29,7 @@
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p4-if/out-entry \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-entry\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
             "timeout": 60
           }
         ]

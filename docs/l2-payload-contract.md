@@ -43,8 +43,8 @@ length is trusted anywhere.
 | `id` | `tool_use_id` | available; **unique within a session and stable across `/resume`** (P6) |
 | `cmd` | `tool_input.command` | available (read-only inspection) |
 | `cwd` | top-level `cwd` | available |
-| `exit` | the event itself, or `error`'s first line | **available on both paths, `exit_source: "observed"`.** `PostToolUse` fires only on success, so its arrival means `exit == 0`; `PostToolUseFailure` carries `Exit code N` as the first line of `error` (P5 + P7) |
-| `duration_ms` | top-level `duration_ms` | available, but it is **CC's tool duration**, not the child's runtime — a 21-char `echo` reported 2,107 ms |
+| `exit` | the event itself, or `error`'s first line | **known on both paths.** `PostToolUse` fires only on success → `exit: 0`, `exit_source: "implied"` (inferred from success-only firing, *not* read from a field). `PostToolUseFailure` carries `Exit code N` as the first line of `error` → `"observed"` on that path (P5 + P7) |
+| `duration_ms` | top-level `duration_ms` | available, but it is **CC's tool duration**, not the child's runtime — the committed fixtures show 2,354 ms for an 84-byte `git log` and 3,316 ms for a 104 KB command |
 | `shaped_output` | computed by `mfd` | available |
 | `bytes_raw` / `bytes_shaped` / `truncated` | computed by `mfd` | available |
 | `full_ref` | `mfd://buf/<tool_use_id>` | available |
@@ -66,7 +66,9 @@ A command emitting 104,036 bytes produced a `tool_response.stdout` of exactly **
 head-truncated: surviving lines `L000000`–`L000576` contiguous, remainder simply dropped. Not
 middle-elided.
 
-Above the same threshold CC **writes the complete output to its own file** and tells the hook
+Above a threshold that the sweep below brackets rather than pins — somewhere between 20,833 and
+41,634 chars of total output, and plausibly but not provably the same 30,000 as the clamp — CC
+**writes the complete output to its own file** and tells the hook
 where: `persistedOutputPath` (under `<CC project dir>/<session-id>/tool-results/`) and
 `persistedOutputSize` (104,036 — verified byte-exact against the file on disk).
 
@@ -158,7 +160,7 @@ and a replacement never clobbers it.
 ### 4. Success and failure are two events, and they partition Bash outcomes exactly
 
 `PostToolUse` is **success-only**: a Bash command that exits non-zero does not fire it at all
-(five failures across three distinct shapes, zero fires; every zero-exit command in the same
+(four failing commands across three distinct shapes, zero fires; every zero-exit command in the same
 sessions fired normally). Failures fire a separate first-class event, **`PostToolUseFailure`**,
 which does work on this version — registered side by side, the two events covered every command
 with no overlap and no gap.
@@ -182,9 +184,12 @@ with no overlap and no gap.
 
 **Exit codes are reliably parseable.** Codes 1, 3, 4, 5 and 6 each appeared as the literal first
 line `Exit code N`. This closes the `exit` gap: combined with success-only `PostToolUse`, the exit
-status is known on **both** paths, so the envelope populates `exit` with `exit_source: "observed"`
-throughout. Ruling (a)'s ratified `exit: null` / `"unavailable"` case survives only for genuinely
-degraded situations. It is a *string* contract, so it belongs on the 1.10 watch list.
+status is known on **both** paths. Per the P1 ruling the envelope distinguishes how it was
+learned: the L2 hook path writes `exit: 0` with **`exit_source: "implied"`**, because success-only
+firing is an inference about the platform rather than a field anyone read; a wired failure path
+would write `"observed"`, since `Exit code N` is genuinely parsed. Ruling (a)'s `exit: null` /
+`"unavailable"` case survives for other paths and versions. The `Exit code N` format is a *string*
+contract, so it belongs on the 1.10 watch list.
 
 **Large failing output is elided and never persisted.** A 104,036-byte failing command arrived as
 a 10,040-char `error`, middle-elided with an explicit `... [20012 characters truncated] ...`
@@ -277,8 +282,15 @@ understate real coverage.
 **Ingest with graceful fallback.**
 
 - `persistedOutputPath` present and readable → **copy** (never move, never modify) that file into
-  `~/.manifold/buf/<id>/`. `full_ref` then genuinely means full. The envelope records
-  `persisted_source: "cc_persisted"` and the observed `persistedOutputSize`.
+  `~/.manifold/buf/<id>/`, **during hook execution, before returning the replacement**.
+  `full_ref` then genuinely means full. The envelope records `persisted_source: "cc_persisted"`
+  and the observed `persistedOutputSize`.
+  - *Note on the rationale:* the ruling justified copy-during-hook on the grounds that CC
+    persists our replacement post-hook, leaving the original readable only inside the hook
+    window. Observation 3b shows that is not so for a **large** original — CC persists the raw
+    original and never overwrites it with our replacement. The instruction is still right, for a
+    simpler reason: copying inside the hook window makes the store self-contained and removes any
+    dependency on the persisted file's lifetime. No behavioural change; only the reason.
 - Absent or unreadable, including a future CC that drops the field → store exactly what the hook
   was handed, with `source_truncated_upstream: true` and `persisted_source: "hook_payload"`. This
   is the branch the roadmap already ratified, and its existence is what makes depending on an

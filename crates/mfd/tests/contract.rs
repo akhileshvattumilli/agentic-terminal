@@ -1,7 +1,9 @@
 //! Task 1.0 — the PostToolUse payload contract, pinned against live captures.
 //!
-//! Every fixture here was captured from a real Claude Code session (2.1.220) by the probe
-//! harness in `probes/`. The point of these tests is that a Claude Code upgrade which changes
+//! Every fixture here was captured from a real Claude Code session (2.1.220) — all of them by
+//! the task-1.0 probe harness in `probes/`, except `post-payload-sample.json`, which is the
+//! pre-1.0 capture from task 0.5 with its paths sanitized (hence its placeholder `C:\repo` cwd).
+//! The point of these tests is that a Claude Code upgrade which changes
 //! the payload shape breaks a test on someone's machine instead of silently changing what
 //! Manifold stores or shapes in production. `docs/l2-payload-contract.md` records the
 //! observations and what each one obliges the implementation to do.
@@ -18,8 +20,13 @@ fn fixture(name: &str) -> Value {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse {path}: {e}"))
 }
 
-/// Fields present on every PostToolUse payload we have ever captured. `mfd` may only rely on
-/// these; anything else is version-specific and must be treated as optional.
+/// The subset of PostToolUse fields `mfd` is allowed to rely on unconditionally.
+///
+/// This is a deliberately conservative choice, not an exhaustive census: `prompt_id`,
+/// `permission_mode`, `effort` and `duration_ms` also appeared on every committed fixture, but
+/// none of them is load-bearing, so none is depended on. Keeping the rely-on set to what the
+/// implementation actually needs means a CC release that drops an incidental field is a
+/// non-event rather than a broken hook.
 const REQUIRED_TOP_LEVEL: &[&str] = &[
     "session_id",
     "transcript_path",
@@ -257,15 +264,26 @@ fn p7_failure_error_carries_combined_output_and_is_elided_when_large() {
     );
 }
 
-/// `duration_ms` is CC's TOOL duration, not the child process's runtime, and it is not present
-/// on every payload. Pinned so the envelope's doc comment stays honest about both.
+/// `duration_ms` measures CC's TOOL call, not the child process's runtime.
+///
+/// The committed fixtures show the gap directly: `post-payload-sample.json` reports **2,354 ms**
+/// for a `git log --oneline -20` producing 84 bytes, while `post-payload-large.json` reports
+/// **3,316 ms** for a command emitting 104 KB. The times do not track the work; they track the
+/// tool call around it. This is why `envelope.rs` must not relabel the field as a child runtime.
 #[test]
-fn duration_ms_is_optional_and_tool_scoped() {
+fn duration_ms_is_tool_scoped_not_child_runtime() {
     let sample = fixture("post-payload-sample.json");
-    assert!(sample["duration_ms"].as_u64().is_some());
+    let small_output_ms = sample["duration_ms"].as_u64().expect("sample duration_ms");
+    assert_eq!(sample["tool_response"]["stdout"].as_str().unwrap().len(), 84);
 
-    // A ~330 ms child reported 332 ms here; a 21-char `echo` reported 2107 ms in the smoke
-    // capture. The field tracks CC's tool call, which includes overhead the child never paid.
-    let stderr_only = fixture("post-payload-stderr-only.json");
-    assert!(stderr_only["duration_ms"].as_u64().is_some());
+    let large = fixture("post-payload-large.json");
+    let large_output_ms = large["duration_ms"].as_u64().expect("large duration_ms");
+
+    // An 84-byte result taking the same order of magnitude as a 104 KB one is the evidence.
+    assert!(small_output_ms > 1_000, "sample was {small_output_ms} ms");
+    assert!(
+        large_output_ms < small_output_ms * 10,
+        "a 104 KB command at {large_output_ms} ms vs an 84-byte one at {small_output_ms} ms \
+         no longer shows the field is tool-scoped"
+    );
 }

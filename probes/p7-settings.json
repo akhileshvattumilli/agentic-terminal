@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p7-failure/out-success \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-success\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
             "timeout": 60
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "PROBE_OUT=C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/scratch-p7-failure/out-failure \"C:/Program Files/nodejs/node.exe\" C:/Users/AVattumilli/agentic-terminal-p1-probe/probes/hook-probe.js",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-failure\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
             "timeout": 60
           }
         ]

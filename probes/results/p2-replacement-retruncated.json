@@ -6,6 +6,7 @@
   "finding": "Yes. An oversized replacement receives exactly the same treatment as an oversized original: CC persists it to a file and hands the model a <persisted-output> wrapper with a 2KB preview. Only the HEAD of the replacement reaches the model inline.",
   "method": "A small original (`echo p2-small-original`) so the original itself would not be persisted, replaced by the hook with a 104053-byte body carrying unique markers at head, middle and tail plus self-identifying lines throughout. Survival read from the session transcript JSONL and byte-compared — never from the model's rendered answer.",
   "replacement_bytes": 104053,
+  "persisted_bytes_note": "The persisted copy is 104,052 bytes against a 104,053-byte replacement. The one-byte delta is the single trailing newline: CC right-trims the tool output before persisting it. Recorded because an unexplained off-by-one in a byte-identity probe is exactly the kind of thing that later gets mistaken for a truncation bug.",
   "model_visible_tool_result_chars": 2308,
   "marker_survival_inline": {
     "MFDP2-HEAD-MARKER": true,
