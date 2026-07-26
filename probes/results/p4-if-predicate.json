@@ -1,0 +1,31 @@
+{
+  "probe": "P4",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "question": "Is the hook `if` predicate honored on this CC version?",
+  "finding": "YES — but only when `if` sits on the individual HOOK ENTRY. An `if` on the matcher-group object is silently ignored. This overturns the P0 live finding (bench/overhead/early-findings.md §3, 'no if-predicate observed'), which almost certainly placed the field at group level and therefore recorded a schema mistake as a platform fact.",
+  "method": "Three PostToolUse registrations in one project-local settings.json, each firing into a separate PROBE_OUT directory so attribution is unambiguous: a control with no predicate (proves the instrument works), one with `if` on the matcher group, one with `if` on the hook entry. Both a matching and a non-matching command run in the same session.",
+  "placement_test": {
+    "predicate": "Bash(git *)",
+    "commands_run": ["git --version", "echo p4-nonmatching"],
+    "fires": {
+      "control_no_predicate": ["git --version", "echo p4-nonmatching"],
+      "if_on_matcher_group": ["git --version", "echo p4-nonmatching"],
+      "if_on_hook_entry": ["git --version"]
+    },
+    "conclusion": "Honored at hook-entry position only."
+  },
+  "matching_semantics": {
+    "predicate": "Bash(git *)",
+    "commands_run": [
+      { "command": "git --version",              "fired": true },
+      { "command": "cd . && git --version",       "fired": true },
+      { "command": "GIT_PAGER=cat git --version", "fired": true },
+      { "command": "git --version | cat",         "fired": true }
+    ],
+    "conclusion": "The permission-rule matcher DECOMPOSES compound, env-prefixed and piped commands and matches any constituent invocation. The roadmap's ruling (d) assumed these forms would never fire and booked them as accepted coverage loss; on this version that loss does not occur, so a named-tool prefix allowlist covers materially more of the corpus than the roadmap projected. `echo p4-nonmatching` correctly did not fire, so the predicate is genuinely selective and not matching everything."
+  },
+  "coverage_rule_status": "TODO — OPEN, for gocrazy to trigger once the frozen 1.1 corpus merges.",
+  "coverage_rule_method": "Take the candidate predicate set (a named-tool prefix allowlist derived from 1.5's shapeable classes, e.g. Bash(npm *), Bash(git *), Bash(docker *), Bash(pytest *), …), string-match it against every command in the frozen corpus's noisy classes, and report matched/total. The pre-committed data rule stands: register WITH `if` only if coverage >= 80%, otherwise register WITHOUT. Per the measured decomposition semantics above, the match test must treat a compound command as matching if ANY constituent invocation matches — matching only the leading token would understate real coverage.",
+  "provisional_branch": "Register WITH `if` — selected from the probe result alone, pending the >=80% corpus-coverage gate which is unmeasurable until the corpus lands."
+}

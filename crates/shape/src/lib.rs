@@ -9,6 +9,14 @@
 //! non-UTF-8 output (binary noise mixed into a build log, a stray invalid byte
 //! sequence) is truncated the same as any other input instead of panicking.
 
+pub mod opts;
+pub mod stages;
+
+// The shaping interface is frozen in `opts` (task 1.3f) so Wave 2's parallel tracks all compile
+// against one definition. Re-exported here because `shape::shape` returns `ShapedResult` and
+// callers should not need to know which module it lives in.
+pub use opts::{ShapeOpts, ShapeProfile, ShapedResult};
+
 /// Lines above this count make a payload eligible for truncation. 200 is a placeholder:
 /// large enough that ordinary command output (a typical `npm install`, a short test run)
 /// passes untouched, small enough that a runaway build/log dump gets caught. Tune with
@@ -25,11 +33,6 @@ const HEAD_LINES: usize = 80;
 
 /// Lines kept from the end of a truncated payload.
 const TAIL_LINES: usize = 80;
-
-pub struct ShapedResult {
-    pub output: Vec<u8>,
-    pub truncated: bool,
-}
 
 /// Split `raw` into head/tail-truncated output when it exceeds threshold, else return it
 /// unchanged. Byte-identical passthrough below threshold is load-bearing: it is what lets

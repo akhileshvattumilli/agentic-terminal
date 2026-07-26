@@ -1,0 +1,53 @@
+{
+  "what": "End-to-end validation of task 1.3 against a real Claude Code session",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "why": "Everything else in 1.3 is unit- and integration-tested against synthetic payloads. This runs the actual release binary as a real hook, registered the way task 1.8 will register it, so the ingest path, the failure path, the allowlist and the header are each exercised by Claude Code rather than by a test harness.",
+  "setup": "Scratch CC project with a project-local settings.json: PostToolUse with two hook-ENTRY `if` rules (Bash(git *), Bash(cargo *)), PostToolUseFailure with no predicate, MANIFOLD_HOME pointed at a scratch store. Three commands: a large successful git log, a failing git log, and an echo that matches no allowlist rule.",
+
+  "case_1_large_success_with_cc_persisted_file": {
+    "command": "git -C <repo> log -p -n 25",
+    "model_visible_result_chars": 2254,
+    "model_visible_form": "CC's <persisted-output> wrapper reporting 891.7KB, with our shaped text as its preview",
+    "envelope": {
+      "exit": 0,
+      "exit_source": "implied",
+      "bytes_raw": 913137,
+      "bytes_shaped": 9642,
+      "truncated": true,
+      "persisted_source": "cc_persisted"
+    },
+    "raw_out_present": true,
+    "exit_source_note": "Recorded as implied on the success path: observed-by-partition implies Implied, because nothing was read from a field. The failure case below is observed, since Exit code N is genuinely parsed.",
+    "verdict": "The ingest path works live. The hook payload could only have held 30,000 chars, yet the store holds 913,137 bytes because CC's persisted file was copied during the hook window. This is the P1 ruling working end to end: full_ref genuinely means full."
+  },
+
+  "case_2_failure": {
+    "command": "git -C <repo> log --this-flag-does-not-exist",
+    "model_visible_result": "Exit code 128\nfatal: unrecognized argument: --this-flag-does-not-exist",
+    "envelope": {
+      "exit": 128,
+      "exit_source": "observed",
+      "bytes_raw": 0,
+      "truncated": false,
+      "error_summary_first_line": "Exit code 128"
+    },
+    "raw_out_present": false,
+    "verdict": "Meta-only failure record works live. The exit code was parsed from the error's first line, no buffer file was written, and the model's view was left untouched — no replacement and no additionalContext."
+  },
+
+  "case_3_not_in_allowlist": {
+    "command": "echo e2e-not-in-allowlist",
+    "record_written": false,
+    "verdict": "The hook-entry `if` allowlist works live: a command matching no rule produced no store record and no hook fire."
+  },
+
+  "header_round_trip": {
+    "delivered": "[manifold] shaped 913,137→9,642 B - full output recoverable - recover: manifold_fetch_full(id=\"...\")",
+    "arrow_survives_as_utf8": true,
+    "mojibake": false,
+    "note": "Checked with a UTF-8-aware reader (probes/check-header-encoding.js). PowerShell 5.1 displays this as mojibake because it reads a BOM-less UTF-8 file as ANSI, which is a display artifact and not a defect in the delivered text — worth knowing before someone re-checks this from a PowerShell prompt and files a bug."
+  },
+
+  "open_gap_for_task_1_6": "bytes_shaped was 9,642 while the model only ever sees ~2 KB of it inside CC's wrapper. ShapeOpts::max_shaped_bytes is frozen at 2 KiB but the P0 `shape()` does not consume it yet — enforcing the cap is task 1.6's job, and until it lands the tail of Manifold's own shaped output is being cut by CC. Not a 1.3 defect; recorded so 1.6 has a live number to aim at."
+}

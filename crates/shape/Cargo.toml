@@ -4,4 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# Added at freeze time (task 1.3f) rather than per-stage, so no Wave-2 session has to edit a
+# manifest: `vte` for the 1.4a ANSI/OSC parser, `avt` for 1.4b's cursor-accurate progress
+# resolution (never hand-reimplement cursor semantics), `memchr` for the scanning the truncation
+# and dedup stages do over raw bytes.
 [dependencies]
+vte = "0.13"
+avt = "0.15"
+memchr = "2"

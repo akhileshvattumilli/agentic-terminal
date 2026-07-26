@@ -1,0 +1,19 @@
+{
+  "probe": "P5",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "CORRECTION_NOTICE": "The conclusion originally recorded in this file — that the failure path is unreachable to hooks — was WRONG, and is corrected here rather than quietly edited away. The observation is accurate: PostToolUse genuinely never fires for a non-zero-exit command. The inference drawn from it was not, because this probe registered only PostToolUse. CC exposes a separate first-class event, PostToolUseFailure, which does fire on this version. See probes/results/p7-posttooluse-failure.json. What this file records is the success/failure PARTITION, which remains a real and load-bearing contract fact.",
+  "question": "Does a non-zero-exit command carry any exit/error field in its PostToolUse payload?",
+  "finding": "No PostToolUse payload is produced at all for a failing command. PostToolUse is success-only, so its firing is itself the signal that the command exited 0. Failures route to PostToolUseFailure instead: the two events partition Bash outcomes cleanly, with no overlap and no gap.",
+  "method": "Two headless sessions, failing commands across three distinct failure shapes mixed with zero-exit controls. Hook fires counted from captured payloads; ground truth read from the session transcript JSONL (the platform's own record), never the model's rendered answer.",
+  "calls": [
+    { "command": "echo ok-before", "is_error": false, "tool_result_head": "ok-before", "posttooluse_fired": true },
+    { "command": "exit 7", "is_error": true, "tool_result_head": "Exit code 7", "posttooluse_fired": false },
+    { "command": "ls /definitely-does-not-exist-manifold-probe", "is_error": true, "tool_result_head": "Exit code 2\nls: cannot access '/definitely-does-not-exist-manifold-probe': No such file or directory", "posttooluse_fired": false },
+    { "command": "node fail.js 1", "is_error": true, "tool_result_head": "Exit code 1\nP5-STDOUT-LINE\nP5-STDERR-LINE: deliberate failure for probe P5", "posttooluse_fired": false },
+    { "command": "node fail.js 3", "is_error": true, "tool_result_head": "Exit code 3\nP5-STDOUT-LINE\nP5-STDERR-LINE: deliberate failure for probe P5", "posttooluse_fired": false },
+    { "command": "echo ok-after", "is_error": false, "tool_result_head": "ok-after", "posttooluse_fired": true }
+  ],
+  "envelope_consequence": "Because the partition is exact, `exit` is derivable on BOTH paths and no longer needs to be null. A PostToolUse payload implies exit == 0; a PostToolUseFailure payload carries the code in the first line of `error` as `Exit code N`. exit_source can therefore be \"observed\" on both paths — a strictly better outcome than the `exit: null` widening ruling (a) anticipated.",
+  "stderr_confirmation": "Confirmed as the ruling requested: there is no separate stderr stream to store. tool_response.stderr was empty in every capture, and a command writing exclusively to stderr had its output delivered in stdout. On the failure path there are no stream fields at all, only the combined `error` string. The single-combined-stream buf layout (raw.out) is correct."
+}

@@ -10,9 +10,22 @@ fn mfd() -> Command {
 }
 
 /// Run `mfd hook post` with the given stdin, return (exit_code, stdout).
+///
+/// `MANIFOLD_HOME` points the task-1.3 buffer store at a per-test temp directory. Without it
+/// every run of this suite would write real buffers into the developer's own `~/.manifold`,
+/// which is both a side effect a test has no business having and a slow leak of junk buffers.
 fn run_hook_post(stdin: &[u8]) -> (Option<i32>, Vec<u8>) {
+    let home = std::env::temp_dir().join(format!(
+        "mfd-test-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default()
+    ));
     let mut cmd = mfd();
     cmd.args(["hook", "post"])
+        .env("MANIFOLD_HOME", &home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -49,8 +62,12 @@ fn long_stdout_payload(lines: usize) -> String {
     for i in 0..lines {
         stdout.push_str(&format!("line {i}\\n"));
     }
+    // `tool_use_id` is present on every real payload (see tests/contract.rs) and is the buffer
+    // store's key. Task 1.3 passes through rather than shaping when it is missing, because output
+    // that cannot be stored must not be shaped — so a synthetic payload without one is not a
+    // valid stand-in for a real one.
     format!(
-        r#"{{"tool_name":"Bash","tool_input":{{"command":"cat huge.log"}},"tool_response":{{"stdout":"{stdout}","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}}"#
+        r#"{{"tool_name":"Bash","tool_use_id":"toolu_test_long_stdout","cwd":"C:\\repo","tool_input":{{"command":"cat huge.log"}},"tool_response":{{"stdout":"{stdout}","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}}"#
     )
 }
 

@@ -1,0 +1,4 @@
+MFDP2V-REPLACEMENT-HEAD
+[manifold] shaped 104036 to 400 B - this is the small shaped replacement
+S000001:shaped-line-content S000002:shaped-line-content S000003:shaped-line-content S000004:shaped-line-content S000005:shaped-line-content
+MFDP2V-REPLACEMENT-TAIL
