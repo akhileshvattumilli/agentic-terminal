@@ -43,7 +43,7 @@ length is trusted anywhere.
 | `id` | `tool_use_id` | available; **unique within a session and stable across `/resume`** (P6) |
 | `cmd` | `tool_input.command` | available (read-only inspection) |
 | `cwd` | top-level `cwd` | available |
-| `exit` | the event itself, or `error`'s first line | **known on both paths.** `PostToolUse` fires only on success → `exit: 0`, `exit_source: "implied"` (inferred from success-only firing, *not* read from a field). `PostToolUseFailure` carries `Exit code N` as the first line of `error` → `"observed"` on that path (P5 + P7) |
+| `exit` | the event itself, or `error`'s first line | **known on both paths, `exit_source: "observed"` on both.** `PostToolUse` fires only on success, so `exit: 0` is observed *by partition*; `PostToolUseFailure` carries `Exit code N` as the first line of `error` (P5 + P7) |
 | `duration_ms` | top-level `duration_ms` | available, but it is **CC's tool duration**, not the child's runtime — the committed fixtures show 2,354 ms for an 84-byte `git log` and 3,316 ms for a 104 KB command |
 | `shaped_output` | computed by `mfd` | available |
 | `bytes_raw` / `bytes_shaped` / `truncated` | computed by `mfd` | available |
@@ -98,10 +98,11 @@ Every payload captured across every probe had `tool_response.stderr == ""`. A co
 **exclusively** to stderr had its output delivered in `stdout` with `stderr` empty, and
 `persistedOutputSize` counts the combined total.
 
-**Consequence:** the planned `~/.manifold/buf/<id>/{raw.stdout, raw.stderr}` two-stream layout has
-no second stream to store on this version. The layout may keep both paths for forward
-compatibility with P2's PTY children, but 1.3 must not assume `raw.stderr` is ever populated, and
-no shaping decision may depend on distinguishing the streams.
+**Consequence, and what 1.3 shipped:** the planned `{raw.stdout, raw.stderr}` two-stream layout has
+no second stream to store on this version, so the layout is a **single combined stream** —
+`~/.manifold/buf/<id>/{raw.out, meta.json}`. No shaping decision may depend on distinguishing the
+streams. If P2's PTY children bring real separation, that is an added file rather than a rename of
+this one (see `docs/envelope-v0-forward-compat.md`).
 
 ### 3. A replacement is re-processed exactly like an original
 
@@ -184,12 +185,36 @@ with no overlap and no gap.
 
 **Exit codes are reliably parseable.** Codes 1, 3, 4, 5 and 6 each appeared as the literal first
 line `Exit code N`. This closes the `exit` gap: combined with success-only `PostToolUse`, the exit
-status is known on **both** paths. Per the P1 ruling the envelope distinguishes how it was
-learned: the L2 hook path writes `exit: 0` with **`exit_source: "implied"`**, because success-only
-firing is an inference about the platform rather than a field anyone read; a wired failure path
-would write `"observed"`, since `Exit code N` is genuinely parsed. Ruling (a)'s `exit: null` /
-`"unavailable"` case survives for other paths and versions. The `Exit code N` format is a *string*
-contract, so it belongs on the 1.10 watch list.
+status is known on **both** paths, and the envelope records `exit_source: "observed"` for both —
+**observed by partition** on the success side (a `PostToolUse` payload only exists for a command
+that exited 0, so its arrival *is* the observation) and observed by parse on the failure side.
+Ruling (a)'s `exit: null` / `"unavailable"` case survives only for genuinely degraded inputs: an
+unparseable `error`, or an unknown event shape. An interrupted command is the expected occupant of
+that branch, since it carries `is_interrupt: true` and need not have an exit line — and a guessed
+code there would be worse than a null one. The `Exit code N` format is a *string* contract, so it
+is on the 1.10 watch list, and `crates/mfd/tests/contract.rs` pins it against the live fixtures
+using the shipping parser rather than a copy of it.
+
+### 4b. Manifold's own handling of the failure event (task 1.3)
+
+`mfd hook post` dispatches on `hook_event_name` and, for `PostToolUseFailure`, writes a
+**meta-only** store record: `meta.json` with the command, cwd, id, parsed exit and a bounded
+`error_summary`, and **no `raw.out`**. Readers recognize such a record by `error_summary` being
+present and `bytes_raw` being 0, and must not go looking for a buffer file that was never meant to
+exist.
+
+Three deliberate omissions:
+
+- **No buffer file.** The model was handed the error verbatim and the hook cannot elide any of it,
+  so there is nothing to make recoverable that CC's transcript does not already hold.
+- **No replacement.** `updatedToolOutput` is ignored on this event anyway.
+- **No `additionalContext`,** even though it *is* honored. Failures cannot be shrunk, so a pointer
+  there would add tokens against zero reduction — ruled a net loss for P1.
+
+`error_summary` is stored **raw** and capped at 512 bytes with a self-describing marker. Raw
+because for a failure it *is* the stored record and a redacted forensic record is not one; the
+read-time pass is applied by `mfd-mcp` when serving it, which is the same store-raw/redact-on-read
+rule the buffer follows.
 
 **Large failing output is elided and never persisted.** A 104,036-byte failing command arrived as
 a 10,040-char `error`, middle-elided with an explicit `... [20012 characters truncated] ...`
@@ -258,11 +283,37 @@ fired, while `echo …` did not. The permission-rule matcher **decomposes compou
 piped commands** and matches any constituent invocation. Ruling (d) booked those forms as accepted
 coverage loss; on this version that loss does not occur.
 
-**Status: provisionally "register WITH `if`", pending the ≥80% corpus-coverage gate**, which
-cannot be measured until the frozen 1.1 corpus lands. The measurement method is recorded in
-`probes/results/p4-if-predicate.json`; note that the match test must count a compound command as
-matching if **any** constituent invocation matches, since matching only the leading token would
-understate real coverage.
+**Status: RESOLVED — register WITH `if`.** Coverage measured **2026-07-26** against the frozen
+corpus (`bench/corpus/manifest.json`, whose per-file `sha256` entries are the checksum reference;
+CI asserts them before any tuning). The corpus's noisy commands are `cargo build --verbose`,
+`git log --stat -n 30`, `cargo clippy --all-targets` and `docker build …`; the candidate
+allowlist `{Bash(cargo *), Bash(git *), Bash(docker *), Bash(npm *)}` matches **4/4 = 100%**,
+clearing the pre-committed ≥80% gate. The provisional call from the probe alone is confirmed.
+
+### 7b. The allowlist is N hook entries, and the wrong shapes fail silently (probe P4c)
+
+P4 only ever tested a *single-rule* predicate. A four-prefix allowlist needs more, and the syntax
+for that is undocumented — so it was probed. There is **no multi-rule predicate syntax**, and both
+plausible-looking alternatives fail without saying so:
+
+| shape | result |
+|---|---|
+| `"if": "Bash(git *)"` on the hook entry, one entry per rule | **works** — each entry fires for its own prefix and nothing else |
+| `"if": ["Bash(git *)", "Bash(npm *)"]` | **invalidates the entire settings file** — *every* hook stops firing, control included, with nothing reported |
+| `"if": "Bash(git *) \| Bash(npm *)"` | parses, but matches nothing — the hook looks registered and never runs |
+
+The array case is the dangerous one for Manifold specifically: shaping *and* the buffer store both
+stop, so output is neither shaped nor made recoverable, and nothing anywhere says so. `mfd init`
+must never emit an array-valued `if`, and 1.8 should assert the emitted shape in a test, because
+neither failure mode announces itself. The working registration is written out in
+`hooks/settings-example.json`.
+
+### 7c. The store is no longer a complete command census
+
+A consequence of registering with `if` that is easy to miss: buffers now exist only for commands
+the allowlist matched. **Any total-command denominator must come from session transcripts**, not
+from counting store entries — §12 criterion 3b's shaped-command rate especially. The failure hook
+registers *without* a predicate, so failure records are complete, but successes are not.
 
 ## Probe outcome table
 
@@ -273,6 +324,7 @@ understate real coverage.
 | **P2v** | On a >30 KB original the replacement **does** apply and becomes the preview; CC persists the **raw original**, not the replacement | Shaping above 30 KB is alive; **1.6's real cap is ~2 KB**, and ingest is safe |
 | **P3** | Fires immediately with `backgroundTaskId` and empty output | On-table, branch 3: background **out of scope for P1**; detect and passthrough without writing an empty buffer |
 | **P4** | `if` **is** honored (hook-entry placement); matching decomposes compound/env-prefixed/piped commands | On-table, provisionally *"register WITH `if`"* — **coverage TODO** pending the frozen corpus |
+| **P4c** | No multi-rule `if` syntax; an array `if` silently invalidates the entire settings file, a pipe-separated one silently matches nothing | Allowlist registers as **N hook entries, one rule each** |
 | **P5** | Non-zero-exit commands never fire `PostToolUse` — it is success-only | Superseded by P7: the partition is exact, so `exit` is observable on both paths |
 | **P6** | Unique within session, stable across `/resume` | On-table: `tool_use_id` is the store key and envelope `id` |
 | **P7** | `PostToolUseFailure` fires, carries `error` + `is_interrupt` and no `tool_response`; `updatedToolOutput` ignored, `additionalContext` honored | Failure path is reachable but **append-only** — Manifold can never drop a failure line |
@@ -313,6 +365,11 @@ Everything below is undocumented or version-specific, and each would change beha
 - `updatedToolOutput` still ignored on `PostToolUseFailure`, `additionalContext` still honored
 - the `if` predicate still honored at hook-entry position
 - `backgroundTaskId` remaining the background-launch marker, and the poll tool's name
+- the `if` predicate accepting only ONE rule per hook entry, and an array-valued `if` still
+  invalidating the whole settings file (probe P4c) — a CC release that tightened or relaxed
+  settings validation would change the registration `mfd init` must emit
+- the success/failure **partition** holding: a failure reaching `PostToolUse` would make the
+  envelope's `exit: 0` wrong without any field changing
 
 ## Security note — untrusted-workspace hooks still execute
 

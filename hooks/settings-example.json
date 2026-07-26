@@ -1,25 +1,63 @@
 {
-  "_comment": "Task 0.1 — hook registration for a scratch Claude Code project. LIVE-VERIFIED on CC 2.1.220/Windows (2026-07-25): (1) hooks are ALWAYS wrapped in `/usr/bin/bash -c` on Windows — the `args` field is honored but does NOT bypass the shell, so there is no true exec form on this CC version; (2) therefore the command path MUST use FORWARD slashes — backslashes are eaten by bash and the hook silently never fires; (3) MFD_HOOK_LOG=<path> in the parent env makes mfd append a trace line per hook fire (verification aid). `timeout` kept short so a hung hook can never stall a command.",
+  "_comment": "Manifold's L2 registration, as task 1.8's `mfd init` must emit it. Frozen at task 1.3f against CC 2.1.220. Replace the absolute paths with your own; everything else is load-bearing, and each choice below is a live probe result rather than a preference.",
+
+  "_1_no_PreToolUse": "L1 is dead and does not return in P1. CC 2.1.220 re-matches Bash permission allow/deny rules against the POST-hook command, so a PreToolUse `updatedInput` rewrite is a live permission-deny bypass (docs/p0-gate.md axis (a)). Manifold may never alter a command; it only ever reads output.",
+
+  "_2_forward_slashes_only": "The `command` path MUST use forward slashes. CC wraps every hook in `/usr/bin/bash -c` on Windows -- there is no true exec form on this version -- and bash eats backslashes, so a backslash path silently never fires.",
+
+  "_3_if_goes_on_the_hook_ENTRY": "Probe P4: an `if` on the matcher-GROUP object is silently IGNORED; on the individual hook entry it is honored. P0 reported the predicate unsupported, which was almost certainly this placement mistake.",
+
+  "_4_one_rule_per_entry": "Probe P4c: there is no multi-rule predicate syntax, and both plausible alternatives fail SILENTLY. An array `if` (\"if\": [\"Bash(git *)\", \"Bash(npm *)\"]) invalidates the ENTIRE settings file -- every hook stops firing, with nothing reported anywhere. A pipe-separated `if` parses but matches nothing, so the hook looks registered and never runs. The allowlist must therefore be N entries with one rule each, exactly as below, and `mfd init` must never emit an array-valued `if`.",
+
+  "_5_why_these_four_prefixes": "Task 1.0's P4 coverage rule, measured 2026-07-26 against the frozen bench/corpus/manifest.json: the corpus's noisy commands are `cargo build --verbose`, `git log --stat -n 30`, `cargo clippy --all-targets` and `docker build ...`. This allowlist matches 4/4 = 100%, clearing the pre-committed >=80% gate, so the `if` branch is live. The matcher also decomposes compound, env-prefixed and piped commands (probe P4), so `cd x && npm i` still fires.",
+
+  "_6_failure_hook_has_no_if": "PostToolUseFailure registers WITHOUT a predicate. Failures are rare, so the hook is cheap, and the meta-only failure records must be complete -- an allowlist there would silently drop failure telemetry for every unlisted tool.",
+
+  "_7_matcher_excludes_background_polling": "The matcher is `Bash` only. `TaskOutput` (the poll tool on 2.1.220 -- NOT `BashOutput`, which the roadmap assumed) and `KillShell` are deliberately excluded: background output is out of scope for P1, and shaping a poll response would fight P2's notify-don't-poll design. `hook post` additionally detects `tool_response.backgroundTaskId` and passes through without writing a buffer, so the guard does not depend on a tool name upstream may rename.",
+
+  "_8_store_is_not_a_command_census": "Because the success hook is predicated, the store no longer sees every successful command. Any total-command denominator -- criterion 3b's especially -- must come from session transcripts at 1.11 time, not from counting buffers.",
+
+  "_9_debug_aid": "MFD_HOOK_LOG=<path> in the parent environment makes mfd append a trace line per hook fire. `timeout` is kept short so a hung hook can never stall a command.",
+
   "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "C:/Users/AVattumilli/agentic-terminal/target/release/mfd.exe hook pre",
-            "timeout": 10
-          }
-        ]
-      }
-    ],
     "PostToolUse": [
       {
         "matcher": "Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "C:/Users/AVattumilli/agentic-terminal/target/release/mfd.exe hook post",
+            "if": "Bash(cargo *)",
+            "command": "C:/Users/you/.local/bin/mfd.exe hook post",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "C:/Users/you/.local/bin/mfd.exe hook post",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(docker *)",
+            "command": "C:/Users/you/.local/bin/mfd.exe hook post",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(npm *)",
+            "command": "C:/Users/you/.local/bin/mfd.exe hook post",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "C:/Users/you/.local/bin/mfd.exe hook post",
             "timeout": 10
           }
         ]

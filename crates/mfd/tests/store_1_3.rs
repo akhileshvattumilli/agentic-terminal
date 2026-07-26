@@ -224,11 +224,16 @@ fn envelope_carries_exactly_the_pinned_field_set() {
     for field in expected {
         assert!(obj.contains_key(field), "envelope missing `{field}`");
     }
-    // `persisted_output_size` is the one optional field, omitted when CC gave us no persisted
-    // file. Anything else appearing is an unratified schema change.
+    // Two optional fields, each omitted when it does not apply: `persisted_output_size` when CC
+    // gave us no persisted file, and `error_summary` on anything that is not a failure record.
+    // Anything else appearing is an unratified schema change — see
+    // docs/envelope-v0-forward-compat.md, which is explicit that adding a field means updating
+    // this list in the same commit, so a schema change is a visible decision and not an accident.
     for key in obj.keys() {
         assert!(
-            expected.contains(&key.as_str()) || key == "persisted_output_size",
+            expected.contains(&key.as_str())
+                || key == "persisted_output_size"
+                || key == "error_summary",
             "unexpected envelope field `{key}` — envelope v0 is frozen"
         );
     }
@@ -242,15 +247,18 @@ fn envelope_carries_exactly_the_pinned_field_set() {
     assert_eq!(env["buffer_truncated"], false);
 }
 
-/// Probe P5: PostToolUse is success-only on CC 2.1.220, so the payload's existence IS the exit
-/// status. It is recorded as `implied` and never as `observed` — nothing was read from a field.
+/// Probes P5 + P7: the two events partition Bash outcomes exactly, so a PostToolUse payload only
+/// ever exists for a command that exited 0. That makes `exit: 0` an observation by partition,
+/// not a guess — hence `observed`.
 #[test]
-fn exit_is_zero_and_marked_implied_not_observed() {
+fn exit_is_zero_and_observed_by_partition() {
     let home = Home::new("exit");
     run_hook(&home, &payload("toolu_exit", &big_output(500)));
     let env = envelope_of(&home.only_buffer());
     assert_eq!(env["exit"], 0);
-    assert_eq!(env["exit_source"], "implied");
+    assert_eq!(env["exit_source"], "observed");
+    // A success record has no error summary; its absence is what tells a reader `raw.out` exists.
+    assert!(env.get("error_summary").is_none());
 }
 
 // --------------------------------------------------------------------------------------------
@@ -538,4 +546,108 @@ fn store_root_is_user_only() {
     run_hook(&home, &payload("toolu_perms", &big_output(500)));
     let mode = fs::metadata(home.buf()).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700, "store root must be 0700");
+}
+
+// --------------------------------------------------------------------------------------------
+// PostToolUseFailure: meta-only records (probe P7)
+// --------------------------------------------------------------------------------------------
+
+/// A `PostToolUseFailure` payload. Note the shape difference from a success payload: no
+/// `tool_response` at all, an `error` string carrying `Exit code N` plus the command's combined
+/// output, and `is_interrupt`.
+fn failure_payload(id: &str, error: &str) -> Value {
+    json!({
+        "session_id": "s",
+        "transcript_path": "t",
+        "cwd": "C:\repo",
+        "hook_event_name": "PostToolUseFailure",
+        "tool_name": "Bash",
+        "tool_input": { "command": "cargo build --verbose" },
+        "tool_use_id": id,
+        "error": error,
+        "is_interrupt": false,
+        "duration_ms": 306
+    })
+}
+
+#[test]
+fn failure_writes_a_meta_only_record_and_no_replacement() {
+    let home = Home::new("failrec");
+    let (code, out) = run_hook(
+        &home,
+        &failure_payload("toolu_fail", "Exit code 4\nerror[E0599]: no method named `foo`\n"),
+    );
+
+    assert_eq!(code, Some(0));
+    assert!(
+        out.is_empty(),
+        "the failure path is append-only: no replacement, and no additionalContext either \
+         (a pointer there would add tokens against zero reduction). Got: {out}"
+    );
+
+    let dir = home.only_buffer();
+    assert!(
+        !dir.join("raw.out").exists(),
+        "a failure record must be META-ONLY — there is no elided text to make recoverable"
+    );
+    assert!(dir.join("meta.json").exists());
+
+    let env = envelope_of(&dir);
+    assert_eq!(env["exit"], 4, "exit code must be parsed from the error's first line");
+    assert_eq!(env["exit_source"], "observed");
+    assert_eq!(env["bytes_raw"], 0);
+    assert_eq!(env["truncated"], false);
+    assert_eq!(env["cmd"], "cargo build --verbose");
+    assert!(env["error_summary"]
+        .as_str()
+        .unwrap()
+        .contains("error[E0599]"));
+}
+
+/// An interrupted command carries `is_interrupt: true` and need not have an exit line. That lands
+/// in the ratified degraded branch rather than being guessed at — a fabricated exit code is worse
+/// than a null one because a consumer cannot tell it is fabricated.
+#[test]
+fn an_unparseable_error_degrades_to_null_exit_rather_than_guessing() {
+    let home = Home::new("failinterrupt");
+    let mut p = failure_payload("toolu_int", "Command was interrupted by the user");
+    p["is_interrupt"] = json!(true);
+    run_hook(&home, &p);
+
+    let env = envelope_of(&home.only_buffer());
+    assert!(env["exit"].is_null());
+    assert_eq!(env["exit_source"], "unavailable");
+    assert!(env["error_summary"].as_str().unwrap().contains("interrupted"));
+}
+
+#[test]
+fn a_large_failure_error_is_summarized_not_archived() {
+    let home = Home::new("failbig");
+    let big = format!("Exit code 5\n{}", "compile error line\n".repeat(2_000));
+    run_hook(&home, &failure_payload("toolu_failbig", &big));
+
+    let env = envelope_of(&home.only_buffer());
+    let summary = env["error_summary"].as_str().unwrap();
+    assert!(summary.len() < 1_000, "summary was {} bytes", summary.len());
+    assert!(summary.contains("truncated"), "the cut must be self-describing");
+    assert!(summary.starts_with("Exit code 5"), "the exit line must survive");
+}
+
+/// A failure record must never displace a committed buffer, same as any other write.
+#[test]
+fn a_failure_record_cannot_overwrite_a_committed_buffer() {
+    let home = Home::new("failcollide");
+    let raw = big_output(500);
+    run_hook(&home, &payload("toolu_shared", &raw));
+    run_hook(&home, &failure_payload("toolu_shared", "Exit code 1\nboom\n"));
+
+    // The original buffer is intact.
+    assert_eq!(
+        fs::read_to_string(home.buf().join("toolu_shared").join("raw.out")).unwrap(),
+        raw
+    );
+    // And the failure landed beside it, not on top of it.
+    let env = envelope_of(&home.buf().join("toolu_shared-2"));
+    assert_eq!(env["id"], "toolu_shared-2");
+    assert_eq!(env["exit"], 1);
 }

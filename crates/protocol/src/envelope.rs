@@ -21,15 +21,19 @@ pub const ENVELOPE_VERSION: u32 = 0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExitSource {
-    /// Read from a real field or a documented format — e.g. parsing `Exit code N` out of a
-    /// `PostToolUseFailure` payload, or a P2 PTY child's actual wait status.
+    /// The exit status is known, by either of the two routes the L2 surface provides:
+    ///
+    /// - **read**: parsed from `Exit code N` on the first line of a `PostToolUseFailure`
+    ///   payload's `error`, or a P2 PTY child's actual wait status;
+    /// - **observed by partition**: probes P5 and P7 established that `PostToolUse` and
+    ///   `PostToolUseFailure` partition Bash outcomes exactly, with no overlap and no gap. A
+    ///   `PostToolUse` payload therefore *only* exists for a command that exited 0, so its
+    ///   arrival is an observation of success rather than a guess about it.
+    ///
+    /// The partition is a property of the platform, so it is on the 1.10 cross-version watch
+    /// list: a CC release that let failures reach `PostToolUse` would make `exit: 0` wrong here
+    /// without changing a single field.
     Observed,
-    /// Deduced from platform behavior rather than read anywhere. On CC 2.1.220 a `PostToolUse`
-    /// payload only ever exists for a command that exited 0 (probe P5), so the L2 hook path
-    /// records `exit: 0` with this provenance. It is a claim about the platform, and it is
-    /// exactly the kind of claim a CC release can invalidate silently — hence the 1.10 watch
-    /// list entry for success-only firing.
-    Implied,
     /// Derived from output content or heuristics. **Nothing in P1 may produce this.** A guessed
     /// exit code is worse than a null one, because a consumer cannot tell it is a guess.
     Inferred,
@@ -106,6 +110,44 @@ pub struct Envelope {
     /// `source_truncated_upstream`: that one is CC's doing, this one is ours, and conflating them
     /// would hide which layer lost the data.
     pub buffer_truncated: bool,
+
+    /// Present **only on failure records**, and the marker that identifies one.
+    ///
+    /// A failure record is META-ONLY: there is no `raw.out` beside it, and `bytes_raw` is 0.
+    /// `PostToolUseFailure` is append-only — Manifold cannot replace or shrink failing output —
+    /// so there is nothing to shape and nothing to make recoverable that the model was not
+    /// already handed verbatim. What the record buys is telemetry: the command, its exit code,
+    /// and enough of the error to recognize it.
+    ///
+    /// **Readers must check this before opening `raw.out`.** `Some(_)` means the file is absent
+    /// by design, not missing through corruption.
+    ///
+    /// Held **raw**, like the buffer: for a failure this field *is* the stored record, and a
+    /// redacted forensic record is not one. `mfd-mcp` applies the read-time pass when serving it,
+    /// which is the same store-raw/redact-on-read rule the buffer follows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_summary: Option<String>,
+}
+
+/// Parse `Exit code N` from the first line of a `PostToolUseFailure` payload's `error`.
+///
+/// This is a **string** contract, not a field, so it is the kind of thing a Claude Code release
+/// can break without any schema changing. It lives here next to the envelope that consumes it,
+/// and `crates/mfd/tests/contract.rs` pins the input format against live-captured fixtures so a
+/// format change fails a test instead of quietly producing `exit: null` forever.
+///
+/// Returns `None` for anything unrecognized — including, most likely, an interrupted command,
+/// whose payload carries `is_interrupt: true` and may have no exit line at all. That case lands
+/// in the ratified degraded branch (`exit: null`, `ExitSource::Unavailable`) rather than being
+/// guessed at.
+pub fn parse_exit_code(error: &str) -> Option<i64> {
+    error
+        .lines()
+        .next()?
+        .strip_prefix("Exit code ")?
+        .trim()
+        .parse()
+        .ok()
 }
 
 impl Envelope {

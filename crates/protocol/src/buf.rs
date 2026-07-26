@@ -182,7 +182,7 @@ mod tests {
             cmd: "echo hi".into(),
             cwd: "/tmp".into(),
             exit: Some(0),
-            exit_source: ExitSource::Implied,
+            exit_source: ExitSource::Observed,
             duration_ms: Some(1),
             bytes_raw: 3,
             bytes_shaped: 3,
@@ -193,6 +193,7 @@ mod tests {
             persisted_output_size: None,
             source_truncated_upstream: false,
             buffer_truncated: false,
+            error_summary: None,
         }
     }
 

@@ -124,7 +124,43 @@ pub fn store_raw(payload: &Value, response: &Value, raw: &str) -> io::Result<Pen
     })
 }
 
-/// Write `meta.json` — the commit marker — making the buffer visible to readers.
+/// Reserve a directory for a **meta-only** record — a failed command, which has no buffer file.
+///
+/// `PostToolUseFailure` is append-only, so there is no elided text to make recoverable and
+/// nothing to store beyond the envelope itself. The directory therefore holds `meta.json` and
+/// nothing else; readers recognize it by `error_summary` being present and `bytes_raw` being 0,
+/// and must not go looking for a `raw.out` that was never meant to exist.
+///
+/// It still passes through `reserve_dir`, so a failure record can never overwrite a committed
+/// buffer either.
+pub fn reserve_meta_only(payload: &Value) -> io::Result<PendingBuffer> {
+    let root = buf::root().ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "no home directory for the store")
+    })?;
+    buf::ensure_root(&root)?;
+    if over_soft_cap(&root) {
+        return Err(io::Error::new(
+            io::ErrorKind::QuotaExceeded,
+            "buffer store soft cap reached; pruning is task 1.7",
+        ));
+    }
+    let id = payload
+        .get("tool_use_id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "payload has no tool_use_id"))?;
+    let (dir, id) = buf::reserve_dir(&root, id)?;
+    Ok(PendingBuffer {
+        dir,
+        id,
+        bytes_raw: 0,
+        persisted_source: PersistedSource::HookPayload,
+        persisted_output_size: None,
+        source_truncated_upstream: false,
+        buffer_truncated: false,
+    })
+}
+
+/// Write `meta.json` — the commit marker — making the record visible to readers.
 pub fn commit(pending: &PendingBuffer, envelope: &Envelope) -> io::Result<()> {
     buf::commit(&pending.dir, envelope)
 }

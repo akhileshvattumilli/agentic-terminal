@@ -220,18 +220,35 @@ fn p7_failure_payload_carries_error_with_a_parseable_exit_code() {
             format!("Exit code {expected_code}"),
             "{name}: the `Exit code N` first-line format changed — exit parsing is broken"
         );
+        // The SHIPPING parser, not a copy of it. Pinning the format against a live fixture is
+        // only worth anything if the thing being pinned is the code that actually runs.
         assert_eq!(
-            parse_exit_code(error),
+            protocol::envelope::parse_exit_code(error),
             Some(expected_code),
             "{name}: exit-code parse failed"
         );
     }
 }
 
-/// The parse the envelope will rely on for `exit` on the failure path. Kept next to the contract
-/// test that pins its input format, so the two cannot drift apart.
-fn parse_exit_code(error: &str) -> Option<i64> {
-    error.lines().next()?.strip_prefix("Exit code ")?.trim().parse().ok()
+/// The degraded branch, which an interrupted command is expected to take: unparseable means
+/// `None`, and the envelope then records `exit: null` with `ExitSource::Unavailable` rather than
+/// inventing a code.
+#[test]
+fn an_unrecognized_error_first_line_yields_no_exit_code() {
+    for error in [
+        "Command was interrupted by the user",
+        "",
+        "exit code 3",           // wrong case
+        "Exit code",             // no number
+        "Exit code abc",         // not a number
+        "prefix\nExit code 3",   // not the FIRST line
+    ] {
+        assert_eq!(
+            protocol::envelope::parse_exit_code(error),
+            None,
+            "should not have parsed an exit code from {error:?}"
+        );
+    }
 }
 
 /// P7. The child's combined output rides along in `error` — both streams, no separation.

@@ -50,6 +50,12 @@ pub fn decide(payload: &Value) -> Option<String> {
     if payload.get("tool_name")?.as_str()? != "Bash" {
         return None;
     }
+    // The two events partition Bash outcomes (probes P5 + P7), so dispatch on the event rather
+    // than trying to infer success from the payload's shape.
+    if payload.get("hook_event_name").and_then(Value::as_str) == Some("PostToolUseFailure") {
+        record_failure(payload);
+        return None;
+    }
     let response = payload.get("tool_response")?.as_object()?;
     let response_value = Value::Object(response.clone());
 
@@ -119,6 +125,84 @@ pub fn decide(payload: &Value) -> Option<String> {
     )
 }
 
+/// Write a META-ONLY store record for a failed command, and return nothing.
+///
+/// `PostToolUseFailure` is append-only: `updatedToolOutput` is ignored on it (probe P7, verified
+/// against the transcript), so Manifold structurally cannot shrink or replace failing output.
+/// That has two consequences this function encodes:
+///
+/// - **No buffer file.** The model was handed the error verbatim and we cannot elide any of it,
+///   so there is nothing to make recoverable. Writing a `raw.out` here would duplicate the
+///   transcript for no benefit and inflate the store.
+/// - **No `additionalContext`.** It *is* honored on this event and would reach the model — which
+///   is exactly why it must not be used. Failures cannot be shrunk, so a pointer would add tokens
+///   against zero reduction. Ruled a net loss for P1.
+///
+/// What it does buy: the command, its real exit code, and enough error text to recognize it —
+/// telemetry the success path cannot provide, and the failure half of criterion 3b's counts.
+///
+/// Errors are swallowed on purpose. This is pure telemetry on a path where Manifold changes
+/// nothing the user or the model sees, so a store problem must never surface as a hook failure.
+fn record_failure(payload: &Value) {
+    let error = payload.get("error").and_then(Value::as_str).unwrap_or("");
+    let (exit, exit_source) = match protocol::envelope::parse_exit_code(error) {
+        Some(code) => (Some(code), ExitSource::Observed),
+        // Most likely an interrupt (`is_interrupt: true`), which need not carry an exit line.
+        // The ratified degraded branch, never a guess.
+        None => (None, ExitSource::Unavailable),
+    };
+
+    let Ok(pending) = store::reserve_meta_only(payload) else {
+        return;
+    };
+    let envelope = Envelope {
+        v: ENVELOPE_VERSION,
+        id: pending.id.clone(),
+        cmd: payload
+            .pointer("/tool_input/command")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        cwd: payload
+            .get("cwd")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        exit,
+        exit_source,
+        duration_ms: payload.get("duration_ms").and_then(Value::as_u64),
+        bytes_raw: 0,
+        bytes_shaped: 0,
+        truncated: false,
+        shaped_output: String::new(),
+        full_ref: Envelope::full_ref_for(&pending.id),
+        persisted_source: pending.persisted_source,
+        persisted_output_size: None,
+        source_truncated_upstream: false,
+        buffer_truncated: false,
+        error_summary: Some(summarize_error(error)),
+    };
+    let _ = store::commit(&pending, &envelope);
+}
+
+/// Bound the stored error text.
+///
+/// A large failing command's `error` runs to ~10 KB (probe P7), and a store record is telemetry,
+/// not an archive — especially since the full text is already in Claude Code's own transcript and
+/// Manifold could not have preserved more of it anyway. Cut on a char boundary so the field stays
+/// valid UTF-8, and mark the cut so a reader knows it is a summary.
+fn summarize_error(error: &str) -> String {
+    const MAX: usize = 512;
+    if error.len() <= MAX {
+        return error.to_string();
+    }
+    let mut cut = MAX;
+    while cut > 0 && !error.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}\n[manifold: error summary truncated]", &error[..cut])
+}
+
 fn build_envelope(
     payload: &Value,
     pending: &PendingBuffer,
@@ -138,11 +222,11 @@ fn build_envelope(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string(),
-        // Probe P5: PostToolUse is success-only on this version, so the mere existence of this
-        // payload is the exit status. `Implied`, not `Observed` — nothing was read from a field,
-        // and a reader is entitled to know the difference.
+        // Probes P5 + P7: the two events partition Bash outcomes exactly, so a PostToolUse
+        // payload only ever exists for a command that exited 0. Its arrival is an observation of
+        // success by partition, not an inference about it.
         exit: Some(0),
-        exit_source: ExitSource::Implied,
+        exit_source: ExitSource::Observed,
         duration_ms: payload.get("duration_ms").and_then(Value::as_u64),
         bytes_raw: pending.bytes_raw,
         // The body only: the pointer header is Manifold's own framing, not shaped content, and
@@ -155,6 +239,9 @@ fn build_envelope(
         persisted_output_size: pending.persisted_output_size,
         source_truncated_upstream: pending.source_truncated_upstream,
         buffer_truncated: pending.buffer_truncated,
+        // Success records have no error summary; its absence is what distinguishes them from a
+        // meta-only failure record, which has no `raw.out` beside it.
+        error_summary: None,
     }
 }
 
@@ -168,6 +255,15 @@ fn build_envelope(
 /// The wording distinguishes the two fidelity cases honestly. When the bytes came from CC's own
 /// persisted file the buffer really is the complete output; when they are only what the hook was
 /// handed, the header says so and never claims "full".
+///
+/// The `raw→shaped B` form is chosen so it can sit inside CC's own `<persisted-output>` wrapper
+/// without the two reading as a contradiction. Above ~30 KB the model sees that wrapper, which
+/// quotes the **original** size, wrapped around our replacement — so the header must present a
+/// pair of numbers that explains the relationship rather than a single figure that appears to
+/// disagree with CC's.
+///
+/// Budget note: in that same >30 KB case the model sees only the first ~2 KB of what we return,
+/// so this line is spending a real fraction of the whole budget. Keep it one line.
 fn pointer_header(envelope: &Envelope) -> String {
     let scope = if envelope.source_truncated_upstream {
         "recoverable up to Claude Code's own truncation"
@@ -175,7 +271,7 @@ fn pointer_header(envelope: &Envelope) -> String {
         "full output recoverable"
     };
     format!(
-        "[manifold] shaped {} to {} B - {} - recover: manifold_fetch_full(id=\"{}\")\n",
+        "[manifold] shaped {}\u{2192}{} B - {} - recover: manifold_fetch_full(id=\"{}\")\n",
         thousands(envelope.bytes_raw),
         thousands(envelope.bytes_shaped),
         scope,

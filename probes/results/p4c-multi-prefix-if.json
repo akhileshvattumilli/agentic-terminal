@@ -1,0 +1,37 @@
+{
+  "probe": "P4c",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "question": "The P4 coverage rule selected a FOUR-prefix allowlist, but P4 only ever tested a single-rule `if`. How is a multi-prefix predicate expressed?",
+  "headline": "As N separate hook entries, one rule each. There is no multi-rule predicate syntax, and both of the plausible-looking alternatives fail SILENTLY — one of them by disabling every hook in the file.",
+  "method": "Five PostToolUse registrations in one project-local settings file, each firing into its own PROBE_OUT directory: a no-predicate control, the single-rule shape P4 proved, a JSON-array `if`, a pipe-separated `if`, and two entries with one rule each. Commands: `git --version`, `npm --version`, `echo p4c-neither`.",
+
+  "run_1_with_the_array_arm_present": {
+    "out-control": "0 fires",
+    "out-single": "0 fires",
+    "out-array": "0 fires",
+    "out-pipe": "0 fires",
+    "out-multi": "0 fires",
+    "reading": "NOTHING fired, including the no-predicate control that fires unconditionally in every other probe. A malformed `if` value does not disable just its own entry — it invalidates the whole settings file and every hook in it."
+  },
+
+  "run_2_array_arm_removed_everything_else_identical": {
+    "out-control": "3 fires: git, npm, echo",
+    "out-single (if: \"Bash(git *)\")": "1 fire: git",
+    "out-pipe (if: \"Bash(git *) | Bash(npm *)\")": "0 fires",
+    "out-multi (two entries, if: \"Bash(git *)\" and if: \"Bash(npm *)\")": "2 fires: git, npm"
+  },
+
+  "conclusions": {
+    "array_if_is_invalid_and_catastrophic": "`\"if\": [\"Bash(git *)\", \"Bash(npm *)\"]` invalidates the entire settings file. Every hook stops firing, with no error surfaced to the user and no clue in the session. For Manifold that is the worst possible failure: shaping silently stops AND the buffer store silently stops, so output is neither shaped nor made recoverable, and nothing says so.",
+    "pipe_if_is_invalid_and_quietly_inert": "`\"if\": \"Bash(git *) | Bash(npm *)\"` parses as a settings file but matches nothing. The hook looks registered and never fires. Less destructive than the array, equally silent.",
+    "the_working_shape": "One hook ENTRY per rule, each with its own single-rule `if`, all under the same matcher. Verified firing correctly and selectively: git matched the git entry, npm matched the npm entry, `echo` matched neither."
+  },
+
+  "consequences_for_1_8": [
+    "The four-prefix allowlist registers as FOUR hook entries under the `Bash` matcher, not one entry with four rules.",
+    "`mfd init` must validate its own emitted settings by construction and must never write an array-valued `if`. A test should assert the emitted shape, because the failure mode is silent in both directions.",
+    "Task 1.10 should treat 'the hook still fires at all' as a per-version check, since a future CC that tightens settings validation could invalidate a file that works today with exactly this silence.",
+    "PostToolUseFailure registers WITHOUT `if` (ruled), so the failure-telemetry path is unaffected by any of this."
+  ]
+}
