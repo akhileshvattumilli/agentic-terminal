@@ -641,17 +641,23 @@ mod tests {
     /// A 541-line zero-exit suite run with `1`-in-`density` error lines, a command echo first and
     /// a verdict last. `anchor_pad` widens both anchors by that many bytes, which is how the same
     /// payload exercises the affordable and unaffordable cases.
-    fn suite_payload(density: usize, echo: &str, anchor_pad: usize) -> Vec<u8> {
-        let pad = "-".repeat(anchor_pad);
-        let mut raw = format!("{echo}{pad}\n").into_bytes();
+    fn suite_payload(
+        density: Option<usize>,
+        echo: &str,
+        head_pad: usize,
+        tail_pad: usize,
+    ) -> Vec<u8> {
+        let mut raw = format!("{echo}{}\n", "-".repeat(head_pad)).into_bytes();
         for i in 0..539 {
-            if i % density == 0 {
+            if density.is_some_and(|d| i % d == 0) {
                 raw.extend_from_slice(format!("error: step {i} failed\n").as_bytes());
             } else {
                 raw.extend_from_slice(format!("progress line {i}\n").as_bytes());
             }
         }
-        raw.extend_from_slice(format!("suite finished with 0 blocking problems{pad}\n").as_bytes());
+        raw.extend_from_slice(
+            format!("suite finished with 0 blocking problems{}\n", "-".repeat(tail_pad)).as_bytes(),
+        );
         raw
     }
 
@@ -891,7 +897,7 @@ mod tests {
     #[test]
     fn anchors_survive_an_error_bearing_payload() {
         for (density, cap) in [(4, 256), (7, 512), (13, 2048), (1, 512)] {
-            let raw = suite_payload(density, "$ ./run-suite.sh --all", 0);
+            let raw = suite_payload(Some(density), "$ ./run-suite.sh --all", 0, 0);
             let text = String::from_utf8(truncate(&raw, &opts(cap)).output).unwrap();
             assert_eq!(
                 text.lines().next().unwrap(),
@@ -911,38 +917,78 @@ mod tests {
     /// An anchor is a line like any other: one wider than a quarter of the budget is elided rather
     /// than funded, at **both** ends. The asymmetry this replaces is what let the head grow without
     /// limit (finding #1) while the tail was dropped in silence (finding #2). What must hold is
-    /// that the cap survives and the elision is *marked* — the reader is told the echo went, not
-    /// left to infer it.
+    /// that the elision is *marked* — the reader is told the echo went, not left to infer it.
+    ///
+    /// The ends are padded **independently**, and the widths and densities here were chosen by
+    /// bite-check rather than by eye. A first version used 4,000 bytes at both ends and passed
+    /// even with the width rule reverted, because at that width an unconditional anchor blows past
+    /// the ceiling and `bounded_tail_fallback` catches it anyway — the test was exercising the
+    /// safety net, not the rule. 2,400 bytes sits in the band where an unconditional anchor still
+    /// *fits* the 2,560-byte ceiling, which is exactly where the old code returned an over-cap
+    /// result instead of falling back. The error-free row (`None`) is what makes the *tail* side
+    /// discriminating: with error regions competing for the budget the result lands past the
+    /// ceiling and the fallback rescues it regardless of the rule.
     #[test]
     fn unaffordable_anchors_are_elided_and_marked_at_both_ends() {
-        for (density, cap) in [(4, 256), (7, 512), (13, 2048), (1, 512)] {
-            let raw = suite_payload(density, "$ ./run-suite.sh --all", 4_000);
-            let shaped = truncate(&raw, &opts(cap));
-            let text = String::from_utf8(shaped.output.clone()).unwrap();
-            assert!(shaped.truncated, "1-in-{density}/{cap}: passthrough");
-            assert!(
-                shaped.output.len() <= cap * OVERRUN_NUM / OVERRUN_DEN,
-                "1-in-{density}/{cap}: {} bytes",
-                shaped.output.len()
-            );
-            assert!(
-                text.lines().next().unwrap().starts_with("[manifold: "),
-                "1-in-{density}/{cap}: an unaffordable head must be elided AND marked"
-            );
-            assert!(
-                text.lines().next_back().unwrap().starts_with("[manifold: "),
-                "1-in-{density}/{cap}: an unaffordable tail must be elided AND marked"
-            );
+        let cap = 2048;
+        for (head_pad, tail_pad) in [(2_400, 0), (0, 2_400), (4_000, 4_000)] {
+            for density in [Some(4), Some(13), None] {
+                let raw = suite_payload(density, "$ ./run-suite.sh --all", head_pad, tail_pad);
+                let shaped = truncate(&raw, &opts(cap));
+                let at = format!("head_pad={head_pad} tail_pad={tail_pad} density={density:?}");
+                assert!(shaped.truncated, "{at}: passthrough");
+                assert!(
+                    shaped.output.len() <= cap * OVERRUN_NUM / OVERRUN_DEN,
+                    "{at}: {} bytes",
+                    shaped.output.len()
+                );
+                let text = String::from_utf8(shaped.output).unwrap();
+                if head_pad > cap / ANCHOR_MAX_SHARE_DEN {
+                    assert!(
+                        text.lines().next().unwrap().starts_with("[manifold: "),
+                        "{at}: an unaffordable head must be elided AND marked"
+                    );
+                }
+                if tail_pad > cap / ANCHOR_MAX_SHARE_DEN {
+                    assert!(
+                        text.lines().next_back().unwrap().starts_with("[manifold: "),
+                        "{at}: an unaffordable tail must be elided AND marked"
+                    );
+                }
+            }
         }
+    }
+
+    /// `bounded_tail_fallback` is the one place the head could still have been funded unchecked,
+    /// and with the width rule in place it is defensive code the composed path no longer reaches:
+    /// an unkept wide head always makes its gap's marker the cheaper option, so `walk` shrinks the
+    /// payload and the fallback is never entered. Called directly rather than left uncovered, so
+    /// the symmetry is asserted somewhere rather than only claimed in a comment.
+    #[test]
+    fn the_last_resort_fallback_does_not_fund_an_unaffordable_head() {
+        let mut raw = vec![b'x'; 3_000];
+        raw.push(b'\n');
+        raw.extend_from_slice(&lines_of(10, "short line "));
+        let lines = line_ranges(&raw);
+        let flagged = vec![false; lines.len()];
+
+        let out = bounded_tail_fallback(&raw, &lines, &flagged, 2048);
+        assert!(out.len() <= 2048, "{} bytes", out.len());
+        assert!(String::from_utf8_lossy(&out).starts_with("[manifold: "));
     }
 
     /// Finding #1, the measured shape of it. A wide **first** line was the one position that
     /// escaped the cap, and it escaped proportionally: 100 KB in, 100,102 B out against a 2 KB cap;
     /// 5 MB in, 5,000,102 B out — 2,441×. Mid-payload and last-line placements of the same line
     /// were already bounded, which is what pinned the cause to `keep[0]`.
+    ///
+    /// Asserted against **`max_shaped_bytes` itself, not the ceiling**. The 25% allowance exists
+    /// only for not splitting an error region mid-way, and this payload has no error content at
+    /// all, so it has no claim on it. Asserting the ceiling here let the 2,400-byte row through at
+    /// 2,533 B — over cap, under ceiling — which is the band the width rule exists for and the one
+    /// band `bounded_tail_fallback` never sees. Found by bite-check.
     #[test]
     fn a_wide_first_line_cannot_escape_the_cap() {
-        let ceiling = 2048 * OVERRUN_NUM / OVERRUN_DEN;
         for width in [2_400usize, 2_600, 5_000, 20_000, 100_000, 5_000_000] {
             let mut raw = vec![b'x'; width];
             raw.push(b'\n');
@@ -952,8 +998,8 @@ mod tests {
             let shaped = truncate(&raw, &ShapeOpts::default());
             assert!(shaped.truncated, "{width}-byte first line: passthrough");
             assert!(
-                shaped.output.len() <= ceiling,
-                "{width}-byte first line shaped to {} bytes — over the {ceiling}-byte ceiling",
+                shaped.output.len() <= 2048,
+                "{width}-byte first line shaped to {} bytes — over the 2048-byte cap",
                 shaped.output.len()
             );
         }
@@ -962,11 +1008,15 @@ mod tests {
     /// Finding #2 in the shape that made it matter: a zero-exit build script whose first line is a
     /// long `java -cp` echo and whose last line is the only `[ERROR]` in the payload. The head is
     /// unaffordable; the tail must not be what pays for it.
+    ///
+    /// The classpath length puts the head in the band where an unconditional anchor would still
+    /// fit the ceiling; at 4 KB the result overshoots, `bounded_tail_fallback` rescues it, and the
+    /// test stops discriminating between the rule and the safety net.
     #[test]
     fn a_wide_head_anchor_does_not_cost_the_tail_its_place() {
         let mut raw = format!(
             "$ java -cp {} com.acme.Build\n",
-            "lib/some-artifact-name.jar:".repeat(120)
+            "lib/some-artifact-name.jar:".repeat(85)
         )
         .into_bytes();
         raw.extend_from_slice(&lines_of(400, "[INFO] compiling module "));
