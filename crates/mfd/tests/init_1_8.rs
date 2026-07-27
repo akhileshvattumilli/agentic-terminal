@@ -426,6 +426,50 @@ fn init_preserves_a_users_empty_arrays_and_uninstall_gives_the_file_back() {
     );
 }
 
+/// Isolates the EVENT-level half of the rule, which the fixtures above cannot reach.
+///
+/// `USER_EMPTY_ARRAYS` uses `PreToolUse` and `Stop` — keys `strip_hooks` never iterates, so its
+/// event-level condition is never consulted and stays green when deleted. The discriminating case
+/// is a pre-existing empty array under a key Manifold DOES manage: `PostToolUse: []`, which a user
+/// can plausibly have from a hook they added and later removed.
+#[test]
+fn uninstall_leaves_a_users_empty_post_tool_use_array_alone() {
+    let s = Scratch::new("emptyevent");
+    let original = "{\n  \"hooks\": {\n    \"PostToolUse\": []\n  }\n}\n";
+    fs::write(s.settings(), original).unwrap();
+
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert!(s.settings().exists(), "uninstall deleted the file: {out}");
+    assert_eq!(
+        fs::read_to_string(s.settings()).unwrap(),
+        original,
+        "uninstall removed a `PostToolUse: []` key it did not empty"
+    );
+}
+
+/// Isolates the FILE-DELETION half, which every fixture above masks.
+///
+/// With the container guards intact, none of them ever produces an empty document, so the
+/// `removed > 0` condition on the deletion is never the thing doing the work. A settings file that
+/// is literally `{}` reaches that line with an empty document and nothing removed — and must
+/// survive, because we did not create it.
+#[test]
+fn uninstall_does_not_delete_an_empty_settings_file_it_did_not_create() {
+    let s = Scratch::new("literalempty");
+    let original = "{}\n";
+    fs::write(s.settings(), original).unwrap();
+
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert!(
+        s.settings().exists(),
+        "uninstall deleted an empty settings file it did not create: {out}"
+    );
+    assert_eq!(fs::read_to_string(s.settings()).unwrap(), original);
+    assert!(out.contains("no Manifold hooks"), "{out}");
+}
+
 /// The degenerate sibling: `{"hooks": {}}`. Nothing of ours, nothing to remove, file survives.
 #[test]
 fn uninstall_leaves_an_empty_hooks_object_alone() {
