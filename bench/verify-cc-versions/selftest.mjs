@@ -430,11 +430,56 @@ const skipCases = [
   },
 ];
 
+// The two checks that used to raise a spurious "the platform changed" alarm for a skipped probe,
+// while siblings in the same scenarios correctly said INCONCLUSIVE.
+skipCases.push(
+  {
+    name: "matcher-decomposes-compound",
+    mutate: (c) => {
+      c["production-registration"].transcript.bash = c["production-registration"].transcript.bash.filter((b) => !b.command.includes("&&"));
+      c["production-registration"].fires = c["production-registration"].fires.filter((f) => !f.command.includes("&&"));
+    },
+  },
+  {
+    name: "posttooluse-failure-fires",
+    mutate: (c) => {
+      c.failure.transcript.bash = c.failure.transcript.bash.filter((b) => !b.command.includes("mfdv-fail.mjs"));
+      c.failure.payloads = c.failure.payloads.filter((p) => p.__event !== "PostToolUseFailure");
+    },
+  },
+  {
+    name: "matcher-decomposes-pipe-with-redirect",
+    mutate: (c) => {
+      c["production-registration"].transcript.bash = c["production-registration"].transcript.bash.filter((b) => !b.command.includes("| cat"));
+      c["production-registration"].fires = c["production-registration"].fires.filter((f) => !f.command.includes("| cat"));
+    },
+  }
+);
+
 for (const s of skipCases) {
   const c = clone(base);
   s.mutate(c);
   const v = verdictOf(evaluateAll(c, { statics: STATICS }), s.name);
   assert(`${s.name}: skipped probe command -> INCONCLUSIVE`, v === "INCONCLUSIVE", `got ${v} — an unrun probe is being reported as an observation`);
+}
+
+// The combined-call shape. A model that issues `git --version; echo mfdv-nonmatching-command` as
+// ONE Bash call produces a SINGLE fire whose command string contains both needles — which
+// per-needle substring matching accepted, weakening two checks that had been correct before the
+// guard was factored out. Every if-placement-family check must refuse it.
+{
+  const combined = "git --version; echo mfdv-nonmatching-command";
+  const c = clone(base);
+  c["if-placement"].fires = [
+    fire("control", "PostToolUse", combined),
+    fire("groupif", "PostToolUse", combined),
+    fire("entryif", "PostToolUse", combined),
+  ];
+  c["if-placement"].transcript.bash = [{ command: combined, result_text: "git version 2.51.0", result_bytes: 18 }];
+  const r = evaluateAll(c, { statics: STATICS });
+  for (const id of ["control-fires", "if-ignored-on-group", "if-honored-at-entry", "pipe-if-matches-nothing"]) {
+    assert(`${id}: two probes in ONE combined call -> INCONCLUSIVE`, verdictOf(r, id) === "INCONCLUSIVE", `got ${verdictOf(r, id)} — a single fire is being read as evidence about two different commands`);
+  }
 }
 
 assert("control-fires FAILs if the control fired twice for the SAME command", (() => {

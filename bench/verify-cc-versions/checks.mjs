@@ -67,17 +67,56 @@ const didNotRun = (needle) =>
     "the model did not issue it, so its absence from the fire log says nothing about the platform. Re-run the scenario; check the scenario's claude_stdout to see what it did instead."
   );
 
+/// Can every needle be matched to a DISTINCT item? Injective matching, not per-needle membership.
+///
+/// Why this is not `needles.every(n => items.some(i => text(i).includes(n)))`: the probe commands
+/// are `git --version` and `echo mfdv-nonmatching-command`, and a model that issues them as ONE
+/// combined Bash call (`git --version; echo mfdv-nonmatching-command`) produces a SINGLE fire whose
+/// command string contains both needles. Per-needle matching says "both fired" on the strength of
+/// one record — which is exactly the evidence the two-command scenarios must not accept, since the
+/// entire point is comparing what happened on a matching command against a non-matching one.
+///
+/// Found by review 2026-07-27, in a guard written the round before to close a *different* vacuous
+/// pass. Backtracking rather than a greedy scan: greedy would fail on a needle whose only candidate
+/// was already consumed by an earlier, less constrained one.
+function distinctMatch(items, textOf, needles) {
+  const used = new Set();
+  const assign = (k) => {
+    if (k === needles.length) return true;
+    for (let i = 0; i < items.length; i++) {
+      if (used.has(i) || !(textOf(items[i]) ?? "").includes(needles[k])) continue;
+      used.add(i);
+      if (assign(k + 1)) return true;
+      used.delete(i);
+    }
+    return false;
+  };
+  return assign(0);
+}
+
+/// The two probe commands every `if-placement`-family check compares against each other.
+const IF_PROBES = ["git --version", "mfdv-nonmatching-command"];
+
 /// Shared precondition for every check reading the `if-placement` scenario's fires.
 ///
 /// Returns an INCONCLUSIVE result to short-circuit with, or `null` when the instrument is sound.
-/// Factored out because four checks depend on the same three facts — both probe commands ran, and
-/// the unpredicated control fired for each — and four hand-copied guards is how one of them ends up
-/// subtly weaker than the others.
+/// Factored out because four checks depend on the same facts — both probe commands ran AS SEPARATE
+/// CALLS, and the unpredicated control fired separately for each — and four hand-copied guards is
+/// how one of them ends up subtly weaker than the others.
 function ifPlacementInstrument(cap) {
-  if (!commandRan(cap, "git --version")) return didNotRun("git --version");
-  if (!commandRan(cap, "mfdv-nonmatching-command")) return didNotRun("mfdv-nonmatching-command");
-  if (!firedFor(cap, "control", "git --version") || !firedFor(cap, "control", "mfdv-nonmatching-command")) {
-    return unclear("the unpredicated control did not fire for both probe commands", "instrument unproven — see the control-fires check");
+  for (const needle of IF_PROBES) if (!commandRan(cap, needle)) return didNotRun(needle);
+  const bash = cap?.transcript?.bash ?? [];
+  if (!distinctMatch(bash, (b) => b.command, IF_PROBES)) {
+    return unclear(
+      "both probe commands appear, but only within a single combined Bash call",
+      "the scenario compares a MATCHING command against a NON-MATCHING one, which requires two separate tool calls. One call carrying both is a single hook fire and cannot distinguish them. Re-run; the prompt asks for separate calls."
+    );
+  }
+  if (!distinctMatch(fires(cap, "control"), (f) => f.command, IF_PROBES)) {
+    return unclear(
+      `the unpredicated control did not fire separately for both probe commands (${fires(cap, "control").length} fire(s))`,
+      "instrument unproven — see the control-fires check"
+    );
   }
   return null;
 }
@@ -118,6 +157,11 @@ export const CHECKS = [
     needs: ["production-registration"],
     evaluate: ({ "production-registration": cap }) => {
       if (!fired(cap, "prod-Bashgit")) return unclear("no fires at all", "instrument unproven");
+      // Aligned with its siblings: a probe the model never issued is INCONCLUSIVE, not a "the
+      // platform changed" alarm. FAIL is the safe direction, but a spurious FAIL in a monthly job
+      // is a false alarm someone has to chase, and two checks in these same scenarios already
+      // return didNotRun() for the identical situation.
+      if (!commandRan(cap, "&&")) return didNotRun("cd . && git --version");
       return firedFor(cap, "prod-Bashgit", "&&")
         ? ok("compound command fired the git entry", "decomposition still applies")
         : changed("compound command did not fire", "ruling (d)'s accepted coverage loss for compound commands is back in force");
@@ -289,16 +333,17 @@ export const CHECKS = [
     baseline: "an unpredicated hook entry fires for BOTH the matching and the non-matching command",
     needs: ["if-placement"],
     evaluate: ({ "if-placement": cap }) => {
-      // Both commands must have RUN before the control's fire count means anything — otherwise a
-      // model that issued `git --version` twice would satisfy a bare `>= 2` and every negative
-      // conclusion downstream would inherit the mistake.
-      if (!commandRan(cap, "git --version")) return didNotRun("git --version");
-      if (!commandRan(cap, "mfdv-nonmatching-command")) return didNotRun("mfdv-nonmatching-command");
-      const forGit = firedFor(cap, "control", "git --version");
-      const forEcho = firedFor(cap, "control", "mfdv-nonmatching-command");
-      return forGit && forEcho
-        ? ok(`fired for both probe commands (${fires(cap, "control").length} fires)`)
-        : changed({ forGit, forEcho }, "the no-predicate control did not fire for both commands: every negative conclusion in this scenario is unsafe, and the runner's own wiring should be suspected before the platform");
+      // Delegates to the shared precondition so this check and its three dependants can never
+      // disagree about what a sound instrument is. It reports the two failure modes the guard
+      // distinguishes — a skipped command, and two commands issued as one call — as INCONCLUSIVE,
+      // because neither is the platform doing something; only a genuine non-fire is.
+      const bad = ifPlacementInstrument(cap);
+      if (bad) {
+        return distinctMatch(cap?.transcript?.bash ?? [], (b) => b.command, IF_PROBES)
+          ? changed(bad.observed, `the no-predicate control did not fire for both commands even though both ran separately: every negative conclusion in this scenario is unsafe, and the runner's own wiring should be suspected before the platform. ${bad.detail}`)
+          : bad;
+      }
+      return ok(`fired separately for both probe commands (${fires(cap, "control").length} fires)`);
     },
   },
   {
@@ -394,6 +439,9 @@ export const CHECKS = [
     baseline: "fires for a non-zero-exit command",
     needs: ["failure"],
     evaluate: ({ failure: cap }) => {
+      // Same alignment as matcher-decomposes-compound: no failing command run means no observation,
+      // not a platform change. Its sibling posttooluse-success-only already gates on this.
+      if (!commandRan(cap, "mfdv-fail.mjs")) return didNotRun("mfdv-fail.mjs");
       const n = payloadsByEvent(cap, "PostToolUseFailure").length;
       return n > 0 ? ok(`${n} fire(s)`) : changed("0 fires", "failures become unobservable: `exit` stops being known on the failure path and failure records stop being written");
     },

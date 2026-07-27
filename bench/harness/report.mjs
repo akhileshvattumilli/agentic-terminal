@@ -98,6 +98,13 @@ export function computeGate(trials) {
   const shaped_rate = shapedN ? shapedPass / shapedN : null;
   const raw_rate = rawN ? rawPass / rawN : null;
   const comparable = shapedN > 0 && rawN > 0;
+  // A run in which NOTHING passed in either arm satisfies `0 >= 0` and would print the phase's
+  // headline number as PASS. That is not a tie between two working arms — it is a sweep that
+  // measured nothing, and `run.mjs` records a crashed trial as `passed: false`, so missing
+  // binaries, expired CC auth, or 60 timeouts all land here. This is the same
+  // absence-reads-as-success shape closed at five sites in checks.mjs; it survived because the
+  // sweep had not reached this file. Found by review 2026-07-27.
+  const degenerate = comparable && shapedPass + rawPass === 0;
   return {
     per_task: perTask,
     shaped_pass: shapedPass,
@@ -107,9 +114,17 @@ export function computeGate(trials) {
     shaped_rate,
     raw_rate,
     comparable,
-    // UNEVALUATED, not PASS, when one arm is missing. A gate that passes because half of it was
-    // never run is worse than no gate.
-    verdict: !comparable ? "UNEVALUATED (both arms required)" : shaped_rate >= raw_rate ? "PASS" : "FAIL",
+    degenerate,
+    // UNEVALUATED, not PASS, when one arm is missing or when neither arm passed anything. A gate
+    // that passes because half of it was never run — or because all of it failed — is worse than
+    // no gate. A genuine tie between two arms that both passed is still a PASS.
+    verdict: !comparable
+      ? "UNEVALUATED (both arms required)"
+      : degenerate
+        ? "UNEVALUATED (degenerate: every trial failed in BOTH arms — the sweep measured nothing; check binaries, CC auth and timeouts before reading anything else in this report)"
+        : shaped_rate >= raw_rate
+          ? "PASS"
+          : "FAIL",
     task_regressions: perTask.filter((p) => p.regression).map((p) => p.task),
   };
 }
@@ -234,6 +249,8 @@ export function computeNet(costRows) {
     const rawTokens = med(arms.raw, "net_tokens");
     const shapedBytes = med(arms.shaped, "net_bytes");
     const rawBytes = med(arms.raw, "net_bytes");
+    // "Both arms measured zero" is not a tie, it is an empty measurement — see net_loss below.
+    const degenerate = (shapedTokens === 0 && rawTokens === 0) || (shapedTokens === null && rawTokens === null && shapedBytes === 0 && rawBytes === 0);
     out.push({
       task,
       n_shaped: arms.shaped.length,
@@ -247,10 +264,17 @@ export function computeNet(costRows) {
       median_recovery_tokens_shaped: med(arms.shaped, "recovery_tokens"),
       token_delta: shapedTokens !== null && rawTokens !== null ? rawTokens - shapedTokens : null,
       byte_delta: shapedBytes !== null && rawBytes !== null ? rawBytes - shapedBytes : null,
+      degenerate,
       // The whole point of the field: a positive delta is a saving, a negative one is a NET LOSS
       // caused by recovery traffic, and the report must say the second out loud.
-      net_loss:
-        shapedTokens !== null && rawTokens !== null
+      //
+      // `null` on a degenerate row rather than `false`. Both arms measuring ZERO means no tool
+      // output was seen at all, and "0 > 0 is false" would render that as "no net loss" — reading
+      // as a clean result when nothing was measured. Same shape as the gate bug above; found by
+      // asking the audit question a second time.
+      net_loss: degenerate
+        ? null
+        : shapedTokens !== null && rawTokens !== null
           ? shapedTokens > rawTokens
           : shapedBytes !== null && rawBytes !== null
             ? shapedBytes > rawBytes
@@ -330,6 +354,11 @@ export function renderReport(model) {
   L.push(`| **overall** | ${gate.shaped_pass}/${gate.shaped_n} | ${gate.raw_pass}/${gate.raw_n} | **${pct(gate.shaped_rate)}** | **${pct(gate.raw_rate)}** | ${ccVersion} |`);
   L.push("");
   L.push(`**GATE (shaped pass-rate ≥ raw pass-rate): ${gate.verdict}**`);
+  if (gate.degenerate) {
+    L.push("");
+    L.push(`> [!warning] Nothing passed in either arm — this run measured nothing`);
+    L.push(`> ${gate.shaped_pass}/${gate.shaped_n} shaped and ${gate.raw_pass}/${gate.raw_n} raw. \`0 >= 0\` is arithmetically a tie, but it is not a result: a crashed trial is recorded as \`passed: false\`, so missing binaries, expired Claude Code auth, or wholesale timeouts all land here. **Treat every other number in this report as unfounded until this is explained.** The per-trial appendix has each trial's \`verify exit\` and \`claude ms\`.`);
+  }
   if (gate.task_regressions.length) L.push(`⚠︎ per-task regressions (do not fail the stated gate, but are not hidden): ${gate.task_regressions.join(", ")}`);
   L.push("");
 
@@ -373,7 +402,14 @@ export function renderReport(model) {
   L.push(`| task | shaped net tokens | raw net tokens | delta (+ = saving) | recovery calls (shaped) | recovery tokens (shaped) | net loss? | cc version |`);
   L.push(`|---|---|---|---|---|---|---|---|`);
   for (const t of net) {
-    L.push(`| ${t.task} | ${num(t.median_shaped_net_tokens)} | ${num(t.median_raw_net_tokens)} | ${num(t.token_delta)} | ${num(t.median_recovery_calls_shaped)} | ${num(t.median_recovery_tokens_shaped)} | ${t.net_loss === null ? "—" : t.net_loss ? "**YES — NET LOSS**" : "no"} | ${ccVersion} |`);
+    const lossCell = t.degenerate
+      ? "**— nothing measured**"
+      : t.net_loss === null
+        ? "—"
+        : t.net_loss
+          ? "**YES — NET LOSS**"
+          : "no";
+    L.push(`| ${t.task} | ${num(t.median_shaped_net_tokens)} | ${num(t.median_raw_net_tokens)} | ${num(t.token_delta)} | ${num(t.median_recovery_calls_shaped)} | ${num(t.median_recovery_tokens_shaped)} | ${lossCell} | ${ccVersion} |`);
   }
   if (net.length === 0) L.push(`| _(no paired trials)_ | | | | | | | ${ccVersion} |`);
   L.push("");

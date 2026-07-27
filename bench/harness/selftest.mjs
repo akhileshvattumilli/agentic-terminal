@@ -290,6 +290,25 @@ check("one arm missing -> UNEVALUATED, never PASS", () => {
   if (!g.verdict.startsWith("UNEVALUATED")) throw new Error(`a half-run sweep reported ${g.verdict}`);
 });
 
+// The headline §12 number, and the last surviving instance of the absence-reads-as-success shape.
+// `0 >= 0` is arithmetically a tie; a sweep where nothing passed is not a result.
+check("EVERY trial failed in both arms -> UNEVALUATED, never PASS", () => {
+  const g = computeGate([...synth("t", "shaped", [0, 0, 0, 0, 0].map(Boolean)), ...synth("t", "raw", [0, 0, 0, 0, 0].map(Boolean))]);
+  if (g.verdict === "PASS") throw new Error("a sweep in which nothing passed printed the phase's headline gate as PASS");
+  if (!g.degenerate) throw new Error("the degenerate flag was not set");
+  if (!/degenerate/i.test(g.verdict)) throw new Error(`verdict does not name the condition: ${g.verdict}`);
+});
+check("a GENUINE tie between two working arms still PASSes", () => {
+  // The other direction: the fix must not make a legitimate tie unreportable.
+  const g = computeGate([...synth("t", "shaped", [1, 1, 1, 1, 1].map(Boolean)), ...synth("t", "raw", [1, 1, 1, 1, 1].map(Boolean))]);
+  if (g.verdict !== "PASS") throw new Error(`a real 5/5-vs-5/5 tie reported ${g.verdict}`);
+  if (g.degenerate) throw new Error("a working tie was flagged degenerate");
+});
+check("a partial-failure tie (2/5 vs 2/5) still PASSes — only ALL-fail is degenerate", () => {
+  const g = computeGate([...synth("t", "shaped", [1, 1, 0, 0, 0].map(Boolean)), ...synth("t", "raw", [1, 1, 0, 0, 0].map(Boolean))]);
+  if (g.verdict !== "PASS") throw new Error(`a 2/5-vs-2/5 tie reported ${g.verdict}`);
+});
+
 // --- D. net accounting must call a recovery-driven loss a loss --------------------------------------
 
 console.log("\n=== D. net token effect: recovery traffic can flip a win into a loss ===");
@@ -304,6 +323,16 @@ check("shaping saves 300 on tool results but 3 recovery calls cost 900 -> NET LO
   if (n.token_delta !== -600) throw new Error(`delta ${n.token_delta}, expected -600`);
 });
 
+// The sibling the same audit question turned up: "both arms measured zero" is not "no net loss".
+check("both arms measuring ZERO tokens -> reported as nothing measured, not as 'no net loss'", () => {
+  const rows = [
+    { trial_id: "z1", task: "t", condition: "shaped", cost: { bash_result_tokens: 0, recovery_tokens: 0, recovery_calls: 0, net_tokens: 0, net_bytes: 0 } },
+    { trial_id: "z2", task: "t", condition: "raw", cost: { bash_result_tokens: 0, recovery_tokens: 0, recovery_calls: 0, net_tokens: 0, net_bytes: 0 } },
+  ];
+  const [n] = computeNet(rows);
+  if (!n.degenerate) throw new Error("an all-zero measurement was not flagged degenerate");
+  if (n.net_loss === false) throw new Error("an empty measurement rendered as 'no net loss'");
+});
 check("shaping saves more than recovery costs -> no net loss", () => {
   const rows = [
     { trial_id: "y1", task: "t", condition: "shaped", cost: { bash_result_tokens: 400, recovery_tokens: 150, recovery_calls: 1, net_tokens: 550, net_bytes: 2200, bash_result_bytes: 1600, recovery_bytes: 600 } },
@@ -345,6 +374,26 @@ const rendered = renderReport(sampleModel);
 
 check("a net loss is stated in words, not left to be inferred from a sign", () => {
   if (!/NET LOSS/.test(rendered)) throw new Error("report did not say NET LOSS for a losing task");
+});
+// The rendered halves of the two degenerate-run fixes. They live here rather than beside their
+// pure-logic assertions in §C and §D because `sampleModel` is declared in this section.
+check("a degenerate gate is called out in the rendered report, not only in the verdict string", () => {
+  const md = renderReport({
+    ...sampleModel,
+    gate: computeGate([...synth("t", "shaped", [0, 0].map(Boolean)), ...synth("t", "raw", [0, 0].map(Boolean))]),
+  });
+  if (!/measured nothing/i.test(md)) throw new Error("no warning callout for a run where nothing passed");
+  if (/GATE[^\n]*: PASS/.test(md)) throw new Error("the headline still reads PASS");
+});
+check("a degenerate net row renders as 'nothing measured', not as 'no'", () => {
+  const md = renderReport({
+    ...sampleModel,
+    net: computeNet([
+      { trial_id: "z1", task: "t", condition: "shaped", cost: { recovery_calls: 0, recovery_tokens: 0, net_tokens: 0, net_bytes: 0 } },
+      { trial_id: "z2", task: "t", condition: "raw", cost: { recovery_calls: 0, recovery_tokens: 0, net_tokens: 0, net_bytes: 0 } },
+    ]),
+  });
+  if (!/nothing measured/i.test(md)) throw new Error("the net table does not say nothing was measured");
 });
 check("the forbidden blended cross-class aggregate is absent", () => {
   // Guards an explicit prohibition rather than a bug: a future edit that adds an "overall median
