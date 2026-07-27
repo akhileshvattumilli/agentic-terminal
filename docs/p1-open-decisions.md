@@ -1,0 +1,169 @@
+# Phase 1 — open decisions and known gaps
+
+Everything here was found during the Phase 1 build, deliberately **not** resolved by an agent, and
+routed to the owner. Items 1–3 block a §12 exit-criteria claim. Items 4–10 are recorded gaps with a
+stated position.
+
+Nothing here is a build blocker: 1.7 and 1.8 can proceed without any of it.
+
+---
+
+## Blocks a §12 claim
+
+### 1. The `if` allowlist cannot see the class the detector exists for
+
+The shipping predicate is `{Bash(cargo *), Bash(git *), Bash(docker *), Bash(npm *)}`.
+
+The risk class Phase 1 names — and that task 1.4e's detector was built for — is **error content inside
+zero-exit output**: a failing test inside a wrapper script, warnings in a green build, a linter
+exiting clean. The commands that produce that are `./ci.sh`, `make`, `pytest`, `tox`, `just`,
+`gradlew`, `mvn`, `node run-checks.mjs` — **none of which match the allowlist.**
+
+Also concretely: **`Bash(npm *)` does not match `npx jest`.** So `npx jest`, `npx vitest`,
+`npx playwright test` never fire the hook at all. (`profile_of` now classifies `npx`/`bunx` and the
+`exec`/`dlx` family correctly, so widening the predicate is a pure win with no follow-up work in
+`profile.rs`.)
+
+**Why the coverage gate didn't catch this:** P4's gate measured 4/4 = 100% against *noisy corpus
+commands*. That is a different population from *error-hiding commands*. The gate answered a real
+question, just not this one.
+
+Three options, none free:
+
+| Option | Cost |
+|---|---|
+| Widen the predicate | Latency on more commands; the ≥80% coverage gate must be re-measured and committed (1.1's carried duty) |
+| Keep it, narrow the claim | The detector only ever runs on the four listed tools' own zero-exit output — `cargo build` warnings, `npm test` exiting 0 with failures. Real, but narrower than the phase states |
+| Drop the predicate; early-exit inside `mfd hook post` | Buys back most of the latency without filtering at registration. Wrapper names are unbounded — every project invents its own — so **an allowlist may be the wrong *shape* of solution at any width.** The predicate's ~170 ms saving looked free when its cost was nothing; it looks different now that its cost is a whole risk class |
+
+Recorded in `bench/harness/README.md` ("Open findings for the §12 gate"), `crates/mfd/src/hook/profile.rs`,
+and printed by the injected-errors harness.
+
+### 2. `TestRunnerFailure` has zero retention evidence
+
+Driven through the real hook with each fixture's own capture command, **all four injected-error
+fixtures are passthrough under their own profile thresholds**. Shipping-path retention is
+**NO EVIDENCE, 0 of 9 markers scored**.
+
+`cargo-test-long` is 288 lines / 8,575 B against `TestRunnerFailure`'s 400-line / 20 KiB thresholds.
+`jest-test-long` briefly appeared shaped — but only because `npx` was misclassified as `Generic`;
+fixing that moved it from a false positive into an honest blank.
+
+So the profile carrying the **strictest** retention requirement is the one nothing measures. The
+Generic-mode 9/9 is true and useful; it is close to vacuous about `TestRunnerFailure`.
+
+**§12 criterion 3 cannot currently claim "retention verified under the shipping configuration."**
+
+Fix is fixture-track work: grow a fixture past its profile's thresholds, or add a fixture whose
+profile has lower ones. Note the harness reports **INVALID** rather than NO EVIDENCE if the hook fails
+open, so a broken run can't masquerade as this result.
+
+### 3. Whether to fund the 1.9b benchmark sweep
+
+Built and smoke-validated at N=1. **Not run at scale**, deliberately.
+
+A full sweep: **60 invocations** (6 tasks × 2 conditions × 5 trials), **~$26 floor**, honestly
+**1.5–4 hours** and tens of dollars — the $26 is measured on the *cheapest* task (32.4 s, $0.428); the
+others run test suites, a Docker build, or git archaeology. `--trials 1` gives 12 invocations for a
+shape-of-the-answer pass.
+
+§12 criteria 3 and 6 need these numbers. Total quota spent across the entire Phase 1 build was **3
+invocations**, so this is the first real cost.
+
+**One thing to settle first:** task1's measurability rests on an assumption nobody has tested —
+whether real CC matches `cargo test --workspace --no-fail-fast --verbose 2>&1 | cat` against
+`Bash(cargo *)`. Documented P4 semantics say pipes decompose, and the harness's matcher model agrees,
+but the only form live-probed was `cd . && git --version`. A check now rides on the
+`production-registration` scenario at **no extra invocation**, baseline labelled UNVERIFIED. If it
+comes back FAIL, task1 shapes nothing and its recovery measurement is void — remedy recorded in the
+check itself (re-aim onto an unpiped allowlisted zero-exit command).
+
+---
+
+## Recorded gaps, position stated
+
+### 4. A real `dotnet test` capture for `bench/`
+
+Task 1.4e's detector was briefly gated on the claim that dotnet emits `Failed TestMethod1` at column
+0. The VSTest console logger actually **indents per-test failures two spaces**; only the run summary
+(`Failed!  - Failed: 1, …`) is at column 0. The gate was reverted.
+
+**No dotnet fixture exists, so both the claim and its reversal are unfalsifiable in-repo.** Interim
+guard: a test asserting `  Failed MyTests.Test1 [4 ms]` **must** flag, so the next person to consider
+re-gating has to break an explained test. Needs a dotnet toolchain and a failing project — fixture-track
+work.
+
+### 5. `playwright` is absent from 1.5's program table
+
+The launcher half resolves `npx playwright test` → `playwright` correctly; the **table** is the gap, so
+it lands on `Generic`. Adding it carries its own `test`-vs-`install` subcommand question and there is
+no fixture to test against. Pinned as a test asserting `Generic` with the reason. Declined to keep the
+1.6 leg from sprawling.
+
+### 6. Sub-line truncation
+
+**Large single-line output is never shaped.** `MIN_LINES = 3`, so a single enormous line — and any
+`n <= 2` payload of any size — passes through unshaped. Bounding it requires tearing a line, which the
+composed pipeline cannot do more cheaply than the stage could.
+
+Stated in those words in `fit_to_budget`'s doc and `results-1.4e.md`, and pinned by
+`a_single_enormous_line_still_passes_through_unshaped` so it stays a known gap rather than a surprise.
+This is the honest user-visible statement now that 1.6 refuses over-budget replies.
+
+### 7. For 1.7: bind markers to the buffer id
+
+`[manifold: …]` markers are forgeable. The neutralizer escapes payload lines whose **body** starts with
+the prefix, which closed the column-0, ASCII-indent, SGR-hidden and bare-CR routes — but
+`detector::indent_of` counts ASCII space and tab only, so **NBSP, U+3000, U+200E and U+200B all
+bypass**, and U+200B renders as nothing, so the forgery appears at column 0.
+
+Chasing Unicode whitespace tables is the wrong trade. The durable fix: the header already carries the
+buffer id, so making markers self-identifying (`[manifold:<id>: 572 lines …]`) turns forgery into
+something the model can detect by comparison against a line it has already read.
+
+**That also closes a hole the neutralizer structurally cannot reach:** `mfd-mcp`'s read path returns
+stored raw bytes through `redact::read_time_pass` and never through the neutralizer, while
+`protocol::buf` can add a genuine `[manifold: buffer cap reached …]` marker to the same response.
+
+### 8. Non-English error output
+
+`erreur:`, `Fehler:`, `エラー:` are not detected. Deliberate — localized-toolchain coverage is not a P1
+problem and guessing at it would cost precision. Documented as a limitation in `detector.rs`.
+
+### 9. Carried LOWs, all non-blocking
+
+- **`page_window` can stall on multi-byte content** when `MANIFOLD_MCP_MAX_BYTES` ∈ {1,2,3} — the
+  window is empty so `next_offset` doesn't advance. Reachable only from a self-evidently broken
+  config. One-line fix: advance by at least one character.
+- **`ALL_PROFILES` is generated from an exhaustive successor chain**, which closes most of the hole,
+  but Rust cannot enumerate variants without a macro or a `strum`-class dependency and the manifest is
+  frozen. Documented honestly rather than papered over.
+- **Flag values are skipped, not parsed**, in launcher resolution. `npx -p git log jest` → `vcs-log`
+  (measured), which is the harmful direction. Nobody writes
+  `-p <known-tool> <known-subcommand> <real-program>`, and 1.4e's detector still funds the failure
+  lines. Doc fix taken, not code — a partial value-taking-flag table (`-p`, `--package`, `-c`) would
+  half-close the class while looking closed, since `--node-arg`, `--userconfig`, `--registry` and
+  `--shell` also take values.
+- **`bun x jest`** (space form, not `bunx`) is an unhandled launcher. No fixture uses it.
+
+### 10. Phase 4 retro (carried from the original handoff)
+
+The `/gocrazy` run's lessons were appended to `gocrazy-lessons.md`. The `SKILL.md` suggestions table
+still needs to be presented to the owner for **per-row approval** — nothing was applied.
+
+---
+
+## §12 exit criteria — current standing
+
+| # | Criterion | Standing |
+|---|---|---|
+| 1 | One-line installer + `mfd init` < 5 min on 3 OS | ⏳ 1.8 |
+| 2 | L2 + MCP re-verified on ≥2 CC versions, 0 failures | ⏳ runner built; 1 of 9 scenarios on 1 of 7 cached versions |
+| 3 | Per-class token reduction, zero task-success regression, 100% retention in successful output, detector precision ≥95% | ⏳ blocked by #1, #2, #3 above. Retention is proven for `Generic` only; the "precision" figure is honestly relabelled **fixture-level specificity over a 4-fixture denominator, recall UNMEASURED** |
+| 3b | Real-session net effect over ≥5 dogfood sessions | ⏳ 1.11, owner |
+| 4 | Recovery end-to-end, both ingest branches | ⏳ needs the sweep |
+| 5 | Dogfooded 1–2 weeks, no session-breaking | ⏳ 1.11, owner |
+| 6 | Overhead number published alongside the token win | ⏳ 1.0-oh baseline exists; 1.8 re-measures after signing |
+
+**Nothing in Phase 1 is provably complete against §12 yet.** The code is built and reviewed; the
+*evidence* is what remains, and most of it is gated on decisions 1–3.
