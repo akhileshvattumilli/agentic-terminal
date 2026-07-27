@@ -515,6 +515,28 @@ fn floor_boundary(s: &str, i: usize) -> usize {
 /// **Operates on already-redacted text** — see [`redacted_view`]. Line alignment survives here
 /// purely because whole lines are easier to read and to resume from, not because anything about
 /// redaction depends on it any more.
+///
+/// # Progress is guaranteed, which the line-alignment preferences do not provide on their own
+///
+/// Every preference below can independently return an EMPTY window on a non-empty `rest`, and an
+/// empty window is not merely a small page: `manifold_fetch_full` computes `next_offset` as
+/// `offset + window.len()`, so a zero-length window hands the caller back the offset it already
+/// has, with a hint telling it to call again. That is an infinite paging loop on a server whose
+/// stated first rule is that it never blocks the agent.
+///
+/// Three routes reach it, and `MIN_PAGE_BYTES` closes none of them, because the floor is applied
+/// to the *caller's* `limit_bytes` and is then itself `min`'d against `max_response_bytes()` —
+/// so `MANIFOLD_MCP_MAX_BYTES` ∈ {1,2,3} puts the effective cap below one character's width:
+///
+/// - `floor_boundary` walks back to 0 when the first character is wider than the cap;
+/// - `rfind('\n')` finds nothing and the `None` arm returns that same empty head;
+/// - `trim_partial_placeholder` can shorten a window to nothing if it is entirely a placeholder
+///   prefix (`[`, `[m`, …), which a one- or two-byte cap produces.
+///
+/// So rather than patch each preference, the guarantee is asserted once at the end: **a non-empty
+/// `rest` always yields a non-empty window.** One character is the smallest unit that is still
+/// valid UTF-8, and paging one character at a time is a self-evidently broken configuration's
+/// problem — but it terminates, which is the property that matters.
 fn page_window(rest: &str, cap: usize) -> &str {
     if rest.len() <= cap {
         return rest;
@@ -527,7 +549,14 @@ fn page_window(rest: &str, cap: usize) -> &str {
         // through ordinary characters or at worst a placeholder, never a live credential.
         None => head,
     };
-    trim_partial_placeholder(window)
+    let window = trim_partial_placeholder(window);
+    if window.is_empty() {
+        // `rest` is non-empty here (it is longer than `cap`, and `cap` is at least 0 with the
+        // `<=` case already returned), so a first character exists.
+        let one = rest.chars().next().map(char::len_utf8).unwrap_or(rest.len());
+        return &rest[..one];
+    }
+    window
 }
 
 /// Avoid ending a page part-way through a `[manifold:redacted]` marker.
@@ -1223,6 +1252,89 @@ mod tests {
                 "limit_bytes={limit:?} stalled: next_offset == offset"
             );
         }
+    }
+
+    /// `page_window` must never return an empty window for a non-empty input, by any of the three
+    /// routes that could produce one.
+    ///
+    /// Asserted at the unit level as well as end-to-end below, because the three routes are
+    /// independent and an end-to-end test exercises whichever one the fixture happens to hit —
+    /// which is how a mutually-masking pair of guards gets through. Each case here is built to
+    /// reach exactly one route, and each fails on its own with the progress guarantee removed.
+    #[test]
+    fn page_window_always_advances() {
+        // Route 1: `floor_boundary` walks back to 0 because the first character is wider than the
+        // cap. Route 2 rides along (an empty head has no newline), which is unavoidable — they are
+        // the same `head`.
+        let wide = "\u{4e2d}\u{4e2d}";
+        for cap in 1..=2 {
+            let w = page_window(wide, cap);
+            assert!(!w.is_empty(), "wide char, cap {cap}: empty window");
+            assert!(wide.starts_with(w), "wide char, cap {cap}: window is not a prefix");
+        }
+
+        // Route 2 alone: an ASCII line longer than the cap, with no newline in the head. The head
+        // is non-empty here, so this passes without the guarantee — it is the control that shows
+        // the assertion above is about the empty case and not about caps in general.
+        let long_line = "abcdefghij";
+        assert_eq!(page_window(long_line, 4), "abcd");
+
+        // Route 3: `trim_partial_placeholder` shortens a one-byte window to nothing, because `[`
+        // is a prefix of the placeholder.
+        let placeheld = "[manifold:redacted] and more text";
+        let w = page_window(placeheld, 1);
+        assert!(!w.is_empty(), "placeholder prefix, cap 1: empty window");
+        assert_eq!(w, "[");
+    }
+
+    /// The end-to-end consequence: a sub-character byte cap must terminate rather than loop.
+    ///
+    /// `a_zero_or_tiny_limit_cannot_stall_paging` cannot catch this — `limit_bytes` is floored at
+    /// `MIN_PAGE_BYTES`, so a caller cannot request a cap this small. The *server* cap can go
+    /// there, because `max_response_bytes()` accepts any positive value and is applied as the
+    /// `min` after the floor. A self-evidently broken configuration, hence LOW, but "the agent
+    /// never blocks" is the rule this module opens with.
+    #[tokio::test]
+    async fn a_sub_character_server_cap_terminates_instead_of_looping() {
+        let fx = Fixture::new("subchar");
+        // Five 3-byte code points: every candidate cap below is narrower than one character.
+        let content = "\u{4e2d}".repeat(5);
+        fx.store_success("toolu_subchar", &content);
+
+        for cap in ["1", "2", "3"] {
+            std::env::set_var("MANIFOLD_MCP_MAX_BYTES", cap);
+            let server = fx.server();
+            let mut all = String::new();
+            let mut offset = Some(0u64);
+            let mut pages = 0;
+            let mut last = None;
+            while let Some(o) = offset {
+                let r = server
+                    .manifold_fetch_full(Parameters(FetchFullArgs {
+                        id: "toolu_subchar".into(),
+                        stream: None,
+                        offset: Some(o),
+                        limit_bytes: None,
+                    }))
+                    .await;
+                all.push_str(&body_of(&r));
+                offset = meta_of(&r)["next_offset"].as_u64();
+                assert_ne!(
+                    offset,
+                    Some(o),
+                    "cap={cap}: next_offset did not advance past {o} — this is the paging loop"
+                );
+                assert_ne!(offset, last, "cap={cap}: next_offset went backwards or repeated");
+                last = Some(o);
+                pages += 1;
+                assert!(pages <= 10, "cap={cap}: paging did not terminate in {pages} pages");
+            }
+            // Termination alone is not the whole claim: the content must still all arrive, or a
+            // "fix" that returned one empty page and stopped would pass.
+            assert_eq!(all, content, "cap={cap}: paging lost content");
+            assert_eq!(pages, 5, "cap={cap}: expected one page per character");
+        }
+        std::env::remove_var("MANIFOLD_MCP_MAX_BYTES");
     }
 
     // ---------------------------------------------------------------------------------------
