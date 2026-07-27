@@ -191,11 +191,15 @@ fn shape_within_budget(combined: &str, opts: &ShapeOpts, pending: &PendingBuffer
         return None;
     }
 
-    // Read-time pass: defang terminal escapes, then redact secrets. Applied to what re-enters the
-    // model's context, never to the stored bytes, which stay raw as a local forensic record.
-    let mut body = redact::read_time_pass(&String::from_utf8_lossy(&shaped.output));
+    // Stamp, then run the read-time pass: defang terminal escapes and redact secrets. Applied to
+    // what re-enters the model's context, never to the stored bytes, which stay raw as a local
+    // forensic record.
+    let mut body = finish_body(&shaped.output, &pending.id);
 
     if reserve + body.len() > budget {
+        // Everything that happened to the shaped bytes on the way here — stamping and redaction
+        // both — is measured as one number against what `shape()` produced, so the retry does not
+        // need to know which of the two grew the body or by how much.
         let growth = body.len().saturating_sub(shaped.output.len());
         let retry = shape::shape(
             combined.as_bytes(),
@@ -204,7 +208,7 @@ fn shape_within_budget(combined: &str, opts: &ShapeOpts, pending: &PendingBuffer
                 ..body_opts
             },
         );
-        let retry_body = redact::read_time_pass(&String::from_utf8_lossy(&retry.output));
+        let retry_body = finish_body(&retry.output, &pending.id);
         if retry.truncated && retry_body.len() < body.len() {
             body = retry_body;
         }
@@ -246,6 +250,87 @@ fn shape_within_budget(combined: &str, opts: &ShapeOpts, pending: &PendingBuffer
         return None;
     }
     Some(reply)
+}
+
+/// Everything that happens to shaped bytes between `shape()` and framing: bind Manifold's markers
+/// to the buffer id, then run the read-time pass.
+///
+/// The order is load-bearing in one direction only, and it is cheap to get right: stamping runs
+/// **before** redaction so it cannot see `redact::PLACEHOLDER`. See [`stamp_markers`] for why the
+/// placeholder is deliberately not stamped.
+fn finish_body(shaped: &[u8], id: &str) -> String {
+    redact::read_time_pass(&String::from_utf8_lossy(&stamp_markers(shaped, id)))
+}
+
+/// Rewrite every marker Manifold emitted into its self-identifying form: `[manifold: 572 lines …]`
+/// becomes `[manifold:<id>: 572 lines …]`.
+///
+/// # The hole this closes, and why escaping could not
+///
+/// `shape::neutralize_foreign_markers` guarantees that a payload line beginning with `[manifold`
+/// arrives quoted, so the model can tell it apart from ours. That guarantee is bounded by
+/// `detector::indent_of`, which counts ASCII space and tab only — so NBSP (U+00A0), ideographic
+/// space (U+3000), LRM (U+200E) and zero-width space (U+200B) all walk a forged marker straight
+/// through, and the last two render as nothing, so the forgery appears at column 0. Widening the
+/// indent rule to a Unicode whitespace table was rejected in `crates/shape/src/lib.rs`: the table
+/// is large, it drifts with the standard, and it would still miss the next invisible codepoint.
+///
+/// Binding inverts the question. Instead of asking "can I prove this line is NOT ours", the reply
+/// lets a reader ask "does this line carry the id the pointer header gave me". The buffer id is
+/// `tool_use_id`, minted by Claude Code per tool call, so a command's output cannot contain it
+/// before the command has run. **A marker without the id is not Manifold's.** That is a property a
+/// language model can actually check, against a string it has already read at the top of the same
+/// reply — which is the whole reason a nonce-and-verify scheme was rejected in the first place.
+///
+/// # It stamps exactly the lines the neutralizer declined to escape
+///
+/// Both use `detector::indent_of` — the same function, not two copies of the same rule — so the
+/// two sets are complementary by construction. A forged marker hiding behind a zero-width space
+/// bypasses the neutralizer, and bypasses this for the identical reason, so it stays a bare
+/// `[manifold: …]` and is now the odd one out in a reply where every genuine marker names the
+/// buffer. A drift between the two rules would be much worse than the original hole: it could
+/// stamp a forged marker with a valid id.
+///
+/// # `[manifold:redacted]` is deliberately not stamped
+///
+/// It runs after this pass, so it is structurally out of reach — but that is the implementation,
+/// not the reason. The placeholder is a fixed literal that makes no claim about how much content
+/// was removed or whether any of it is recoverable, which is what the other markers claim and what
+/// makes forging one worth anything. It also appears inline, mid-line, where no marker convention
+/// applies. Stamping it would spend ~26 bytes of a ~2 KB budget per secret to defend a claim
+/// nobody makes.
+fn stamp_markers(shaped: &[u8], id: &str) -> Vec<u8> {
+    // Cheap gate, mirroring the neutralizer's: the overwhelming majority of shaped payloads carry
+    // one marker or none, and a payload with none is not copied at all.
+    if memchr_find(shaped, shape::MARKER_PREFIX).is_none() {
+        return shaped.to_vec();
+    }
+    let stamp = format!(":{id}");
+    let mut out = Vec::with_capacity(shaped.len() + 64);
+    for line in shaped.split_inclusive(|&b| b == b'\n') {
+        // A lone `\r` also starts a rendered line, so each CR-delimited segment is a position a
+        // marker can occupy. Same segmentation the neutralizer uses, for the same reason.
+        for segment in line.split_inclusive(|&b| b == b'\r') {
+            let indent = shape::stages::detector::indent_of(segment);
+            let after = indent + shape::MARKER_PREFIX.len();
+            if segment[indent..].starts_with(shape::MARKER_PREFIX) {
+                out.extend_from_slice(&segment[..after]);
+                out.extend_from_slice(stamp.as_bytes());
+                out.extend_from_slice(&segment[after..]);
+            } else {
+                out.extend_from_slice(segment);
+            }
+        }
+    }
+    out
+}
+
+/// Substring search without pulling `memchr` into `mfd`'s own manifest for one call.
+///
+/// `crates/shape` has it and uses it on the hot path; this runs once per shaped reply over at most
+/// a few kilobytes, so a naive scan is the right trade against a manifest entry.
+fn memchr_find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
 }
 
 /// Prepend the pointer header to `body`, with the header stating the size of the whole reply.
@@ -324,7 +409,7 @@ fn record_failure(payload: &Value) {
         persisted_output_size: None,
         source_truncated_upstream: false,
         buffer_truncated: false,
-        error_summary: Some(summarize_error(error)),
+        error_summary: Some(summarize_error(error, &pending.id)),
         // Without this a reader cannot tell a cancelled command from one whose error line simply
         // would not parse: both land on `exit: null` with `Unavailable`.
         is_interrupt: payload.get("is_interrupt").and_then(Value::as_bool),
@@ -338,7 +423,13 @@ fn record_failure(payload: &Value) {
 /// not an archive — especially since the full text is already in Claude Code's own transcript and
 /// Manifold could not have preserved more of it anyway. Cut on a char boundary so the field stays
 /// valid UTF-8, and mark the cut so a reader knows it is a summary.
-fn summarize_error(error: &str) -> String {
+///
+/// The cut marker carries the record's id for the same reason every other marker does
+/// ([`stamp_markers`]): `mfd-mcp` serves this field to the model, and the failing command's own
+/// output is what sits directly above it in the same string. Stamped at write time rather than at
+/// read time because *this* marker is one Manifold adds to a record it is constructing — unlike
+/// the buffer-cap marker, which is already on disk by the time a reader sees it.
+fn summarize_error(error: &str, id: &str) -> String {
     const MAX: usize = 512;
     if error.len() <= MAX {
         return error.to_string();
@@ -347,7 +438,7 @@ fn summarize_error(error: &str) -> String {
     while cut > 0 && !error.is_char_boundary(cut) {
         cut -= 1;
     }
-    format!("{}\n[manifold: error summary truncated]", &error[..cut])
+    format!("{}\n[manifold:{id}: error summary truncated]", &error[..cut])
 }
 
 /// `reply` is the complete replacement `stdout`, or `None` on passthrough.
@@ -438,8 +529,15 @@ fn pointer_header(pending: &PendingBuffer, shaped: u64) -> String {
     } else {
         "full output recoverable"
     };
+    // The id appears twice, and the repetition is the point rather than an oversight. In the
+    // `recover:` clause it is an argument the model passes to a tool. In the `[manifold:<id>]`
+    // prefix it is the reply's own identity, in the same position every marker below now carries
+    // it — so "this line names the same buffer as the header" is a comparison of two prefixes
+    // rather than a comparison of a prefix against an argument buried mid-line. It costs the
+    // id's length once, out of a header that is already spending ~95 bytes to be readable.
     format!(
-        "[manifold] shaped {}\u{2192}{} B - {} - recover: manifold_fetch_full(id=\"{}\")\n",
+        "[manifold:{}] shaped {}\u{2192}{} B - {} - recover: manifold_fetch_full(id=\"{}\")\n",
+        pending.id,
         thousands(pending.bytes_raw),
         thousands(shaped),
         scope,

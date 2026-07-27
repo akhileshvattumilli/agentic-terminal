@@ -336,7 +336,7 @@ fn pointer_header_is_first_and_only_present_when_shaped() {
         .unwrap();
 
     assert!(
-        shaped.starts_with("[manifold] shaped "),
+        shaped.starts_with("[manifold:toolu_header] shaped "),
         "the pointer must be the FIRST thing the model sees; got: {:?}",
         &shaped[..80.min(shaped.len())]
     );
