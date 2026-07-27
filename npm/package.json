@@ -1,7 +1,7 @@
 {
   "name": "manifold-mfd",
   "version": "0.0.1",
-  "description": "Manifold — a headless shaping layer for Claude Code's Bash tool output, with full recovery over MCP.",
+  "description": "Manifold \u2014 a headless shaping layer for Claude Code's Bash tool output, with full recovery over MCP.",
   "license": "MIT",
   "bin": {
     "mfd": "bin/mfd.js",

@@ -30,15 +30,17 @@
 //   the token belongs in the environment and must not be written into this file.
 // - Failures are reported, never swallowed silently.
 
+// The verify-and-install step lives in lib/install.js so it can be exercised for real by
+// npm/test/install-fallback.mjs. A source-grep cannot tell a `throw` from a `console.warn`.
+
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const https = require("https");
-const crypto = require("crypto");
-const { execFileSync } = require("child_process");
 
 const pkg = require("./package.json");
-const { BINARIES, packageName, platformKey, exeName, vendorDir, resolveBinary } = require("./lib/resolve");
+const { BINARIES, packageName, platformKey, vendorDir, resolveBinary } = require("./lib/resolve");
+const { digestFromManifest, installArchive } = require("./lib/install");
 
 // Overridable for a private mirror or an air-gapped install. No default credential, and no
 // fallback to http.
@@ -91,39 +93,16 @@ function get(url, redirectsLeft = MAX_REDIRECTS) {
 }
 
 /**
- * The expected SHA-256 for `filename`, read from the release's checksum manifest.
+ * Fetch the release's checksum manifest and pull out the entry for `filename`.
  *
  * Verification is not optional and there is no "skip" flag. An unverified archive extracted into
  * a directory that is then made executable and wired into the user's shell hooks is a
  * supply-chain hole, and the fact that the fallback path is rare makes it a better target, not a
- * worse one.
+ * worse one. The comparison itself lives in lib/install.js, where a test can drive it.
  */
 async function expectedDigest(filename) {
   const manifest = (await get(`${BASE_URL}/sha256sums.txt`)).toString("utf8");
-  for (const line of manifest.split("\n")) {
-    const match = line.trim().match(/^([0-9a-fA-F]{64})\s+\*?(.+)$/);
-    if (match && match[2] === filename) {
-      return match[1].toLowerCase();
-    }
-  }
-  throw new Error(`${filename} is not listed in sha256sums.txt`);
-}
-
-function sha256(buffer) {
-  return crypto.createHash("sha256").update(buffer).digest("hex");
-}
-
-/**
- * Extract `archive` into `dest` using the platform's own tool.
- *
- * `tar` ships with Windows 10 1803+ and with every macOS and Linux this targets, so shelling out
- * avoids taking an extraction dependency for a path that runs rarely. `-C dest` with a
- * freshly-created empty `dest` bounds where entries can land, and the archive's digest was
- * verified before this is called.
- */
-function extract(archive, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  execFileSync("tar", ["-xzf", archive, "-C", dest], { stdio: "inherit" });
+  return digestFromManifest(manifest, filename);
 }
 
 async function main() {
@@ -150,39 +129,17 @@ async function main() {
   const filename = `manifold-${target}.tar.gz`;
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "manifold-install-"));
   try {
-    const want = await expectedDigest(filename);
+    const expected = await expectedDigest(filename);
     const archive = await get(`${BASE_URL}/${filename}`);
-    const got = sha256(archive);
-    if (got !== want) {
-      // Loud and fatal to THIS step. A digest mismatch is not a flaky download to retry past.
-      throw new Error(
-        `checksum mismatch for ${filename}\n  expected ${want}\n  got      ${got}\n` +
-          `Refusing to install. Nothing was written.`
-      );
-    }
-
-    const archivePath = path.join(tmp, filename);
-    fs.writeFileSync(archivePath, archive);
-    const staging = path.join(tmp, "unpacked");
-    extract(archivePath, staging);
-
-    const dest = vendorDir();
-    fs.mkdirSync(dest, { recursive: true });
-    for (const binary of BINARIES) {
-      const file = exeName(binary);
-      const found = findFile(staging, file);
-      if (!found) {
-        // Both binaries or neither. An install with `mfd` and no `mfd-mcp` shapes output and
-        // cannot recover any of it, which is worse than an install that plainly did not work.
-        throw new Error(`${file} was not in ${filename}; refusing a half install`);
-      }
-      const out = path.join(dest, file);
-      fs.copyFileSync(found, out);
-      if (process.platform !== "win32") {
-        fs.chmodSync(out, 0o755);
-      }
-    }
-    log(`installed ${BINARIES.join(" and ")} into ${dest}`);
+    // Verifies before it writes; throws on a mismatch or a half archive, leaving vendor/ untouched.
+    installArchive({
+      archive,
+      expectedDigest: expected,
+      filename,
+      destDir: vendorDir(),
+      tmpDir: tmp,
+    });
+    log(`installed ${BINARIES.join(" and ")} into ${vendorDir()}`);
   } catch (err) {
     // Reported, not swallowed — and still exit 0, so one unavailable binary does not abort the
     // consumer's whole `npm install`.
@@ -203,18 +160,6 @@ const TARGETS = {
   "linux-arm64": "aarch64-unknown-linux-gnu",
 };
 
-function findFile(root, name) {
-  for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    const full = path.join(root, entry.name);
-    if (entry.isDirectory()) {
-      const nested = findFile(full, name);
-      if (nested) return nested;
-    } else if (entry.name === name) {
-      return full;
-    }
-  }
-  return null;
-}
 
 main().catch((err) => {
   warn(`postinstall failed: ${err.message}`);

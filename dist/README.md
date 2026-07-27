@@ -61,6 +61,39 @@ Specific things to expect to have to fix: the `cargo-dist-version` pin, whether 
 the right table name in the pinned version (older releases used a `bin` array under
 `[workspace.metadata.dist]`), and whether `npm-scope = ""` is accepted or must be omitted.
 
+### The npm wrapper is partly unrun too
+
+`npm/` is hand-written JavaScript that downloads an archive, unpacks it, marks it executable and
+wires it into the user's shell hooks. It has a supply-chain role, so what has and has not been
+exercised is worth being precise about.
+
+**Exercised, on Windows:**
+
+- The `bin/` shims, both directions — resolving a real vendored binary (`mfd 0.0.1`) and, with it
+  removed, exiting 1 with a message naming the `npm/cli#4828` fix.
+- The verify-then-install step, against real locally built `.tar.gz` fixtures, by
+  `npm/test/install-fallback.mjs` — a correct digest (control), a tampered one, and an archive
+  missing `mfd-mcp`. `cargo test` runs it, so a regression fails the build. **That test found a
+  real bug on its first run**: `extract` passed the archive as an absolute path, and GNU tar
+  (which Git for Windows puts on PATH ahead of Windows' own bsdtar) reads a `-f` argument
+  containing a colon as `host:path`, so every Windows absolute path made it fail with `Cannot
+  connect to C: resolve failed`.
+
+**NOT exercised, and it should be before a release:**
+
+- **A real `npm install` of this package has never been run** — not from a registry, not from a
+  local tarball, not with `npm pack`. `files`, `bin` shim registration on PATH, and the postinstall
+  actually firing under npm's lifecycle are all unverified.
+- **The HTTP path has never run.** `get()` — TLS, the redirect chain, the non-200 handling — is
+  unreachable without a release host, so only its inputs and outputs are reasoned about.
+- **The `optionalDependencies` route has never resolved**, because the per-platform packages do not
+  exist yet. Only the `vendor/` fallback branch of `resolveBinary` has executed.
+- **Nothing has been run on macOS or Linux**, including the `chmod 0755` branch, which is skipped
+  on Windows.
+
+`npm pack` followed by a `npm install -g <tarball>` on each platform is the cheap check, and it is
+the one to do first.
+
 ## Setup time
 
 The acceptance bar is **under 5 minutes on macOS, Linux and Windows-PowerShell, three runs each.**

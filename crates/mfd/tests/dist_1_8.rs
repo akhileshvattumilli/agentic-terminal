@@ -120,6 +120,48 @@ fn the_npm_wrapper_ships_both_binaries_by_both_routes() {
     );
 }
 
+/// Run the fallback's verify-then-install step FOR REAL, and fail the build if it misbehaves.
+///
+/// This is the guard the string checks below cannot be. A grep for `createHash("sha256")` and
+/// `throw` cannot distinguish a `throw` from a `console.warn` on the same line — flip one to the
+/// other and every assertion in `the_postinstall_fallback_verifies_what_it_downloads` still
+/// passes while a tampered archive installs cleanly. `npm/test/install-fallback.mjs` builds real
+/// `.tar.gz` fixtures in a scratch directory and drives `installArchive` against them: a correct
+/// digest (the control, which stops the other cases passing vacuously), a tampered one, and an
+/// archive missing `mfd-mcp`.
+///
+/// Offline and hermetic — no network, no global state, scratch dirs only. The script exits
+/// non-zero with a description if any case misbehaves, so its exit code is the assertion.
+///
+/// **This found a real bug on its first run.** `extract` passed the archive as an absolute path,
+/// and GNU tar — which Git for Windows puts on PATH ahead of Windows' own bsdtar — reads a `-f`
+/// argument containing a colon as `host:path`. Every Windows absolute path has one, so the
+/// fallback died with `Cannot connect to C: resolve failed` on the platform it most needs to work
+/// on. The string checks had been green over that code the whole time.
+#[test]
+fn the_postinstall_fallback_actually_refuses_a_tampered_archive() {
+    let script = repo_root().join("npm/test/install-fallback.mjs");
+    assert!(script.is_file(), "missing {}", script.display());
+
+    let out = std::process::Command::new("node")
+        .arg(&script)
+        .output()
+        .expect("run node; it is a documented build-env dependency of this repo");
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "npm/test/install-fallback.mjs failed:\n{stdout}\n{stderr}"
+    );
+    // Exit 0 alone would also be what a script that silently skipped every case produces, so the
+    // completion line is checked too.
+    assert!(
+        stdout.contains("all install-fallback checks passed"),
+        "the script exited 0 without running its checks:\n{stdout}\n{stderr}"
+    );
+}
+
 /// The fallback downloader must not be talked into an insecure fetch.
 ///
 /// It runs on a rare path, which makes it a *better* target rather than a less important one: it
@@ -127,11 +169,20 @@ fn the_npm_wrapper_ships_both_binaries_by_both_routes() {
 /// hooks.
 #[test]
 fn the_postinstall_fallback_verifies_what_it_downloads() {
-    // Comment lines are stripped first. The header of that file *discusses* `rejectUnauthorized`
-    // in order to say it is never touched, and a check that read the prose would report the
-    // documentation of a safeguard as a violation of it. Whole-line comments only, because
-    // trimming at `//` would also cut every `https://` URL in half.
-    let script = strip_comment_lines(&read("npm/postinstall.js"));
+    // Both files, because the property belongs to the package rather than to one module: the
+    // fetch and its TLS posture are in `postinstall.js`, the digest comparison and the
+    // half-install refusal moved to `lib/install.js` so they could be executed by the test above.
+    // Reading only one would let a property pass by being relocated.
+    //
+    // Comment lines are stripped first. Those headers *discuss* `rejectUnauthorized` in order to
+    // say it is never touched, and a check that read the prose would report the documentation of
+    // a safeguard as a violation of it. Whole-line comments only, because trimming at `//` would
+    // also cut every `https://` URL in half.
+    let script = format!(
+        "{}\n{}",
+        strip_comment_lines(&read("npm/postinstall.js")),
+        strip_comment_lines(&read("npm/lib/install.js"))
+    );
     let script = script.as_str();
 
     assert!(
