@@ -1,0 +1,3 @@
+PASS: task3-compile-error
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
