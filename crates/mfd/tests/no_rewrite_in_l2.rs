@@ -16,7 +16,19 @@ use std::path::{Path, PathBuf};
 
 /// The two archived L1 modules. They are allowed to mention `Rewrite`; they simply may not be
 /// *reached* from the shipped path.
-const ARCHIVED_L1: &[&str] = &["classify.rs", "pre.rs"];
+///
+/// **Path-anchored, not bare filenames.** The glob below walks four crate source trees, so
+/// matching on `"pre.rs"` alone would exempt a future `crates/shape/src/pre.rs` from the guard
+/// purely because of what it was named — a hole of exactly the kind this test exists to close,
+/// and a silent one. Only these two specific paths are archived.
+const ARCHIVED_L1: &[&str] = &["crates/mfd/src/hook/classify.rs", "crates/mfd/src/hook/pre.rs"];
+
+/// Whether `path` is one of the archived L1 modules, compared on a separator-normalized suffix so
+/// the check reads the same on Windows and Unix.
+fn is_archived_l1(path: &Path) -> bool {
+    let norm = path.to_string_lossy().replace('\\', "/");
+    ARCHIVED_L1.iter().any(|archived| norm.ends_with(archived))
+}
 
 /// Every source file reachable from the shipped L2 path.
 ///
@@ -36,11 +48,16 @@ fn shipped_l2_sources() -> Vec<PathBuf> {
     ] {
         collect_rs(&dir, &mut files);
     }
-    files.retain(|p| {
-        !p.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| ARCHIVED_L1.contains(&n))
-    });
+    let before = files.len();
+    files.retain(|p| !is_archived_l1(p));
+    assert_eq!(
+        before - files.len(),
+        ARCHIVED_L1.len(),
+        "the archived-module exclusion matched {} files, not {}; the anchored paths have gone \
+         stale and the guard is either scanning the archive or exempting the wrong file",
+        before - files.len(),
+        ARCHIVED_L1.len()
+    );
     assert!(
         files.len() >= 10,
         "the source glob found only {} files; it is probably pointed at the wrong directory and \
@@ -135,6 +152,20 @@ fn the_classify_call_check_does_not_fire_on_similarly_named_functions() {
     assert!(calls_classify("classify(cmd)"));
     assert!(!calls_classify("let d = reclassify(cmd);"));
     assert!(!calls_classify("preclassify(cmd)"));
+}
+
+/// The exclusion must name a path, not a filename. Excluding `"pre.rs"` across four crate source
+/// trees would hand any future file that happened to share the name a permanent exemption from
+/// the guard, without anyone choosing that.
+#[test]
+fn the_archive_exclusion_is_anchored_to_the_archive_directory() {
+    assert!(is_archived_l1(Path::new("/repo/crates/mfd/src/hook/classify.rs")));
+    assert!(is_archived_l1(Path::new(r"C:\repo\crates\mfd\src\hook\pre.rs")));
+    // Same basename, different crate: still guarded.
+    assert!(!is_archived_l1(Path::new("/repo/crates/shape/src/pre.rs")));
+    assert!(!is_archived_l1(Path::new("/repo/crates/mfd-mcp/src/classify.rs")));
+    // Same basename, same crate, different module: still guarded.
+    assert!(!is_archived_l1(Path::new("/repo/crates/mfd/src/pre.rs")));
 }
 
 /// The comment stripper must not be fooled by a literal, in either direction.

@@ -219,7 +219,16 @@ try {
       fail(`${tool} schema does not require \`id\``);
     }
   }
-  console.log("schemas         : properties + required id asserted on all four");
+
+  // The advertised minimum must be the floor the handler actually enforces. It said `1` while the
+  // handler silently raised 1..=1023 to 1024 — and the schema is the first thing the model reads,
+  // so it was being told it had a control it did not have.
+  const limitSchema = list.result.tools.find((t) => t.name === "manifold_fetch_full").inputSchema
+    .properties.limit_bytes;
+  if (limitSchema.minimum !== 1024) {
+    fail(`limit_bytes advertises minimum ${limitSchema.minimum}, but the handler floors at 1024`);
+  }
+  console.log("schemas         : properties + required id + limit_bytes minimum asserted");
 
   const listed = await request("tools/call", {
     name: "manifold_list_recent",

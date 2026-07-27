@@ -42,10 +42,24 @@ const DEFAULT_MAX_BYTES: usize = 16 * 1024;
 /// Hard ceiling on the override, so a stray env var cannot turn recovery into a context bomb.
 const ABSOLUTE_MAX_BYTES: usize = 512 * 1024;
 
+/// Ceiling on `search_output`'s `context_lines`, the last numeric argument that had none.
+///
+/// Sized against its neighbours: at the default `max_matches` of 20 this bounds a response at
+/// 20 × 201 ≈ 4,000 lines, just under `tail`'s 5,000-line ceiling, so no tool can be argued into
+/// returning more of a buffer than the tool whose job is returning a lot of it. The byte cap is
+/// the real backstop; this stops a single context block from swallowing the whole cap on its own,
+/// which is how `context_lines: 100000` turned an ordinary buffer into a zero-match response.
+const MAX_CONTEXT_LINES: usize = 100;
+
 /// Floor on a caller-supplied `limit_bytes`. A page smaller than this cannot make useful progress
-/// through a buffer, and a zero-sized one cannot make ANY — see the clamp in `manifold_fetch_full`
-/// for what that cost before this existed.
+/// through a buffer, and a zero-sized one cannot make ANY — see where this floor is applied in
+/// `manifold_fetch_full` for what that cost before it existed, and why it is not a `clamp`.
 const MIN_PAGE_BYTES: usize = 1024;
+
+/// `FetchFullArgs::limit_bytes` advertises this floor to the model as a schema `minimum`, and a
+/// `#[schemars(range(..))]` attribute takes a literal — it cannot reference the constant. This
+/// pins the two together so the schema cannot drift away from the behaviour it describes.
+const _: () = assert!(MIN_PAGE_BYTES == 1024, "update the schemars range on limit_bytes to match");
 
 pub fn max_response_bytes() -> usize {
     std::env::var("MANIFOLD_MCP_MAX_BYTES")
@@ -82,9 +96,14 @@ pub struct FetchFullArgs {
     /// cut in half and reassembled across two pages. That makes redacted coordinates the only ones
     /// a caller can observe, and paging over them is self-consistent.
     pub offset: Option<u64>,
-    /// Per-response byte cap for this call. Clamped to at least 1 KiB and at most the server's
-    /// configured maximum, so a zero or tiny value cannot stall paging.
-    #[schemars(range(min = 1))]
+    /// Per-response byte cap for this call. Raised to at least 1 KiB, then capped at the server's
+    /// configured maximum (which wins if it is lower than 1 KiB), so a zero or tiny value cannot
+    /// stall paging.
+    ///
+    /// The advertised minimum is the real floor, not `1`. A schema saying `min = 1` while the
+    /// handler silently rounded 1..=1023 up to 1024 told the model it had control it did not have,
+    /// and the schema is the first thing the model reads.
+    #[schemars(range(min = 1024))]
     pub limit_bytes: Option<usize>,
 }
 
@@ -205,10 +224,20 @@ impl ManifoldServer {
         // call again with that same offset — an infinite paging loop, on a server whose whole
         // premise is that it never blocks the agent. A one-byte floor would terminate but would
         // still burn thousands of round trips, so the floor is a page size worth fetching.
+        //
+        // `max` then `min`, NOT `clamp`: the two bounds are independent — the floor is a constant,
+        // the ceiling comes from the environment — so nothing stops `MANIFOLD_MCP_MAX_BYTES=512`
+        // from putting the ceiling below the floor. `Ord::clamp` asserts `min <= max` and PANICS
+        // there, and a panicking handler returns no JSON-RPC response at all, so the agent blocks
+        // until its own timeout on every call for the rest of the session — strictly worse than
+        // the paging loop this floor exists to prevent. Applying the bounds in this order also
+        // decides the conflict the right way: the server's configured ceiling wins, so a sub-floor
+        // cap yields a small page rather than one that ignores the operator's limit.
         let cap = a
             .limit_bytes
             .unwrap_or_else(max_response_bytes)
-            .clamp(MIN_PAGE_BYTES, max_response_bytes());
+            .max(MIN_PAGE_BYTES)
+            .min(max_response_bytes());
         // REDACT FIRST, then slice. Offsets below are therefore positions in the redacted view,
         // not in the stored bytes — which is the honest coordinate system for a caller that can
         // only ever see redacted text, and it keeps paging self-consistent across calls.
@@ -267,7 +296,7 @@ impl ManifoldServer {
             Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
         };
         let lines: Vec<&str> = text.lines().collect();
-        let ctx = a.context_lines.unwrap_or(2);
+        let ctx = a.context_lines.unwrap_or(2).min(MAX_CONTEXT_LINES);
         let max_matches = a.max_matches.unwrap_or(20).min(200);
 
         let mut out = String::new();
@@ -313,10 +342,23 @@ impl ManifoldServer {
                     "All matches up to max_matches are included."
                 },
             }),
-            if matches == 0 {
-                format!("No matches for {:?} in {} lines.", a.pattern, lines.len())
-            } else {
-                body
+            match (matches, truncated_by_bytes) {
+                // A match WAS found — its context block alone just did not fit the byte cap. The
+                // body is what the model reads, so "No matches" here is a false negative about
+                // output that demonstrably contains the pattern, and it contradicts the
+                // `truncated_by_byte_cap: true` sitting beside it. Not a corner case: one 30 KB
+                // line is routine for `kubectl -o json`, `docker inspect`, a minified bundle or a
+                // long stack trace, and the first match landing on one is enough.
+                (0, true) => format!(
+                    "Matched {:?}, but the first match's context block on its own exceeded the \
+                     {cap}-byte response cap, so no context could be returned. The pattern IS \
+                     present — this is not a no-match. Lower context_lines, raise \
+                     MANIFOLD_MCP_MAX_BYTES, or read around it with manifold_fetch_full using \
+                     offset and limit_bytes.",
+                    a.pattern
+                ),
+                (0, false) => format!("No matches for {:?} in {} lines.", a.pattern, lines.len()),
+                _ => body,
             },
         )
     }
@@ -1127,6 +1169,62 @@ mod tests {
         assert!(small.len() > 3_000, "override made pages uselessly small");
     }
 
+    /// A server cap BELOW the 1 KiB page floor used to panic the handler.
+    ///
+    /// `Ord::clamp` asserts `min <= max`, and `max_response_bytes()` accepts any positive value,
+    /// so `MANIFOLD_MCP_MAX_BYTES` anywhere in `1..=1023` made `min = 1024 > max` and the handler
+    /// panicked. A panicking handler emits no JSON-RPC response at all, so the agent blocked until
+    /// its own timeout on every `fetch_full` for the rest of the session — worse than the paging
+    /// loop the floor was added to prevent, and a direct breach of this module's "never block the
+    /// agent" rule.
+    ///
+    /// `the_byte_cap_is_configurable_and_bounded` above cannot catch this: 4096 is over the floor.
+    /// The `Fixture` holds the env mutex for its whole lifetime and clears this variable on
+    /// construction, so setting it here is serialized against every other test in the binary.
+    #[tokio::test]
+    async fn a_server_cap_below_the_page_floor_is_bounded_rather_than_a_panic() {
+        let fx = Fixture::new("subfloor");
+        fx.store_success("toolu_subfloor", &big_output(2_000));
+        std::env::set_var("MANIFOLD_MCP_MAX_BYTES", "512");
+
+        // Both ways in: no `limit_bytes` at all, and one explicitly under the floor. The floor is
+        // applied to both, so both used to reach the same panic.
+        let mut results = Vec::new();
+        for limit in [None, Some(0usize), Some(700)] {
+            results.push((
+                limit,
+                fx.server()
+                    .manifold_fetch_full(Parameters(FetchFullArgs {
+                        id: "toolu_subfloor".into(),
+                        stream: None,
+                        offset: Some(0),
+                        limit_bytes: limit,
+                    }))
+                    .await,
+            ));
+        }
+        std::env::remove_var("MANIFOLD_MCP_MAX_BYTES");
+
+        for (limit, r) in &results {
+            let body = body_of(r);
+            let meta = meta_of(r);
+            assert_ne!(r.is_error, Some(true), "limit_bytes={limit:?} errored");
+            assert!(!body.is_empty(), "limit_bytes={limit:?} returned an empty page");
+            // The server's configured ceiling has to win over the floor, or an operator who set a
+            // small cap does not have one.
+            assert!(
+                body.len() <= 512,
+                "limit_bytes={limit:?} returned {} B, over the 512 B server cap",
+                body.len()
+            );
+            assert_ne!(
+                meta["next_offset"].as_u64(),
+                Some(0),
+                "limit_bytes={limit:?} stalled: next_offset == offset"
+            );
+        }
+    }
+
     // ---------------------------------------------------------------------------------------
     // Regressions for the slice-then-redact leak (review CRITICAL)
     // ---------------------------------------------------------------------------------------
@@ -1333,6 +1431,92 @@ mod tests {
                 "limit_bytes={limit:?} stalled: next_offset == offset"
             );
         }
+    }
+
+    /// A match the byte cap could not fit must never be reported to the model as "no matches".
+    ///
+    /// One 30 KB line is ordinary output — `kubectl -o json`, `docker inspect`, a minified bundle,
+    /// a long stack trace. When the first match's context block alone exceeds the cap, the loop
+    /// emits nothing and `matches` stays 0; the body selector then said "No matches for ...",
+    /// contradicting the `truncated_by_byte_cap: true` beside it. The body is what the model
+    /// reads, so it concluded the string was absent from output that contains it.
+    #[tokio::test]
+    async fn a_match_too_big_for_the_cap_is_reported_as_truncated_not_as_absent() {
+        let fx = Fixture::new("bigmatch");
+        let content = format!(
+            "preamble\nerror: {}\ntrailer\n{}",
+            "D".repeat(30 * 1024),
+            big_output(19)
+        );
+        fx.store_success("toolu_bigmatch", &content);
+
+        let r = fx
+            .server()
+            .manifold_search_output(Parameters(SearchArgs {
+                id: "toolu_bigmatch".into(),
+                pattern: "error".into(),
+                context_lines: Some(2),
+                max_matches: None,
+            }))
+            .await;
+        let meta = meta_of(&r);
+        let body = body_of(&r);
+
+        // Precondition: this fixture must actually hit the cap, or the test proves nothing.
+        assert_eq!(meta["truncated_by_byte_cap"], true, "fixture did not reach the byte cap");
+        assert_eq!(meta["matches_returned"], 0, "fixture did not exercise the zero-returned path");
+
+        assert!(
+            !body.contains("No matches"),
+            "the model was told the pattern is absent from output that contains it: {body}"
+        );
+        assert!(
+            body.contains("Matched"),
+            "the body should state that a match was found: {body}"
+        );
+        assert!(
+            body.contains("context_lines") || body.contains("MANIFOLD_MCP_MAX_BYTES"),
+            "the body should point at a remedy: {body}"
+        );
+        assert!(body.len() <= max_response_bytes(), "the explanation itself blew the cap");
+    }
+
+    /// `context_lines` was the only unclamped numeric argument, so an absurd value reproduced the
+    /// same wrong body on an ordinary buffer: one context block swallowed the whole cap, nothing
+    /// was emitted, and the response said "No matches".
+    #[tokio::test]
+    async fn an_absurd_context_lines_is_bounded() {
+        let fx = Fixture::new("ctxclamp");
+        let mut content = big_output(1_000);
+        content.push_str("error[E0599]: no method named frobnicate\n");
+        content.push_str(&big_output(1_000));
+        fx.store_success("toolu_ctxclamp", &content);
+
+        let r = fx
+            .server()
+            .manifold_search_output(Parameters(SearchArgs {
+                id: "toolu_ctxclamp".into(),
+                pattern: "E0599".into(),
+                context_lines: Some(100_000),
+                max_matches: None,
+            }))
+            .await;
+        let meta = meta_of(&r);
+        let body = body_of(&r);
+
+        assert_eq!(
+            meta["matches_returned"], 1,
+            "the match was lost to an unbounded context window: {body}"
+        );
+        assert!(body.contains("frobnicate"), "the matching line should come back: {body}");
+        assert!(body.len() <= max_response_bytes(), "the response exceeded the byte cap");
+        // 100000 context lines would be 200001 lines of a 2001-line buffer; the ceiling caps the
+        // block at 2 * MAX_CONTEXT_LINES + 1 lines.
+        assert!(
+            body.lines().count() <= 2 * MAX_CONTEXT_LINES + 2,
+            "context_lines was not clamped: {} lines returned",
+            body.lines().count()
+        );
     }
 
     /// `list_recent` echoes each buffer's command, which is payload-derived text and can carry a

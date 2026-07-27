@@ -67,13 +67,18 @@ impl Word {
 }
 
 /// Shell builtins and commands that mutate persistent shell state, or that have no meaningful
-/// existence as a spawned process. Never rewritten. `pub(super)` for 1.5's read-only reuse.
+/// existence as a spawned process. Never rewritten.
+///
+/// Deliberately **private**. It was briefly widened to `pub(super)` in anticipation of task 1.5
+/// reusing it; 1.5's `profile.rs` never did, and `tests/no_rewrite_in_l2.rs` actively forbids it
+/// from doing so. This is archived L1 decision machinery — the module boundary around it is the
+/// fence, so it stays as narrow as the code actually requires.
 ///
 /// Known soft spot (spike §"Known soft spot"): this is a denylist over command names, so it can
 /// be incomplete in the unsafe direction. It is the first thing to attack if a W1/W2 failure ever
 /// appears; the fallback is inverting to an allowlist of known-safe leaf commands.
 #[rustfmt::skip]
-pub(super) const RESERVED: &[&str] = &[
+const RESERVED: &[&str] = &[
     // cwd / directory stack
     "cd", "pushd", "popd", "dirs",
     // environment & variables
