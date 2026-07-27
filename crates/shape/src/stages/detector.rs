@@ -169,24 +169,83 @@ fn severity_prefix(body: &[u8]) -> bool {
     })
 }
 
-/// R2 — the `FAIL` family of markers.
+/// R2 — the `FAIL` family of markers, at a position that *reports* a failure.
 ///
-/// Two shapes, both of which keep lowercase `fail` out entirely — that is ordinary English and
-/// appears in commit subjects (`kill-switch, fail-open`) and flag names:
+/// Lowercase `fail` is out entirely — that is ordinary English and appears in commit subjects
+/// (`kill-switch, fail-open`) and flag names. What is left is an uppercase `FAIL` / `FAILED` /
+/// `FAILURE` / `FAILURES` whole token, at one of three positions:
 ///
-/// - an all-uppercase `FAIL`/`FAILED`/`FAILURE` **token anywhere in the line**, which is what go's
-///   `--- FAIL: TestPaymentFlow (0.00s)`, MSBuild's `Build FAILED.` and Maven's
-///   `[INFO] BUILD FAILURE` need. Start-anchoring alone misses all three. The token boundary is
-///   what keeps it off identifiers like `MARKER_GIT_FAIL_a12f`.
-/// - the capitalized `Failed` at line start, for dotnet's `Failed TestMethod1 [12 ms]` and
-///   `Failed!  - Failed: 1, Passed: 12, …`.
+/// - **Banner** — the token starts the line: go's `FAIL\tgithub.com/acme/pkg`, jest's
+///   `FAIL ./x.test.js`, pytest's `FAILED tests/test_a.py::test_x - …`. `FAILURE`/`FAILURES` are
+///   deliberately excluded here; neither is a runner banner, and both are plausible prose headings.
+/// - **Labelled** — the token is immediately followed by `:`: go's `--- FAIL: TestPaymentFlow`.
+/// - **Terminal** — the token is preceded by whitespace and followed by nothing but whitespace and
+///   decoration (`. ! = - * #`): MSBuild's `Build FAILED.`, Maven's `[INFO] BUILD FAILURE`,
+///   pytest's `====== FAILURES ======`, libtest's `test test_x ... FAILED`.
+///
+/// **Why the position test and not a bare token scan.** A token-anywhere scan is what the previous
+/// revision did, and `bench/benign`'s four cargo/git/npm fixtures could not see what it costs.
+/// Review found ten shapes it fires on, every one of them ordinary output from `grep`/`rg` over
+/// source, `cat` of a doc or config, or `--help` text — all plain Bash calls in the
+/// `generic-noisy-other` and `vcs-log` corpus classes: `status: one of PASS, FAIL, SKIP` ·
+/// `--on-error FAIL|WARN` · `{"status":"FAIL"}` · `tests/FAIL/case-1.snap` · `fixtures/FAIL.txt` ·
+/// `== FAILURE MODES DOCUMENTED ==` · `Status::FAIL => retry(),` · `enum Verdict { PASS, FAIL }` ·
+/// `VALUES ('FAIL');` · `| FAIL | 0 | none |`. All ten now live in
+/// `bench/benign/grep-source-clean`, so the false-positive number has a denominator covering this
+/// rule.
+///
+/// The three positions above are narrower than "first, last, or followed by `:`" in two respects,
+/// and both were needed to reject all ten: the leading byte must be whitespace rather than any
+/// non-word byte (which is what excludes `"FAIL"` and `'FAIL'`), and the trailing run is restricted
+/// to decoration rather than any non-alphanumeric (which is what excludes `FAIL }` and `FAIL');`).
+/// Nothing that fired before the narrowing stopped firing — see
+/// `narrowed_r2_still_fires_on_every_shape_that_needs_it`.
+///
+/// The capitalized `Failed` at line start is separate, for dotnet's `Failed TestMethod1 [12 ms]`
+/// and `Failed!  - Failed: 1, Passed: 12, …`.
 fn fail_marker(body: &[u8]) -> bool {
-    for kw in [b"FAILURE".as_slice(), b"FAILED".as_slice(), b"FAIL".as_slice()] {
-        if contains_token(body, kw) {
+    const BANNER: [&[u8]; 2] = [b"FAILED", b"FAIL"];
+    for kw in [
+        b"FAILURES".as_slice(),
+        b"FAILURE".as_slice(),
+        b"FAILED".as_slice(),
+        b"FAIL".as_slice(),
+    ] {
+        if fail_token_reports(body, kw, BANNER.contains(&kw)) {
             return true;
         }
     }
     body.starts_with(b"Failed") && !body.get(6).copied().is_some_and(is_word_byte)
+}
+
+/// What may trail an uppercase FAIL token and still leave it *terminal*: whitespace and the
+/// characters runners use to rule off a banner or end a sentence. Deliberately excludes quotes,
+/// brackets, braces, `;`, `,`, `|` and `/` — those are what turn a failure report into a mention of
+/// one inside JSON, SQL, an enum, a table or a path.
+fn is_trailing_decoration(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'.' | b'!' | b'=' | b'-' | b'*' | b'#')
+}
+
+/// Whether `kw` occurs in `body` as a whole token at a reporting position. See [`fail_marker`].
+fn fail_token_reports(body: &[u8], kw: &[u8], banner_ok: bool) -> bool {
+    let mut from = 0;
+    while let Some(p) = memchr::memmem::find(&body[from..], kw) {
+        let at = from + p;
+        from = at + 1;
+        let before = at.checked_sub(1).map(|i| body[i]);
+        let after = &body[at + kw.len()..];
+        if before.is_some_and(is_word_byte) || after.first().copied().is_some_and(is_word_byte) {
+            continue; // not a whole token — `MARKER_GIT_FAIL_a12f`, or `FAILURE` inside `FAILURES`
+        }
+        let lead_is_space = matches!(before, None | Some(b' ') | Some(b'\t'));
+        if (banner_ok && before.is_none())
+            || after.first() == Some(&b':')
+            || (lead_is_space && after.iter().all(|&b| is_trailing_decoration(b)))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// R3 — libtest's per-test announcement (`test test_120_marker_mid ... FAILED`) and its trailing
@@ -400,8 +459,11 @@ fn exit_code_failure(body: &[u8]) -> bool {
             }
         }
     }
+    // `rc=` must start a token, and "start" means whitespace rather than merely a non-word byte:
+    // the looser test fired on the version string `v1.2.3-rc=1`.
     if let Some(p) = find_ci(body, b"rc=") {
-        if (p == 0 || !is_word_byte(body[p - 1])) && nonzero_number_at(body, p + 3) {
+        let lead_is_space = p == 0 || matches!(body[p - 1], b' ' | b'\t');
+        if lead_is_space && nonzero_number_at(body, p + 3) {
             return true;
         }
     }
@@ -561,6 +623,55 @@ mod tests {
         }
     }
 
+    /// **The R2 false-positive class the benign corpus could not see.** Every line here is
+    /// ordinary output from `grep`/`rg` over source, `cat` of a doc or config, or `--help` text —
+    /// all plain Bash calls in the `generic-noisy-other` and `vcs-log` corpus classes, and every
+    /// one flagged under the token-anywhere scan that preceded the narrowing. They also live in
+    /// `bench/benign/grep-source-clean`, so the harness's false-positive number has a denominator
+    /// that covers this rule; asserted here too so a failure names the line.
+    #[test]
+    fn mentioning_fail_is_not_reporting_one() {
+        for line in [
+            "status: one of PASS, FAIL, SKIP",
+            "  --on-error FAIL|WARN",
+            "config/verdicts.json:3:  {\"status\":\"FAIL\"}",
+            "tests/FAIL/case-1.snap",
+            "fixtures/FAIL.txt",
+            "== FAILURE MODES DOCUMENTED ==",
+            "src/state.rs:12:    Status::FAIL => retry(),",
+            "src/state.rs:31:enum Verdict { PASS, FAIL }",
+            "migrations/0007_seed.sql:14:VALUES ('FAIL');",
+            "src/report.rs:88:    writeln!(f, \"| FAIL | 0 | none |\")?;",
+            // R15's `rc=` needed the same treatment: a version string is not a return code.
+            "mytool v1.2.3-rc=1 (build 2024-05-02)",
+        ] {
+            assert!(!is_error_line(line.as_bytes()), "false positive: {line}");
+        }
+    }
+
+    /// The other side of that narrowing, kept adjacent so the two are read together: nothing that
+    /// fired before it still needs to, and the FAIL family is still caught at every position a
+    /// runner actually reports one from.
+    #[test]
+    fn narrowed_r2_still_fires_on_every_shape_that_needs_it() {
+        for line in [
+            // banner
+            "FAIL\tgithub.com/acme/billing\t0.014s",
+            "FAIL ./generated.test.js",
+            "FAILED tests/test_a.py::test_subtract - assert 1 == 2",
+            // labelled
+            "--- FAIL: TestPaymentFlow (0.00s)",
+            "FAILURE: could not reach the registry",
+            // terminal
+            "Build FAILED.",
+            "[INFO] BUILD FAILURE",
+            "test test_120_marker_mid ... FAILED",
+            "=================================== FAILURES ===================================",
+        ] {
+            assert!(is_error_line(line.as_bytes()), "missed: {line}");
+        }
+    }
+
     /// The traps the *new* rules (R2's token scan, R13-R16) open up, checked line by line so a
     /// later widening of any of them has to break a test rather than a corpus run.
     #[test]
@@ -597,6 +708,7 @@ mod tests {
             "cargo-test-all-pass",
             "git-log-clean",
             "npm-install-clean",
+            "grep-source-clean",
         ] {
             let raw = read_fixture("benign", name);
             let flagged = flagged_lines(&raw);
@@ -732,7 +844,7 @@ mod tests {
     /// Change a rule on either side and one of the two has to be updated, which is the point.
     #[test]
     fn flagged_line_numbers_match_the_js_port() {
-        let expected: [(&str, &str, &[usize]); 8] = [
+        let expected: [(&str, &str, &[usize]); 9] = [
             (
                 "injected-errors",
                 "cargo-test-long",
@@ -751,6 +863,7 @@ mod tests {
             ("benign", "cargo-test-all-pass", &[]),
             ("benign", "git-log-clean", &[]),
             ("benign", "npm-install-clean", &[]),
+            ("benign", "grep-source-clean", &[]),
         ];
         for (kind, name, want) in expected {
             assert_eq!(

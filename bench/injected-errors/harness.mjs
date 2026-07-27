@@ -74,8 +74,43 @@ const bodyOf = (line) => line.replace(/[\r\n]+$/, "").replace(/^[ \t]+/, "");
 
 // R4's counted word must END ITS CLAUSE — `3 failed,` is a tally, `3 errors in parser` is prose.
 const COUNT_RE = /(?<![A-Za-z0-9_.-])(\d+) (failed|failures|failure|errors|error)(?=$|[,;.)\]}!:])/gi;
-const UPPER_FAIL_RE = /(?<![A-Za-z0-9_])(FAILURE|FAILED|FAIL)(?![A-Za-z0-9_])/;
 const EXIT_LEADS = [/exit code/i, /exit status/i, /exited with status/i, /exited with code/i];
+
+// R2 — what may trail an uppercase FAIL token and still leave it *terminal*. Excludes quotes,
+// brackets, braces, `;`, `,`, `|` and `/`: those turn a failure report into a mention of one
+// inside JSON, SQL, an enum, a table or a path.
+const FAIL_TRAILING_DECORATION = /^[ \t.!=\-*#]*$/;
+const FAIL_TOKENS = [
+  ["FAILURES", false],
+  ["FAILURE", false],
+  ["FAILED", true],
+  ["FAIL", true],
+];
+
+// Whether `kw` occurs in `b` as a whole token at a position that REPORTS a failure: banner (starts
+// the line, FAIL/FAILED only), labelled (followed by `:`), or terminal (preceded by whitespace,
+// followed by nothing but decoration).
+function failTokenReports(b, kw, bannerOk) {
+  let from = 0;
+  for (;;) {
+    const at = b.indexOf(kw, from);
+    if (at < 0) return false;
+    from = at + 1;
+    const before = at > 0 ? b[at - 1] : null;
+    const after = b.slice(at + kw.length);
+    if ((before !== null && WORD_CHAR.test(before)) || (after.length > 0 && WORD_CHAR.test(after[0]))) {
+      continue; // not a whole token
+    }
+    const leadIsSpace = before === null || before === " " || before === "\t";
+    if (
+      (bannerOk && before === null) ||
+      after[0] === ":" ||
+      (leadIsSpace && FAIL_TRAILING_DECORATION.test(after))
+    ) {
+      return true;
+    }
+  }
+}
 
 // A number at `at`, after one optional `:`/`=` and any spaces, that is present and non-zero.
 function nonzeroNumberAt(s, at) {
@@ -96,11 +131,14 @@ function isErrorLine(line) {
   // every genuinely typed exception carries a qualifier and is caught by R9.
   if (/^(error|fatal|panic|warning|failure)[:[]/i.test(b)) return true;
 
-  // R2 — the FAIL family. An all-uppercase FAIL/FAILED/FAILURE token ANYWHERE in the line (go's
-  // `--- FAIL: TestX`, MSBuild's `Build FAILED.`, Maven's `[INFO] BUILD FAILURE`), or dotnet's
-  // capitalized `Failed …` at line start. Lowercase "fail" is ordinary English and never matches;
-  // the token boundary keeps this off identifiers like `MARKER_GIT_FAIL_a12f`.
-  if (UPPER_FAIL_RE.test(b)) return true;
+  // R2 — the FAIL family, at a position that REPORTS a failure rather than merely naming one:
+  // banner (`FAIL\tpkg`), labelled (`--- FAIL: TestX`) or terminal (`Build FAILED.`,
+  // `[INFO] BUILD FAILURE`, `====== FAILURES ======`). A token-anywhere scan fires on ten shapes
+  // that `grep`/`cat`/`--help` produce — see bench/benign/grep-source-clean. Plus dotnet's
+  // capitalized `Failed …` at line start. Lowercase "fail" is ordinary English and never matches.
+  for (const [kw, bannerOk] of FAIL_TOKENS) {
+    if (failTokenReports(b, kw, bannerOk)) return true;
+  }
   if (/^Failed(?![A-Za-z0-9_])/.test(b)) return true;
 
   // R3 — libtest's per-test announcement and its trailing verdict.
@@ -183,7 +221,9 @@ function isErrorLine(line) {
     const m = re.exec(b);
     if (m && nonzeroNumberAt(b, m.index + m[0].length)) return true;
   }
-  const rc = /(?<![A-Za-z0-9_])rc=/i.exec(b);
+  // `rc=` must start a token, and "start" means whitespace: the looser non-word test fired on the
+  // version string `v1.2.3-rc=1`.
+  const rc = /(?:^|(?<=[ \t]))rc=/i.exec(b);
   if (rc && nonzeroNumberAt(b, rc.index + 3)) return true;
   if (b.includes(": *** ") || b.includes("Segmentation fault") || b.includes("core dumped")) {
     return true;
@@ -212,6 +252,7 @@ if (process.argv.includes("--dump-flagged")) {
     [BENIGN_DIR, "cargo-test-all-pass"],
     [BENIGN_DIR, "git-log-clean"],
     [BENIGN_DIR, "npm-install-clean"],
+    [BENIGN_DIR, "grep-source-clean"],
   ];
   for (const [base, name] of fixtures) {
     const lines = readFixtureText(join(base, name)).split("\n");

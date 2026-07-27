@@ -9,8 +9,11 @@
 //! and how it ended — but funds the detected error regions ahead of them.
 //!
 //! **Priority order, stated once because everything below depends on it:**
-//! 1. A one-line head anchor and a one-line tail anchor. Two lines, always. An output whose first
-//!    and last lines are both elision markers has thrown away the command echo and the verdict.
+//! 1. A one-line head anchor and a one-line tail anchor, **when they are affordable**. They are
+//!    funded before anything else, because an output whose first and last lines are both elision
+//!    markers has thrown away the command echo and the verdict. But an anchor is a line like any
+//!    other, and a line wider than 1/[`ANCHOR_MAX_SHARE_DEN`] of the budget is elided instead of
+//!    funded — see *Anchors are budget-funded, not exempt*.
 //! 2. Detected error regions — each flagged line, one line of lead-in, and the block that
 //!    continues it — taken **nearest the end of the payload first**, because a failure summary is
 //!    conventionally last.
@@ -37,6 +40,32 @@
 //!   up: later regions are funded first, earlier ones are elided, and the marker over them says so
 //!   in as many words.
 //! - `truncated` is never `false` on a result that failed to fit.
+//!
+//! **Anchors are budget-funded, not exempt.** An earlier revision of this file claimed the anchors
+//! were "two lines, always". They were not, in either direction, and the gap between the claim and
+//! the code was the largest remaining hole:
+//!
+//! - The **head** anchor was unconditional, so a single wide first line escaped the cap
+//!   proportionally — a 100 KB first line returned 100,102 B against a 2 KB cap, a 5 MB one
+//!   returned 5,000,102 B. Position-specific: the same line mid-payload shaped to 1,454 B and as
+//!   the last line to 111 B. A minified bundle, a one-line JSON dump or a long `java -cp` echoed
+//!   at the top of a zero-exit build script is enough to trigger it, and the result crosses Claude
+//!   Code's persistence threshold and gets cut content-blind — the exact failure this stage exists
+//!   to prevent, through a narrower door.
+//! - The **tail** anchor was silently droppable whenever two anchors plus a marker exceeded the
+//!   cap, which on a wide-line payload meant the verdict — sometimes the only `[ERROR]` line —
+//!   went without the doc admitting it could.
+//!
+//! One rule closes both, symmetrically: **an anchor line wider than 1/[`ANCHOR_MAX_SHARE_DEN`] of
+//! `max_shaped_bytes` is not funded as a whole line; it is elided into a marker like any other
+//! line.** Line-granular, so it stays inside this stage's scope — tearing a line in half is still
+//! out. What the reader gets in place of an unaffordable anchor is an honest marker saying how much
+//! went, which is strictly better than an output 48× the budget that will be cut blind.
+//!
+//! **A floor, stated so nobody tunes past it.** One rendered marker is ~104 bytes, so a
+//! `max_shaped_bytes` below roughly 85 B cannot be met by any keep-set that elides anything: the
+//! marker alone exceeds it. The stage degrades honestly there (it still shrinks, and `truncated`
+//! stays true) but the cap is not achievable. The P2-derived default of 2 KB is 24× that floor.
 //!
 //! **The marker never misdescribes its gap.** A marker claiming "no error signal detected" over a
 //! region that in fact holds detector-flagged lines is worse than no marker at all: it tells the
@@ -97,6 +126,16 @@ const SUMMARY_BRIDGE_BYTES: usize = 400;
 /// region. Over-reserving costs a few bytes of budget; under-reserving costs a repair pass.
 const MARKER_BUDGET: usize = 160;
 
+/// Reciprocal of the largest share of `max_shaped_bytes` a single anchor line may take: an anchor
+/// wider than `max_shaped_bytes / ANCHOR_MAX_SHARE_DEN` is elided instead of funded.
+///
+/// A quarter is the point where funding the anchor stops being a favour to the reader. Below it
+/// the anchor is cheap and worth its place unconditionally; above it, one decorative line is
+/// crowding out the error content the budget exists to carry, and at the extreme it is the only
+/// thing that ever escaped the cap. Applied identically at both ends — asymmetry here is what let
+/// the head grow without limit while the tail was dropped in silence.
+const ANCHOR_MAX_SHARE_DEN: usize = 4;
+
 /// Truncate `raw` to fit `opts.max_shaped_bytes`, spending the budget on error content first.
 ///
 /// Byte-identical passthrough when the payload is below `opts.line_threshold`/`opts.byte_threshold`,
@@ -120,11 +159,12 @@ pub fn truncate(raw: &[u8], opts: &ShapeOpts) -> ShapedResult {
     let cap = opts.max_shaped_bytes;
     let ceiling = cap.saturating_mul(OVERRUN_NUM) / OVERRUN_DEN;
 
-    // Step 1 — the two anchors, funded before anything else because they cost two lines and their
-    // absence is what makes an output unreadable.
+    // Step 1 — the two anchors, funded before anything else because their absence is what makes an
+    // output unreadable, but only when affordable: an anchor is a line like any other and does not
+    // get to escape the cap by being at the edge.
     let mut keep = vec![false; n];
-    keep[0] = true;
-    keep[n - 1] = true;
+    keep[0] = anchor_is_affordable(&lines, 0, cap);
+    keep[n - 1] = anchor_is_affordable(&lines, n - 1, cap);
 
     // Step 2 — error regions, last first. `exhausted` records that the budget ran out here, so the
     // anchors do not then try to spend what is no longer there.
@@ -305,6 +345,15 @@ fn block_end(raw: &[u8], lines: &[(usize, usize)], i: usize) -> usize {
 /// keeps this from running away: jest prints `  × failing` and `  ✓ passing` at the same indent, so
 /// a flagged jest line stops at the next test rather than absorbing the suite. The literal shapes
 /// are the diagnostic scaffolding that is not always indented.
+///
+/// **What this rule does and does not hold together, measured rather than assumed.** Strict-deeper
+/// never fires at equal indent, so it is doing real work only for genuinely indented continuations:
+/// Java `at …` frames, Rust backtrace frames, jest detail, go's `    file_test.go:42:` line,
+/// pytest's traceback body. Flat same-indent blocks — npm's `npm ERR!` run, Maven's `[ERROR]` run,
+/// a sequence of bare `error:` lines — are held together by each line being flagged in its own
+/// right plus [`CONTEXT_AFTER`], **not** by this function. An earlier revision of this doc credited
+/// npm and Maven to continuation; that was wrong, and a same-indent block with one unflagged line
+/// in it keeps 3 of 4.
 fn continues_block(line: &[u8], parent_indent: usize) -> bool {
     let body = detector::body_of(line);
     if body.is_empty() {
@@ -316,6 +365,14 @@ fn continues_block(line: &[u8], parent_indent: usize) -> bool {
         || body.starts_with(b"|")
         || body.starts_with(b"= note:")
         || body.starts_with(b"= help:")
+        // pytest renders the failing source line as `>       assert …` and every line of its
+        // explanation as `E       …`, both at column 0. Without these two the line that says what
+        // actually failed is elided and the reader is left with the tally.
+        || body.starts_with(b"E ")
+        || body.starts_with(b">")
+        // pytest's per-test separator, `______ test_subtract ______`, which sits between the
+        // `FAILURES` banner and the traceback it introduces.
+        || body.starts_with(b"_")
 }
 
 /// Keep as much of `from..to`'s end as `cap` allows. Sizing is done on line bytes with room
@@ -404,8 +461,17 @@ fn expand_anchors(
     }
 }
 
+/// Whether line `i` is cheap enough to be funded as an anchor. See [`ANCHOR_MAX_SHARE_DEN`].
+fn anchor_is_affordable(lines: &[(usize, usize)], i: usize, cap: usize) -> bool {
+    lines[i].1 - lines[i].0 <= cap / ANCHOR_MAX_SHARE_DEN
+}
+
 /// The last resort: the first line, then as much of the tail as `cap` allows. Reached only when
 /// the marker-based shaping could not shrink the payload at all and the payload is over the cap.
+///
+/// The head anchor is subject to the same affordability rule as everywhere else — this function is
+/// named for the tail, and seeding an unaffordable head here would be the one place that quietly
+/// spent the tail's budget on the head.
 fn bounded_tail_fallback(
     raw: &[u8],
     lines: &[(usize, usize)],
@@ -414,7 +480,7 @@ fn bounded_tail_fallback(
 ) -> Vec<u8> {
     let n = lines.len();
     let mut keep = vec![false; n];
-    keep[0] = true;
+    keep[0] = anchor_is_affordable(lines, 0, cap);
     for i in (1..n).rev() {
         keep[i] = true;
         if rendered_len(raw, lines, &keep, flagged) > cap {
@@ -569,6 +635,60 @@ mod tests {
                 raw.extend_from_slice(format!("ordinary build line {i} compiling\n").as_bytes());
             }
         }
+        raw
+    }
+
+    /// A 541-line zero-exit suite run with `1`-in-`density` error lines, a command echo first and
+    /// a verdict last. `anchor_pad` widens both anchors by that many bytes, which is how the same
+    /// payload exercises the affordable and unaffordable cases.
+    fn suite_payload(density: usize, echo: &str, anchor_pad: usize) -> Vec<u8> {
+        let pad = "-".repeat(anchor_pad);
+        let mut raw = format!("{echo}{pad}\n").into_bytes();
+        for i in 0..539 {
+            if i % density == 0 {
+                raw.extend_from_slice(format!("error: step {i} failed\n").as_bytes());
+            } else {
+                raw.extend_from_slice(format!("progress line {i}\n").as_bytes());
+            }
+        }
+        raw.extend_from_slice(format!("suite finished with 0 blocking problems{pad}\n").as_bytes());
+        raw
+    }
+
+    const PYTEST_BLOCK_RENDERED: [&str; 12] = [
+        "=================================== FAILURES ===================================",
+        "________________________________ test_subtract _________________________________",
+        "",
+        "    def test_subtract():",
+        ">       assert subtract(3, 1) == 2",
+        "E       assert 1 == 2",
+        "E        +  where 1 = subtract(3, 1)",
+        "",
+        "tests/test_a.py:7: AssertionError",
+        "=========================== short test summary info ============================",
+        "FAILED tests/test_a.py::test_subtract - assert 1 == 2",
+        "1 failed, 3 passed in 0.03s",
+    ];
+
+    /// A 300-line zero-exit pytest wrapper with a real failure block in the middle, rendered the
+    /// way pytest actually renders one.
+    fn pytest_wrapper_payload() -> Vec<u8> {
+        let mut raw = Vec::new();
+        for i in 0..150 {
+            raw.extend_from_slice(
+                format!("[setup {i}] collecting fixtures for the suite\n").as_bytes(),
+            );
+        }
+        for line in PYTEST_BLOCK_RENDERED {
+            raw.extend_from_slice(line.as_bytes());
+            raw.push(b'\n');
+        }
+        for i in 0..150 {
+            raw.extend_from_slice(
+                format!("[teardown {i}] removing temporary directories\n").as_bytes(),
+            );
+        }
+        raw.extend_from_slice(b"wrapper: suite attempted, exiting 0\n");
         raw
     }
 
@@ -766,29 +886,104 @@ mod tests {
     /// Finding #6: the only anchor test used an error-free payload, and on an error-bearing one
     /// both anchors could vanish — a 541-line payload with 40 error lines shaped to output whose
     /// first *and* last lines were elision markers, losing the command echo and the verdict.
-    /// The anchors are now funded before anything else, so this holds at any density and budget.
+    /// Affordable anchors are now funded before anything else, so this holds at any density and
+    /// budget.
     #[test]
     fn anchors_survive_an_error_bearing_payload() {
         for (density, cap) in [(4, 256), (7, 512), (13, 2048), (1, 512)] {
-            let mut raw = b"$ ./run-suite.sh --all\n".to_vec();
-            for i in 0..539 {
-                if i % density == 0 {
-                    raw.extend_from_slice(format!("error: step {i} failed\n").as_bytes());
-                } else {
-                    raw.extend_from_slice(format!("progress line {i}\n").as_bytes());
-                }
-            }
-            raw.extend_from_slice(b"suite finished with 0 blocking problems\n");
-
+            let raw = suite_payload(density, "$ ./run-suite.sh --all", 0);
             let text = String::from_utf8(truncate(&raw, &opts(cap)).output).unwrap();
-            let first = text.lines().next().unwrap();
-            let last = text.lines().next_back().unwrap();
-            assert_eq!(first, "$ ./run-suite.sh --all", "1-in-{density}/{cap}: head");
             assert_eq!(
-                last, "suite finished with 0 blocking problems",
+                text.lines().next().unwrap(),
+                "$ ./run-suite.sh --all",
+                "1-in-{density}/{cap}: head"
+            );
+            assert_eq!(
+                text.lines().next_back().unwrap(),
+                "suite finished with 0 blocking problems",
                 "1-in-{density}/{cap}: tail"
             );
         }
+    }
+
+    /// The other half of the same claim, and the half the narrow-line sweep above could not see.
+    ///
+    /// An anchor is a line like any other: one wider than a quarter of the budget is elided rather
+    /// than funded, at **both** ends. The asymmetry this replaces is what let the head grow without
+    /// limit (finding #1) while the tail was dropped in silence (finding #2). What must hold is
+    /// that the cap survives and the elision is *marked* — the reader is told the echo went, not
+    /// left to infer it.
+    #[test]
+    fn unaffordable_anchors_are_elided_and_marked_at_both_ends() {
+        for (density, cap) in [(4, 256), (7, 512), (13, 2048), (1, 512)] {
+            let raw = suite_payload(density, "$ ./run-suite.sh --all", 4_000);
+            let shaped = truncate(&raw, &opts(cap));
+            let text = String::from_utf8(shaped.output.clone()).unwrap();
+            assert!(shaped.truncated, "1-in-{density}/{cap}: passthrough");
+            assert!(
+                shaped.output.len() <= cap * OVERRUN_NUM / OVERRUN_DEN,
+                "1-in-{density}/{cap}: {} bytes",
+                shaped.output.len()
+            );
+            assert!(
+                text.lines().next().unwrap().starts_with("[manifold: "),
+                "1-in-{density}/{cap}: an unaffordable head must be elided AND marked"
+            );
+            assert!(
+                text.lines().next_back().unwrap().starts_with("[manifold: "),
+                "1-in-{density}/{cap}: an unaffordable tail must be elided AND marked"
+            );
+        }
+    }
+
+    /// Finding #1, the measured shape of it. A wide **first** line was the one position that
+    /// escaped the cap, and it escaped proportionally: 100 KB in, 100,102 B out against a 2 KB cap;
+    /// 5 MB in, 5,000,102 B out — 2,441×. Mid-payload and last-line placements of the same line
+    /// were already bounded, which is what pinned the cause to `keep[0]`.
+    #[test]
+    fn a_wide_first_line_cannot_escape_the_cap() {
+        let ceiling = 2048 * OVERRUN_NUM / OVERRUN_DEN;
+        for width in [2_400usize, 2_600, 5_000, 20_000, 100_000, 5_000_000] {
+            let mut raw = vec![b'x'; width];
+            raw.push(b'\n');
+            raw.extend_from_slice(&lines_of(400, "ordinary build line "));
+            raw.extend_from_slice(b"build finished with 0 problems\n");
+
+            let shaped = truncate(&raw, &ShapeOpts::default());
+            assert!(shaped.truncated, "{width}-byte first line: passthrough");
+            assert!(
+                shaped.output.len() <= ceiling,
+                "{width}-byte first line shaped to {} bytes — over the {ceiling}-byte ceiling",
+                shaped.output.len()
+            );
+        }
+    }
+
+    /// Finding #2 in the shape that made it matter: a zero-exit build script whose first line is a
+    /// long `java -cp` echo and whose last line is the only `[ERROR]` in the payload. The head is
+    /// unaffordable; the tail must not be what pays for it.
+    #[test]
+    fn a_wide_head_anchor_does_not_cost_the_tail_its_place() {
+        let mut raw = format!(
+            "$ java -cp {} com.acme.Build\n",
+            "lib/some-artifact-name.jar:".repeat(120)
+        )
+        .into_bytes();
+        raw.extend_from_slice(&lines_of(400, "[INFO] compiling module "));
+        raw.extend_from_slice(b"[ERROR] Failed to execute goal: 1 module did not compile\n");
+
+        let shaped = truncate(&raw, &ShapeOpts::default());
+        assert!(shaped.output.len() <= 2048 * OVERRUN_NUM / OVERRUN_DEN);
+        let text = String::from_utf8(shaped.output).unwrap();
+        assert_eq!(
+            text.lines().next_back().unwrap(),
+            "[ERROR] Failed to execute goal: 1 module did not compile",
+            "the verdict — and the only error line — was dropped to pay for the head"
+        );
+        assert!(
+            text.lines().next().unwrap().starts_with("[manifold: "),
+            "the unaffordable head must be elided and marked"
+        );
     }
 
     /// A generous budget reproduces the P0 backstop's shape: the first 80 and last 80 lines, one
@@ -934,21 +1129,32 @@ mod tests {
     fn the_cap_holds_at_every_error_density() {
         let cap = 2048;
         let ceiling = cap * OVERRUN_NUM / OVERRUN_DEN;
-        for every in [1, 2, 4, 8, 20, 100] {
-            let raw = payload_with_error_density(5_000, every);
-            let shaped = truncate(&raw, &opts(cap));
-            assert!(
-                shaped.truncated,
-                "1-in-{every}: {} bytes of input returned as passthrough",
-                raw.len()
-            );
-            assert!(
-                shaped.output.len() <= ceiling,
-                "1-in-{every}: {} bytes shaped from {} — over the {ceiling}-byte ceiling",
-                shaped.output.len(),
-                raw.len()
-            );
-            assert!(shaped.output.len() < raw.len());
+        // `wide_head` prepends a 20 KB first line. Every density is swept twice, because the one
+        // position that ever escaped the cap was position 0 (finding #1) and a sweep that only
+        // ever puts a narrow line there cannot see it.
+        for wide_head in [false, true] {
+            for every in [1, 2, 4, 8, 20, 100] {
+                let mut raw = Vec::new();
+                if wide_head {
+                    raw.extend_from_slice(&vec![b'x'; 20_000]);
+                    raw.push(b'\n');
+                }
+                raw.extend_from_slice(&payload_with_error_density(5_000, every));
+                let shaped = truncate(&raw, &opts(cap));
+                assert!(
+                    shaped.truncated,
+                    "1-in-{every} (wide_head={wide_head}): {} bytes returned as passthrough",
+                    raw.len()
+                );
+                assert!(
+                    shaped.output.len() <= ceiling,
+                    "1-in-{every} (wide_head={wide_head}): {} bytes shaped from {} — over the \
+                     {ceiling}-byte ceiling",
+                    shaped.output.len(),
+                    raw.len()
+                );
+                assert!(shaped.output.len() < raw.len());
+            }
         }
     }
 
@@ -1026,6 +1232,43 @@ mod tests {
         let text = String::from_utf8(truncate(&raw, &opts(2048)).output).unwrap();
         for frame in ["   2: my_crate::do_thing", "   3: my_crate::main"] {
             assert!(text.contains(frame), "frame dropped: {frame}");
+        }
+    }
+
+    /// Finding #3. pytest retained **2 of 7** meaningful lines from a real failure block in a
+    /// 300-line zero-exit wrapper: the agent learned *that* a test failed and not *why*, on one of
+    /// the most common runners. Two causes compounded — `====== FAILURES ======` was not detected
+    /// at all (`FAILURE` fails the token test on the trailing `S`, `FAIL` on the `U`), and the
+    /// blank line after the `___ test ___` separator ended the block before the traceback started.
+    ///
+    /// The line that has to survive is `E       assert 1 == 2`. It is the one that says what
+    /// actually failed, it carries no error signal of its own, and it is four lines and a blank
+    /// past the nearest flagged line.
+    #[test]
+    fn a_pytest_failure_block_survives_end_to_end() {
+        const WANTED: [&str; 7] = [
+            "=================================== FAILURES ===================================",
+            "________________________________ test_subtract _________________________________",
+            "    def test_subtract():",
+            ">       assert subtract(3, 1) == 2",
+            "E       assert 1 == 2",
+            "tests/test_a.py:7: AssertionError",
+            "1 failed, 3 passed in 0.03s",
+        ];
+        let raw = pytest_wrapper_payload();
+        for profile in [ShapeProfile::Generic, ShapeProfile::TestRunnerFailure] {
+            let shaped = truncate(
+                &raw,
+                &ShapeOpts {
+                    profile,
+                    ..ShapeOpts::default()
+                },
+            );
+            assert!(shaped.output.len() <= 2048 * OVERRUN_NUM / OVERRUN_DEN);
+            let text = String::from_utf8(shaped.output).unwrap();
+            for line in WANTED {
+                assert!(text.contains(line), "{profile:?} dropped: {line}");
+            }
         }
     }
 
