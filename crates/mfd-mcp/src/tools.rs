@@ -1,0 +1,1051 @@
+//! The four read-only recovery tools over `protocol::buf`.
+//!
+//! # What this server is for
+//!
+//! `mfd`'s PostToolUse hook shapes a command's output down and hands the model a pointer header.
+//! These tools are how the model gets back what the shaping elided. They are the *only* sanctioned
+//! way in — the store is a raw local record, and every byte that leaves this process for the
+//! model's context goes through [`protocol::redact::read_time_pass`] first.
+//!
+//! # Three rules that shape every tool below
+//!
+//! 1. **Read-only, always.** Nothing here writes to the store, ever. `mfd` is the sole writer.
+//! 2. **Capped in bytes, and paged.** A single unbounded `fetch_full` would re-inject roughly
+//!    everything shaping removed and undo the phase. Claude Code's own 25,000-token MCP ceiling
+//!    stops a catastrophe; it does not protect the token thesis, so our cap sits far below it.
+//! 3. **Never block the agent.** An unknown id, an uncommitted buffer, a disabled kill-switch —
+//!    all return a structured, readable result. A tool that errors makes the agent's problem
+//!    worse than the missing output did.
+
+use std::path::PathBuf;
+
+use protocol::buf;
+use protocol::redact;
+use protocol::Envelope;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{CallToolResult, ContentBlock};
+use rmcp::{tool, tool_router};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// Default per-response byte cap.
+///
+/// 16 KiB is roughly 4,000 tokens at the ~4-chars-per-token rule of thumb. That ratio is a rule of
+/// thumb and is stated as one: this binary ships no tokenizer and will not pretend to count
+/// tokens. For context, Claude Code's own MCP tool-result limit defaults to 25,000 tokens
+/// (`MAX_MCP_OUTPUT_TOKENS`), so this sits roughly six times below the platform ceiling — which is
+/// the point. The ceiling prevents a catastrophe; this cap is what keeps recovery from silently
+/// undoing the shaping that justified the phase.
+const DEFAULT_MAX_BYTES: usize = 16 * 1024;
+
+/// Hard ceiling on the override, so a stray env var cannot turn recovery into a context bomb.
+const ABSOLUTE_MAX_BYTES: usize = 512 * 1024;
+
+pub fn max_response_bytes() -> usize {
+    std::env::var("MANIFOLD_MCP_MAX_BYTES")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or(DEFAULT_MAX_BYTES)
+        .min(ABSOLUTE_MAX_BYTES)
+}
+
+/// `MANIFOLD_DISABLE=1` degrades this server to empty results rather than errors.
+///
+/// The kill-switch has to be trustworthy under stress, which means a user who sets it while
+/// something is going wrong must not then have to debug a second failure caused by setting it.
+fn disabled() -> bool {
+    std::env::var_os("MANIFOLD_DISABLE").is_some_and(|v| v == "1")
+}
+
+// -------------------------------------------------------------------------------------------
+// tool arguments
+// -------------------------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FetchFullArgs {
+    /// Buffer id, as printed in the pointer header (the `tool_use_id` of the command).
+    pub id: String,
+    /// Reserved. Claude Code folds stderr into stdout, so a buffer has exactly one stream on this
+    /// version; naming anything other than `out`/`combined` returns a note rather than data.
+    pub stream: Option<String>,
+    /// Byte offset into the stored buffer. Use `next_offset` from the previous page.
+    pub offset: Option<u64>,
+    /// Per-response byte cap for this call. Clamped to the server's configured maximum.
+    pub limit_bytes: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SearchArgs {
+    /// Buffer id.
+    pub id: String,
+    /// Regular expression (Rust `regex` syntax). Linear-time matching, so a pathological pattern
+    /// costs time proportional to the buffer rather than exploding.
+    pub pattern: String,
+    /// Lines of context on each side of a match. Default 2.
+    pub context_lines: Option<usize>,
+    /// Maximum matches to return. Default 20.
+    pub max_matches: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TailArgs {
+    /// Buffer id.
+    pub id: String,
+    /// Reserved; see `FetchFullArgs::stream`.
+    pub stream: Option<String>,
+    /// Number of trailing lines. Default 50.
+    pub lines: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListRecentArgs {
+    /// Maximum buffers to list, newest first. Default 20.
+    pub limit: Option<usize>,
+}
+
+// -------------------------------------------------------------------------------------------
+// server
+// -------------------------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub struct ManifoldServer {
+    pub tool_router: rmcp::handler::server::router::tool::ToolRouter<Self>,
+    /// Resolved once at startup. Held rather than re-resolved per call so that a mid-session
+    /// environment change cannot make successive calls disagree about which store they serve.
+    root: Option<PathBuf>,
+}
+
+/// What resolving an id produced. Every failure is a *result*, not an error.
+enum Resolved {
+    Ok(Box<(PathBuf, Envelope)>),
+    /// No committed buffer under that id — unknown, pruned, or still being written.
+    NotFound(String),
+    /// A failure record: `meta.json` only, no `raw.out`, by design.
+    MetaOnly(Box<Envelope>),
+}
+
+impl ManifoldServer {
+    pub fn new() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
+            root: buf::root(),
+        }
+    }
+
+    fn resolve(&self, id: &str) -> Resolved {
+        let Some(root) = self.root.as_ref() else {
+            return Resolved::NotFound("no Manifold home directory could be resolved".into());
+        };
+        if !buf::is_safe_id(id) {
+            // Same deny-by-default posture as the writer: an id is a path component, and one that
+            // does not look like a `tool_use_id` is refused rather than sanitized.
+            return Resolved::NotFound(format!("{id:?} is not a valid buffer id"));
+        }
+        let dir = buf::dir_for(root, id);
+        // The commit-marker check IS this: a directory without a parseable `meta.json` is a write
+        // in flight, and treating it as absent is what makes concurrent Bash calls safe to read
+        // across.
+        let Ok(envelope) = buf::read_envelope(&dir) else {
+            return Resolved::NotFound(format!(
+                "no committed buffer for id {id:?} (unknown, pruned, or still being written)"
+            ));
+        };
+        if envelope.error_summary.is_some() && envelope.bytes_raw == 0 {
+            return Resolved::MetaOnly(Box::new(envelope));
+        }
+        Resolved::Ok(Box::new((dir, envelope)))
+    }
+}
+
+impl Default for ManifoldServer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[tool_router(router = tool_router)]
+impl ManifoldServer {
+    /// Recover a stored command output, byte-capped and paged.
+    #[tool(
+        name = "manifold_fetch_full",
+        description = "Retrieve the full stored output of a shaped command, in byte-capped pages. \
+                       Pass the id from a [manifold] pointer header. Continue with next_offset.",
+        annotations(title = "Fetch stored output", read_only_hint = true)
+    )]
+    pub async fn manifold_fetch_full(&self, args: Parameters<FetchFullArgs>) -> CallToolResult {
+        let a = args.0;
+        if disabled() {
+            return disabled_result();
+        }
+        if let Some(note) = wrong_stream(&a.stream) {
+            return note;
+        }
+        let (dir, envelope) = match self.resolve(&a.id) {
+            Resolved::Ok(b) => *b,
+            Resolved::NotFound(why) => return not_found(&a.id, &why),
+            Resolved::MetaOnly(e) => return meta_only_result(&e),
+        };
+
+        let cap = a.limit_bytes.unwrap_or_else(max_response_bytes).min(max_response_bytes());
+        let offset = a.offset.unwrap_or(0);
+        let raw = match std::fs::read(dir.join(buf::RAW_OUT)) {
+            Ok(bytes) => bytes,
+            Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
+        };
+
+        let total = raw.len() as u64;
+        if offset >= total {
+            return page_result(&a.id, String::new(), offset, total, None, &envelope);
+        }
+
+        let (window, consumed) = page_window(&raw[offset as usize..], cap);
+        let body = redact::read_time_pass(&String::from_utf8_lossy(window));
+        let next = offset + consumed as u64;
+        let next_offset = if next < total { Some(next) } else { None };
+        page_result(&a.id, body, offset, total, next_offset, &envelope)
+    }
+
+    /// Search a stored buffer, returning matches with context instead of the whole thing.
+    #[tool(
+        name = "manifold_search_output",
+        description = "Search a stored command output with a regular expression and return \
+                       matching lines with surrounding context. Far cheaper than fetching the \
+                       whole buffer when you know what you are looking for.",
+        annotations(title = "Search stored output", read_only_hint = true)
+    )]
+    pub async fn manifold_search_output(&self, args: Parameters<SearchArgs>) -> CallToolResult {
+        let a = args.0;
+        if disabled() {
+            return disabled_result();
+        }
+        let (dir, _envelope) = match self.resolve(&a.id) {
+            Resolved::Ok(b) => *b,
+            Resolved::NotFound(why) => return not_found(&a.id, &why),
+            Resolved::MetaOnly(e) => return meta_only_result(&e),
+        };
+        // Bounded so a model-supplied pattern cannot compile into something enormous. The regex
+        // crate is linear-time, so there is no catastrophic-backtracking risk to defend against —
+        // only compiled-program size.
+        let re = match regex::RegexBuilder::new(&a.pattern).size_limit(1 << 20).build() {
+            Ok(re) => re,
+            Err(e) => return structured_note(json!({
+                "id": a.id,
+                "error": "invalid pattern",
+                "detail": e.to_string(),
+            }), format!("Invalid search pattern: {e}")),
+        };
+
+        let raw = match std::fs::read(dir.join(buf::RAW_OUT)) {
+            Ok(bytes) => bytes,
+            Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
+        };
+        let text = String::from_utf8_lossy(&raw);
+        let lines: Vec<&str> = text.lines().collect();
+        let ctx = a.context_lines.unwrap_or(2);
+        let max_matches = a.max_matches.unwrap_or(20).min(200);
+
+        let mut out = String::new();
+        let mut matches = 0usize;
+        let mut truncated_by_bytes = false;
+        let cap = max_response_bytes();
+        for (i, line) in lines.iter().enumerate() {
+            if matches >= max_matches {
+                break;
+            }
+            if !re.is_match(line) {
+                continue;
+            }
+            matches += 1;
+            let lo = i.saturating_sub(ctx);
+            let hi = (i + ctx + 1).min(lines.len());
+            let block = format!(
+                "--- line {} ---\n{}\n",
+                i + 1,
+                lines[lo..hi].join("\n")
+            );
+            if out.len() + block.len() > cap {
+                truncated_by_bytes = true;
+                break;
+            }
+            out.push_str(&block);
+        }
+
+        let body = redact::read_time_pass(&out);
+        structured_note(
+            json!({
+                "id": a.id,
+                "pattern": a.pattern,
+                "matches_returned": matches,
+                "total_lines": lines.len(),
+                "truncated_by_byte_cap": truncated_by_bytes,
+                "hint": if truncated_by_bytes {
+                    "Response hit the byte cap. Narrow the pattern or lower context_lines."
+                } else {
+                    "All matches up to max_matches are included."
+                },
+            }),
+            if matches == 0 {
+                format!("No matches for {:?} in {} lines.", a.pattern, lines.len())
+            } else {
+                body
+            },
+        )
+    }
+
+    /// The end of a stored buffer, which is usually where a build or test run says what happened.
+    #[tool(
+        name = "manifold_tail",
+        description = "Return the last N lines of a stored command output. Usually the fastest \
+                       way to see how a long run ended.",
+        annotations(title = "Tail stored output", read_only_hint = true)
+    )]
+    pub async fn manifold_tail(&self, args: Parameters<TailArgs>) -> CallToolResult {
+        let a = args.0;
+        if disabled() {
+            return disabled_result();
+        }
+        if let Some(note) = wrong_stream(&a.stream) {
+            return note;
+        }
+        let (dir, _envelope) = match self.resolve(&a.id) {
+            Resolved::Ok(b) => *b,
+            Resolved::NotFound(why) => return not_found(&a.id, &why),
+            Resolved::MetaOnly(e) => return meta_only_result(&e),
+        };
+        let raw = match std::fs::read(dir.join(buf::RAW_OUT)) {
+            Ok(bytes) => bytes,
+            Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
+        };
+        let text = String::from_utf8_lossy(&raw);
+        let want = a.lines.unwrap_or(50).min(5_000);
+        let all: Vec<&str> = text.lines().collect();
+        let start = all.len().saturating_sub(want);
+        let mut body = all[start..].join("\n");
+
+        // Cap from the FRONT here: the point of a tail is the end, so if it does not all fit, the
+        // beginning is what should go.
+        let cap = max_response_bytes();
+        let mut capped = false;
+        if body.len() > cap {
+            let cut = body.len() - cap;
+            let cut = (cut..body.len())
+                .find(|i| body.is_char_boundary(*i))
+                .unwrap_or(body.len());
+            body = body[cut..].to_string();
+            capped = true;
+        }
+        let body = redact::read_time_pass(&body);
+        structured_note(
+            json!({
+                "id": a.id,
+                "lines_returned": all.len() - start,
+                "total_lines": all.len(),
+                "truncated_by_byte_cap": capped,
+            }),
+            body,
+        )
+    }
+
+    /// What is currently recoverable.
+    #[tool(
+        name = "manifold_list_recent",
+        description = "List recently stored command outputs, newest first, with their ids, \
+                       commands and sizes. Use this when you do not have a pointer header to hand.",
+        annotations(title = "List recent buffers", read_only_hint = true)
+    )]
+    pub async fn manifold_list_recent(&self, args: Parameters<ListRecentArgs>) -> CallToolResult {
+        let a = args.0;
+        if disabled() {
+            return disabled_result();
+        }
+        let Some(root) = self.root.as_ref() else {
+            return structured_note(json!({ "buffers": [] }), "No Manifold store found.".into());
+        };
+        let limit = a.limit.unwrap_or(20).min(200);
+        // Uncommitted directories are skipped inside `list_committed`, so a concurrent write in
+        // flight is invisible rather than an error.
+        let listed = buf::list_committed(root, limit).unwrap_or_default();
+
+        let entries: Vec<Value> = listed
+            .iter()
+            .map(|(_, e)| {
+                json!({
+                    "id": e.id,
+                    "cmd": redact::read_time_pass(&e.cmd),
+                    "exit": e.exit,
+                    "bytes_raw": e.bytes_raw,
+                    "truncated": e.truncated,
+                    "kind": if e.error_summary.is_some() { "failure" } else { "output" },
+                })
+            })
+            .collect();
+
+        let mut body = String::new();
+        for (_, e) in &listed {
+            let kind = if e.error_summary.is_some() { "FAIL" } else { "ok  " };
+            body.push_str(&format!(
+                "{kind} {:>10} B  {}  {}\n",
+                e.bytes_raw,
+                e.id,
+                redact::read_time_pass(&e.cmd).trim()
+            ));
+        }
+        if body.is_empty() {
+            body.push_str("No committed buffers.\n");
+        }
+        structured_note(json!({ "count": entries.len(), "buffers": entries }), body)
+    }
+}
+
+// -------------------------------------------------------------------------------------------
+// response helpers
+// -------------------------------------------------------------------------------------------
+
+/// Choose how many raw bytes this page covers, ending on a line boundary where possible.
+///
+/// Line-aligned paging is a **redaction correctness** measure, not a cosmetic one. If a page could
+/// end mid-line it could end mid-secret, and the leading half of a split credential matches none
+/// of the patterns — so it would pass through unredacted. Every curated pattern except the
+/// multi-line private-key block is single-line, so cutting only at newlines means a secret is
+/// always wholly inside exactly one page.
+///
+/// Returns the window and how many raw bytes it consumed.
+fn page_window(rest: &[u8], cap: usize) -> (&[u8], usize) {
+    if rest.len() <= cap {
+        return (rest, rest.len());
+    }
+    let head = &rest[..cap];
+    match head.iter().rposition(|&b| b == b'\n') {
+        // +1 so the newline itself belongs to this page and the next starts cleanly.
+        Some(nl) => (&rest[..=nl], nl + 1),
+        // A single line longer than the cap: there is no safe boundary, so cut at the cap and say
+        // so. Rare, and preferable to returning nothing forever.
+        None => (head, cap),
+    }
+}
+
+fn page_result(
+    id: &str,
+    body: String,
+    offset: u64,
+    total: u64,
+    next_offset: Option<u64>,
+    envelope: &Envelope,
+) -> CallToolResult {
+    let mut meta = json!({
+        "id": id,
+        "offset": offset,
+        "bytes_total": total,
+        "returned_bytes": body.len(),
+        "truncated": next_offset.is_some(),
+        "source_truncated_upstream": envelope.source_truncated_upstream,
+        "buffer_truncated": envelope.buffer_truncated,
+    });
+    // The continuation hint is explicit on every truncated response, and absent when there is
+    // nothing left — so "no next_offset" is a positive statement that the read is complete.
+    if let Some(next) = next_offset {
+        meta["next_offset"] = json!(next);
+        meta["hint"] = json!(format!(
+            "Truncated at the response byte cap. Call again with offset={next} for the next page."
+        ));
+    }
+    structured_note(meta, body)
+}
+
+/// A failure record has no `raw.out` — by design, not by corruption.
+fn meta_only_result(envelope: &Envelope) -> CallToolResult {
+    let summary = envelope.error_summary.clone().unwrap_or_default();
+    structured_note(
+        json!({
+            "id": envelope.id,
+            "kind": "failure",
+            "exit": envelope.exit,
+            "is_interrupt": envelope.is_interrupt,
+            "cmd": redact::read_time_pass(&envelope.cmd),
+            "note": "This command failed. Manifold cannot shape or elide failing output, so no \
+                     buffer was stored — the error you already saw is the whole of it. What \
+                     follows is the recorded summary.",
+        }),
+        redact::read_time_pass(&summary),
+    )
+}
+
+fn not_found(id: &str, why: &str) -> CallToolResult {
+    structured_note(
+        json!({ "id": id, "found": false, "reason": why }),
+        format!(
+            "No recoverable output for id {id:?}: {why}. \
+             Use manifold_list_recent to see what is available."
+        ),
+    )
+}
+
+fn wrong_stream(stream: &Option<String>) -> Option<CallToolResult> {
+    let s = stream.as_deref()?;
+    if s.eq_ignore_ascii_case("out") || s.eq_ignore_ascii_case("combined") || s.is_empty() {
+        return None;
+    }
+    Some(structured_note(
+        json!({ "requested_stream": s, "available_streams": ["out"] }),
+        format!(
+            "This buffer has a single combined stream, so {s:?} does not exist. Claude Code folds \
+             a command's stderr into its stdout before a hook ever sees it; separate streams \
+             return with Phase 2's PTY capture. Retry without `stream`."
+        ),
+    ))
+}
+
+fn disabled_result() -> CallToolResult {
+    structured_note(
+        json!({ "disabled": true, "buffers": [], "count": 0 }),
+        "Manifold is disabled (MANIFOLD_DISABLE=1), so nothing was stored to recover.".to_string(),
+    )
+}
+
+/// Every response carries both a machine-readable header and a human-readable body.
+fn structured_note(meta: Value, body: String) -> CallToolResult {
+    let mut result = CallToolResult::success(vec![ContentBlock::text(body)]);
+    result.structured_content = Some(meta);
+    result
+}
+
+// -------------------------------------------------------------------------------------------
+// tests
+// -------------------------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Mutex, OnceLock};
+
+    /// `MANIFOLD_HOME` is process-global, so tests that set it must not run concurrently. Rust
+    /// runs a binary's tests on parallel threads, and two of these racing would produce exactly
+    /// the kind of intermittent failure nobody trusts.
+    fn env_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    struct Fixture {
+        home: PathBuf,
+        _guard: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Fixture {
+        /// Build a real store by driving `mfd`'s hook, then point a server at it.
+        fn new(tag: &str) -> Fixture {
+            let guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+            let home = std::env::temp_dir().join(format!(
+                "mfd-mcp-{tag}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or_default()
+            ));
+            std::fs::create_dir_all(&home).unwrap();
+            std::env::set_var("MANIFOLD_HOME", &home);
+            std::env::remove_var("MANIFOLD_DISABLE");
+            std::env::remove_var("MANIFOLD_MCP_MAX_BYTES");
+            Fixture { home, _guard: guard }
+        }
+
+        fn buf(&self) -> PathBuf {
+            self.home.join("buf")
+        }
+
+        /// Run a successful command through the real `hook post`, storing its output.
+        fn store_success(&self, id: &str, stdout: &str) {
+            let payload = json!({
+                "session_id": "s", "transcript_path": "t", "cwd": "C:\\repo",
+                "hook_event_name": "PostToolUse", "tool_name": "Bash",
+                "tool_input": { "command": "cargo build --verbose" },
+                "tool_response": {
+                    "stdout": stdout, "stderr": "", "interrupted": false,
+                    "isImage": false, "noOutputExpected": false
+                },
+                "tool_use_id": id, "duration_ms": 1234
+            });
+            mfd::hook::post::decide(&payload);
+        }
+
+        fn store_failure(&self, id: &str, error: &str) {
+            let payload = json!({
+                "session_id": "s", "transcript_path": "t", "cwd": "C:\\repo",
+                "hook_event_name": "PostToolUseFailure", "tool_name": "Bash",
+                "tool_input": { "command": "cargo test" },
+                "tool_use_id": id, "error": error, "is_interrupt": false, "duration_ms": 9
+            });
+            mfd::hook::post::decide(&payload);
+        }
+
+        fn server(&self) -> ManifoldServer {
+            ManifoldServer::new()
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            std::env::remove_var("MANIFOLD_HOME");
+            let _ = std::fs::remove_dir_all(&self.home);
+        }
+    }
+
+    fn body_of(r: &CallToolResult) -> String {
+        r.content
+            .iter()
+            .filter_map(|c| match c {
+                ContentBlock::Text(t) => Some(t.text.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn meta_of(r: &CallToolResult) -> Value {
+        r.structured_content.clone().unwrap_or(Value::Null)
+    }
+
+    fn big_output(lines: usize) -> String {
+        (0..lines)
+            .map(|i| format!("build step {i:06} of the verbose compiler output\n"))
+            .collect()
+    }
+
+    fn walk(dir: &PathBuf) -> Vec<(PathBuf, u64)> {
+        let mut out = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    out.extend(walk(&p));
+                } else if let Ok(m) = e.metadata() {
+                    out.push((p, m.len()));
+                }
+            }
+        }
+        out
+    }
+
+    /// The roadmap's integration test: shape a >64 KB output through `hook post`, then recover it
+    /// through `manifold_fetch_full` paging and reassemble it.
+    ///
+    /// Byte-identity is asserted against the STORE (which is raw) modulo redaction -- the U1 rule.
+    /// The store is a raw forensic record and the recovery path is redacted; conflating the two
+    /// would either hide a store corruption or demand that recovery leak secrets.
+    #[tokio::test]
+    async fn fetch_full_pages_a_large_buffer_and_reassembles_it() {
+        let fx = Fixture::new("paging");
+        let content = big_output(2_000); // ~90 KB, comfortably over 64 KB
+        assert!(content.len() > 64 * 1024, "fixture must exceed 64 KB");
+        fx.store_success("toolu_paging", &content);
+
+        let stored = std::fs::read_to_string(fx.buf().join("toolu_paging").join("raw.out"))
+            .expect("the hook should have stored a buffer");
+        assert_eq!(stored, content, "store must hold the raw bytes");
+
+        let server = fx.server();
+        let mut reassembled = String::new();
+        let mut offset = Some(0u64);
+        let mut pages = 0;
+        while let Some(o) = offset {
+            let r = server
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_paging".into(),
+                    stream: None,
+                    offset: Some(o),
+                    limit_bytes: None,
+                }))
+                .await;
+            reassembled.push_str(&body_of(&r));
+            offset = meta_of(&r)["next_offset"].as_u64();
+            pages += 1;
+            assert!(pages < 100, "paging did not terminate");
+        }
+
+        assert!(pages > 1, "a 90 KB buffer should need several 16 KiB pages, got {pages}");
+        assert_eq!(
+            reassembled,
+            redact::read_time_pass(&stored),
+            "reassembled pages must equal the stored buffer with the read-time pass applied"
+        );
+    }
+
+    /// Every page must be capped, and every truncated page must say how to continue.
+    #[tokio::test]
+    async fn each_page_is_capped_and_carries_a_continuation_hint() {
+        let fx = Fixture::new("cap");
+        fx.store_success("toolu_cap", &big_output(2_000));
+        let r = fx
+            .server()
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_cap".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        let meta = meta_of(&r);
+        assert!(body_of(&r).len() <= max_response_bytes(), "page exceeded the cap");
+        assert_eq!(meta["truncated"], true);
+        assert!(meta["next_offset"].is_u64(), "no continuation hint on a truncated page");
+        assert!(meta["hint"].as_str().unwrap().contains("offset="));
+    }
+
+    /// The U1 three-way rule from this side: redacted out of every tool response, still raw in the
+    /// store.
+    #[tokio::test]
+    async fn every_tool_response_is_redacted_while_the_store_stays_raw() {
+        const SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+        let fx = Fixture::new("redact");
+        let content = format!("start\ntoken={SECRET}\n{}", big_output(50));
+        fx.store_success("toolu_secret", &content);
+
+        let server = fx.server();
+        let fetched = body_of(
+            &server
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_secret".into(),
+                    stream: None,
+                    offset: None,
+                    limit_bytes: None,
+                }))
+                .await,
+        );
+        let searched = body_of(
+            &server
+                .manifold_search_output(Parameters(SearchArgs {
+                    id: "toolu_secret".into(),
+                    pattern: "token".into(),
+                    context_lines: Some(1),
+                    max_matches: None,
+                }))
+                .await,
+        );
+        let tailed = body_of(
+            &server
+                .manifold_tail(Parameters(TailArgs {
+                    id: "toolu_secret".into(),
+                    stream: None,
+                    lines: Some(10_000),
+                }))
+                .await,
+        );
+
+        for (name, out) in [("fetch_full", &fetched), ("search", &searched), ("tail", &tailed)] {
+            assert!(!out.contains(SECRET), "{name} leaked the secret");
+            assert!(out.contains(redact::PLACEHOLDER), "{name} did not redact anything");
+        }
+
+        let stored = std::fs::read_to_string(fx.buf().join("toolu_secret").join("raw.out")).unwrap();
+        assert!(
+            stored.contains(SECRET),
+            "the store must stay raw -- it is a local forensic record, not a second leak path"
+        );
+    }
+
+    /// Paging is line-aligned precisely so a secret cannot straddle a page boundary: the leading
+    /// half of a split credential matches no pattern and would pass through unredacted.
+    #[tokio::test]
+    async fn a_secret_near_a_page_boundary_is_still_redacted() {
+        const SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+        let fx = Fixture::new("boundary");
+        let cap = max_response_bytes();
+        let filler_line = "x".repeat(99) + "\n";
+        let per_line = filler_line.len();
+        let mut content = String::new();
+        while content.len() < cap - per_line {
+            content.push_str(&filler_line);
+        }
+        content.push_str(&format!("token={SECRET}\n"));
+        content.push_str(&big_output(200));
+        fx.store_success("toolu_boundary", &content);
+
+        let server = fx.server();
+        let mut all = String::new();
+        let mut offset = Some(0u64);
+        while let Some(o) = offset {
+            let r = server
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_boundary".into(),
+                    stream: None,
+                    offset: Some(o),
+                    limit_bytes: None,
+                }))
+                .await;
+            all.push_str(&body_of(&r));
+            offset = meta_of(&r)["next_offset"].as_u64();
+        }
+        assert!(!all.contains(SECRET), "a secret survived across a page boundary");
+        assert!(
+            !all.contains("ghp_0123456789"),
+            "a PREFIX of the secret leaked at the seam"
+        );
+    }
+
+    /// A half-written buffer is the normal state of a concurrent Bash call, not an error.
+    #[tokio::test]
+    async fn list_recent_returns_committed_buffers_only_and_does_not_error() {
+        let fx = Fixture::new("concurrent");
+        fx.store_success("toolu_good", &big_output(300));
+
+        // Content present, no commit marker: exactly what a writer looks like mid-flight.
+        let partial = fx.buf().join("toolu_partial");
+        std::fs::create_dir_all(&partial).unwrap();
+        std::fs::write(partial.join("raw.out"), b"half written").unwrap();
+
+        let r = fx
+            .server()
+            .manifold_list_recent(Parameters(ListRecentArgs { limit: None }))
+            .await;
+        let meta = meta_of(&r);
+        assert_eq!(meta["count"], 1, "expected only the committed buffer: {meta}");
+        assert_eq!(meta["buffers"][0]["id"], "toolu_good");
+        assert!(!body_of(&r).contains("toolu_partial"));
+        assert_ne!(r.is_error, Some(true), "a partial buffer must not make this an error");
+    }
+
+    /// An unknown id must not block the agent.
+    #[tokio::test]
+    async fn an_unknown_id_is_a_structured_result_not_an_error() {
+        let fx = Fixture::new("unknown");
+        let r = fx
+            .server()
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_nope".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        assert_ne!(r.is_error, Some(true));
+        assert_eq!(meta_of(&r)["found"], false);
+        assert!(body_of(&r).contains("manifold_list_recent"), "should say how to recover");
+    }
+
+    /// An id that is not usable as a path component is refused, same as on the writer side.
+    #[tokio::test]
+    async fn a_traversing_id_is_refused() {
+        let fx = Fixture::new("traversal");
+        for hostile in ["../../etc/passwd", "..", "a/b"] {
+            let r = fx
+                .server()
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: hostile.into(),
+                    stream: None,
+                    offset: None,
+                    limit_bytes: None,
+                }))
+                .await;
+            assert_eq!(meta_of(&r)["found"], false, "id {hostile:?} was not refused");
+            assert_ne!(r.is_error, Some(true));
+        }
+    }
+
+    /// A failure record is meta-only by design. Hunting for a `raw.out` beside it would report a
+    /// corruption that is not there.
+    #[tokio::test]
+    async fn a_failure_record_returns_its_summary_and_never_hunts_for_raw_out() {
+        let fx = Fixture::new("failure");
+        fx.store_failure("toolu_fail", "Exit code 101\nerror[E0308]: mismatched types\n");
+        assert!(
+            !fx.buf().join("toolu_fail").join("raw.out").exists(),
+            "precondition: a failure record has no raw.out"
+        );
+
+        let r = fx
+            .server()
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_fail".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        let meta = meta_of(&r);
+        assert_eq!(meta["kind"], "failure");
+        assert_eq!(meta["exit"], 101);
+        assert_ne!(r.is_error, Some(true));
+        assert!(body_of(&r).contains("E0308"), "the recorded summary should come back");
+    }
+
+    #[tokio::test]
+    async fn search_returns_matching_lines_with_context() {
+        let fx = Fixture::new("search");
+        let mut content = big_output(100);
+        content.push_str("error[E0599]: no method named frobnicate\n");
+        content.push_str(&big_output(100));
+        fx.store_success("toolu_search", &content);
+
+        let r = fx
+            .server()
+            .manifold_search_output(Parameters(SearchArgs {
+                id: "toolu_search".into(),
+                pattern: r"error\[E\d+\]".into(),
+                context_lines: Some(1),
+                max_matches: None,
+            }))
+            .await;
+        let meta = meta_of(&r);
+        assert_eq!(meta["matches_returned"], 1);
+        let body = body_of(&r);
+        assert!(body.contains("frobnicate"));
+        assert!(body.contains("--- line "), "context blocks should be labelled");
+        assert!(body.len() < 2_000, "search should be far cheaper than the whole buffer");
+    }
+
+    #[tokio::test]
+    async fn an_invalid_pattern_reports_itself_instead_of_erroring() {
+        let fx = Fixture::new("badpattern");
+        fx.store_success("toolu_bad", &big_output(10));
+        let r = fx
+            .server()
+            .manifold_search_output(Parameters(SearchArgs {
+                id: "toolu_bad".into(),
+                pattern: "unclosed(".into(),
+                context_lines: None,
+                max_matches: None,
+            }))
+            .await;
+        assert_ne!(r.is_error, Some(true));
+        assert_eq!(meta_of(&r)["error"], "invalid pattern");
+    }
+
+    #[tokio::test]
+    async fn tail_returns_the_end_of_the_buffer() {
+        let fx = Fixture::new("tail");
+        fx.store_success("toolu_tail", &big_output(500));
+        let r = fx
+            .server()
+            .manifold_tail(Parameters(TailArgs {
+                id: "toolu_tail".into(),
+                stream: None,
+                lines: Some(5),
+            }))
+            .await;
+        let body = body_of(&r);
+        assert!(body.contains("build step 000499"), "the last line must be present");
+        assert!(!body.contains("build step 000000"), "the start should not be");
+        assert_eq!(meta_of(&r)["lines_returned"], 5);
+    }
+
+    /// The kill-switch must be trustworthy under stress: setting it while something is going wrong
+    /// must not produce a second failure to debug.
+    #[tokio::test]
+    async fn the_kill_switch_yields_empty_results_not_errors() {
+        let fx = Fixture::new("killswitch");
+        fx.store_success("toolu_ks", &big_output(300));
+        std::env::set_var("MANIFOLD_DISABLE", "1");
+
+        let server = fx.server();
+        let listed = server
+            .manifold_list_recent(Parameters(ListRecentArgs { limit: None }))
+            .await;
+        let fetched = server
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_ks".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        std::env::remove_var("MANIFOLD_DISABLE");
+
+        for r in [&listed, &fetched] {
+            assert_ne!(r.is_error, Some(true), "kill-switch must not produce errors");
+            assert_eq!(meta_of(r)["disabled"], true);
+        }
+        assert_eq!(meta_of(&listed)["count"], 0);
+    }
+
+    /// The server is a reader. Nothing it does may change the store.
+    #[tokio::test]
+    async fn the_server_never_writes_to_the_store() {
+        let fx = Fixture::new("readonly");
+        fx.store_success("toolu_ro", &big_output(400));
+
+        let snapshot = |dir: &PathBuf| {
+            let mut v = walk(dir);
+            v.sort();
+            v
+        };
+
+        let before = snapshot(&fx.buf());
+        let server = fx.server();
+        let _ = server
+            .manifold_list_recent(Parameters(ListRecentArgs { limit: None }))
+            .await;
+        let _ = server
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_ro".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        let _ = server
+            .manifold_tail(Parameters(TailArgs {
+                id: "toolu_ro".into(),
+                stream: None,
+                lines: None,
+            }))
+            .await;
+        let _ = server
+            .manifold_search_output(Parameters(SearchArgs {
+                id: "toolu_ro".into(),
+                pattern: "build".into(),
+                context_lines: None,
+                max_matches: None,
+            }))
+            .await;
+        let _ = server
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_missing".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        assert_eq!(before, snapshot(&fx.buf()), "the server modified the store");
+    }
+
+    /// There is one stream on this CC version; asking for another gets an explanation, not data.
+    #[tokio::test]
+    async fn naming_a_nonexistent_stream_explains_rather_than_failing() {
+        let fx = Fixture::new("stream");
+        fx.store_success("toolu_stream", &big_output(300));
+        let r = fx
+            .server()
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_stream".into(),
+                stream: Some("stderr".into()),
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        assert_ne!(r.is_error, Some(true));
+        assert_eq!(meta_of(&r)["requested_stream"], "stderr");
+        assert!(body_of(&r).contains("single combined stream"));
+    }
+
+    #[tokio::test]
+    async fn the_byte_cap_is_configurable_and_bounded() {
+        let fx = Fixture::new("capenv");
+        fx.store_success("toolu_capenv", &big_output(2_000));
+        std::env::set_var("MANIFOLD_MCP_MAX_BYTES", "4096");
+        let small = body_of(
+            &fx.server()
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_capenv".into(),
+                    stream: None,
+                    offset: None,
+                    limit_bytes: None,
+                }))
+                .await,
+        );
+        std::env::remove_var("MANIFOLD_MCP_MAX_BYTES");
+        assert!(small.len() <= 4096, "override ignored: {} bytes", small.len());
+        assert!(small.len() > 3_000, "override made pages uselessly small");
+    }
+}
