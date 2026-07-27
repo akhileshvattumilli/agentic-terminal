@@ -1,0 +1,67 @@
+{
+  "_comment": "Probe P4c: how does the hook-entry `if` predicate express a MULTI-prefix allowlist? The P4 coverage rule selected {Bash(cargo *), Bash(git *), Bash(docker *), Bash(npm *)}, but P4 only ever tested a single-rule predicate, and the syntax for several is undocumented. Three candidate shapes fire into three PROBE_OUT directories, alongside a no-predicate control and a known-good single-rule arm, so the answer is unambiguous however it lands: (control) everything fires; (single) the shape P4 proved; (array) `if` as a JSON array of rules; (pipe) two rules in one string; (multi-a/multi-b) two separate hook entries with one rule each, which must work if nothing else does.",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-control\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-single\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": ["Bash(git *)", "Bash(npm *)"],
+            "command": "PROBE_OUT=\"__SCRATCH__/out-array\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git *) | Bash(npm *)",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-pipe\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+            "timeout": 60
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-multi\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "if": "Bash(npm *)",
+            "command": "PROBE_OUT=\"__SCRATCH__/out-multi\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}

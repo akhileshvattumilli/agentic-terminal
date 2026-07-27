@@ -1,0 +1,55 @@
+{
+    "hooks":  {
+                  "PostToolUse":  [
+                                      {
+                                          "matcher":  "Bash",
+                                          "hooks":  [
+                                                        {
+                                                            "type":  "command",
+                                                            "command":  "PROBE_OUT=\"__SCRATCH__/out-control\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+                                                            "timeout":  60
+                                                        }
+                                                    ]
+                                      },
+                                      {
+                                          "matcher":  "Bash",
+                                          "hooks":  [
+                                                        {
+                                                            "type":  "command",
+                                                            "if":  "Bash(git *)",
+                                                            "command":  "PROBE_OUT=\"__SCRATCH__/out-single\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+                                                            "timeout":  60
+                                                        }
+                                                    ]
+                                      },
+                                      {
+                                          "matcher":  "Bash",
+                                          "hooks":  [
+                                                        {
+                                                            "type":  "command",
+                                                            "if":  "Bash(git *) | Bash(npm *)",
+                                                            "command":  "PROBE_OUT=\"__SCRATCH__/out-pipe\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+                                                            "timeout":  60
+                                                        }
+                                                    ]
+                                      },
+                                      {
+                                          "matcher":  "Bash",
+                                          "hooks":  [
+                                                        {
+                                                            "type":  "command",
+                                                            "if":  "Bash(git *)",
+                                                            "command":  "PROBE_OUT=\"__SCRATCH__/out-multi\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+                                                            "timeout":  60
+                                                        },
+                                                        {
+                                                            "type":  "command",
+                                                            "if":  "Bash(npm *)",
+                                                            "command":  "PROBE_OUT=\"__SCRATCH__/out-multi\" \"C:/Program Files/nodejs/node.exe\" \"__PROBES__/hook-probe.js\"",
+                                                            "timeout":  60
+                                                        }
+                                                    ]
+                                      }
+                                  ]
+              }
+}

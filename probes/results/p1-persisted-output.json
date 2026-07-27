@@ -1,0 +1,36 @@
+{
+  "probe": "P1",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "question": "Is tool_response pre-truncated before the PostToolUse hook sees it?",
+  "finding": "Yes, hard-clamped to 30000 chars — but that is only half the answer. Above the same threshold CC ALSO persists the complete output to a file of its own and hands the hook the path (persistedOutputPath) and the true size (persistedOutputSize), while giving the model a <persisted-output> wrapper containing a 2KB preview and that path. The full bytes therefore still exist on disk; they are simply not in the payload.",
+  "method": "node emit-large.js N produces N self-identifying lines of exactly 52 bytes each, so the child's true byte count is known by construction and the surviving line indices show exactly where any cut landed. Hook-visible sizes read from the captured payload; model-visible result read from the session transcript JSONL and byte-compared; the persisted file read directly off disk.",
+  "large_run": {
+    "command": "node emit-large.js 2000",
+    "child_true_bytes": 104036,
+    "hook_visible_stdout_chars": 30000,
+    "hook_visible_stderr_chars": 0,
+    "truncation_shape": "head-only — lines L000000..L000576 contiguous, remainder dropped (NOT middle-elided)",
+    "model_visible_tool_result_chars": 2268,
+    "model_visible_form": "<persisted-output> wrapper: 'Output too large (101.6KB). Full output saved to: <path>' + 'Preview (first 2KB):' + ~38 lines + '...'",
+    "persisted_output_size": 104036,
+    "persisted_file_verified_complete": true
+  },
+  "threshold_sweep": [
+    { "lines": 100,  "hook_stdout_chars": 5232,  "persisted": false },
+    { "lines": 400,  "hook_stdout_chars": 20833, "persisted": false },
+    { "lines": 800,  "hook_stdout_chars": 30000, "persisted": true, "persisted_size": 41634 },
+    { "lines": 1200, "hook_stdout_chars": 30000, "persisted": true, "persisted_size": 62435 }
+  ],
+  "threshold_conclusion": "Inline stdout is clamped at exactly 30000 chars; persistence engages for total output above roughly that same 30000-char point. Below it there is no truncation and no persistence.",
+  "stderr_finding": "tool_response.stderr was EMPTY in every payload captured across all probes. CC folds the child's stderr into tool_response.stdout: `node emit-large.js 5 stderr` writes 5 lines to stderr only, and those lines arrive in stdout with stderr empty. persistedOutputSize is likewise the combined total.",
+  "persisted_file_durability": {
+    "question": "Does CC prune tool-results/, and on what schedule?",
+    "observation": "No pruning observed. 39 tool-results directories exist across this machine's Claude Code projects; the oldest surviving files date to 2026-06-29, roughly four weeks before this probe, and the probe's own 104,036-byte file was still intact after six subsequent sessions.",
+    "conclusion": "Persisted outputs appear to be retained indefinitely on this version. That materially de-risks any design that reads or ingests them.",
+    "caveat": "Absence of pruning over four weeks is not a retention guarantee. It is undocumented behavior that a future CC release could add a cleanup policy to without notice, so a design depending on these files still needs a present-check and a fallback, and 1.10 should re-check per version."
+  },
+  "open_unknowns": [
+    "persistedOutputPath / persistedOutputSize are undocumented fields; they are absent from the P0-era fixture and could change without notice. 1.10 must pin them per version."
+  ]
+}

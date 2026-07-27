@@ -1,0 +1,46 @@
+{
+  "probe": "P7",
+  "cc_version": "2.1.220 (Claude Code)",
+  "captured": "2026-07-26",
+  "question": "Does the documented PostToolUseFailure event fire on this CC version, what does its payload carry, and can it alter what the model sees?",
+  "headline": "It fires. The failure path is REACHABLE — P5's 'unreachable' conclusion was a missing registration, not a platform limitation. But the failure path is READ-and-APPEND only: output cannot be replaced, so Manifold can never remove a line from a failing command.",
+  "method": "PostToolUse and PostToolUseFailure registered side by side in one project-local settings.json, each firing into its own PROBE_OUT directory, against a battery mixing zero-exit controls with small and >30k failing commands. The PostToolUse arm is the control: it kept firing for the successes, so any behavior on the failure arm is a platform fact and not a broken registration. Mutation attempts read back from the transcript JSONL, never from the model's answer.",
+
+  "1_does_it_fire": {
+    "result": "YES — a clean partition, no overlap and no gap",
+    "PostToolUse_fired_for": ["echo p7-success-control", "echo p7-success-after"],
+    "PostToolUseFailure_fired_for": ["node fail.js 4", "node emit-large.js 2000; exit 5"]
+  },
+
+  "2_payload_shape": {
+    "top_level_keys": ["session_id", "transcript_path", "cwd", "prompt_id", "permission_mode", "effort", "hook_event_name", "tool_name", "tool_input", "tool_use_id", "error", "is_interrupt", "duration_ms"],
+    "has_tool_response": false,
+    "new_fields_vs_PostToolUse": ["error", "is_interrupt"],
+    "missing_vs_PostToolUse": ["tool_response (and therefore stdout, stderr, interrupted, isImage, noOutputExpected, persistedOutputPath, persistedOutputSize)"],
+    "error_field_format": "`Exit code N` on the first line, then the command's combined output. Both the stdout and the stderr markers emitted by fail.js were present, so the child's full combined output is carried — there is no separate stream and nothing is dropped for small outputs.",
+    "exit_code_parse": "Reliable across every failure captured: exit codes 1, 3, 4, 5 and 6 each appeared as the literal first line `Exit code N`. Parsing the first line is sound; it is still a string contract, so it belongs on the 1.10 watch list.",
+    "is_interrupt": "Present and false for ordinary failures. This is very likely the channel by which an interrupted command surfaces, which is the fixture P1's battery could not produce — worth one targeted probe if the interrupted case ever becomes load-bearing."
+  },
+
+  "3_large_failing_output": {
+    "command": "node emit-large.js 2000; exit 5  (104,036 B of real output)",
+    "error_field_chars": 10040,
+    "truncation_shape": "MIDDLE-elided with an explicit marker: lines L000000-L000095, then `... [20012 characters truncated] ...`, then L000481-L000576",
+    "derivation": "The elided text appears to be built from the same 30,000-char clamp seen on the success path (the surviving range ends at L000576, exactly where the success-path clamp ended), then middle-truncated to ~10 KB.",
+    "persisted": "NO. There is no persistedOutputPath, no persistedOutputSize, and no <persisted-output> wrapper anywhere on the failure path.",
+    "model_visible_tool_result": "IDENTICAL to the hook's `error` field — 10,040 chars, same head, same tail, same sha. The hook and the model see exactly the same bytes.",
+    "consequence": "Failing output beyond ~10 KB is permanently lost to everyone — CC does not persist it and the hook is handed the same truncated string the model gets. Manifold cannot recover it either, so the store adds no recovery value here; but it also loses nothing, because it can only ever store what it was handed."
+  },
+
+  "4_can_it_alter_what_the_model_sees": {
+    "updatedToolOutput": "IGNORED. The marker appears exactly once in the transcript, inside the hook's own echoed stdout in a `hook_success` attachment record — never in the tool_result, which stayed at its original 74 chars of error text. Confirms the docs: PostToolUseFailure is non-blocking and cannot replace output.",
+    "additionalContext": "HONORED. Delivered as a distinct transcript record — {\"attachment\":{\"type\":\"hook_additional_context\",\"content\":[…],\"hookName\":\"PostToolUseFailure:Bash\",\"toolUseID\":…}} — appended to the model's context AFTER the failing tool_result. The model reproduced it verbatim when asked.",
+    "net": "The failure path is append-only. A hook can ADD tokens to the model's context but cannot REMOVE any."
+  },
+
+  "implications": {
+    "a_exit_gap_closes": "PostToolUse firing at all implies exit == 0; PostToolUseFailure carries the code in `error`. The envelope can populate `exit` with exit_source: \"observed\" on BOTH paths. Ruling (a)'s `exit: null` / \"unavailable\" case now only applies to genuinely degraded situations (a future CC that drops the field, or P2's own paths), not to normal operation.",
+    "b_1_4e_risk_inverts": "Manifold structurally CANNOT drop a line from a failing command: the only mutation channel on the failure path is additive. So error-biased truncation can never cause the failure mode 1.2/1.4e were built to prevent — losing the error line the agent needed from a failing command. Truncation only ever touches SUCCESSFUL output. 1.4e's detector remains worthwhile for successful-output-containing-errors (a failing test inside a zero-exit wrapper script, warnings in a build that succeeded), but its production risk profile is dramatically lower than the roadmap assumed, and §12 criterion 3's '100% injected-error retention' should be re-stated to name the class it actually guards.",
+    "c_additionalContext_is_a_token_loss_on_failures": "Because failures cannot be shrunk and are already capped at ~10 KB, using additionalContext to add a Manifold pointer on the failure path would strictly ADD tokens with no offsetting reduction. It should not be used on failures for shaping purposes; it is only worth spending if the pointer itself has value the added tokens justify."
+  }
+}
