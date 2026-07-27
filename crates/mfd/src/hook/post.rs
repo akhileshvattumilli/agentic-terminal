@@ -111,6 +111,7 @@ pub fn decide(payload: &Value) -> Option<String> {
     // content IS on disk, so this is not a store-before-shape violation — but the buffer is
     // unreachable, so we must not advertise it in a header: passthrough instead.
     store::commit(&pending, &envelope).ok()?;
+    housekeep(payload, &pending.id, pending.bytes_raw);
 
     // Byte-identical passthrough is the default, and it is what makes the kill-switch
     // trustworthy. When shaping changed nothing there is no header and no replacement.
@@ -414,7 +415,28 @@ fn record_failure(payload: &Value) {
         // would not parse: both land on `exit: null` with `Unavailable`.
         is_interrupt: payload.get("is_interrupt").and_then(Value::as_bool),
     };
-    let _ = store::commit(&pending, &envelope);
+    if store::commit(&pending, &envelope).is_ok() {
+        housekeep(payload, &pending.id, 0);
+    }
+}
+
+/// Record the committed id against the session, then prune if the store warrants it.
+///
+/// **Strictly after the commit, and never on a path that returns early.** The order is what makes
+/// the session index a superset of what is protectable: an id is registered only once the buffer
+/// it names is readable, so the index can name a buffer that has since been evicted (harmless — a
+/// protected id that is absent protects nothing) but can never fail to name one that exists and is
+/// still being advertised.
+///
+/// Failures are swallowed inside `prune`. This runs after the model already has its pointer
+/// header, so nothing here may turn into a hook failure.
+fn housekeep(payload: &Value, id: &str, bytes_raw: u64) {
+    let session = payload
+        .get("session_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    super::prune::note_session_buffer(session, id);
+    super::prune::maybe_prune(session, bytes_raw);
 }
 
 /// Bound the stored error text.
