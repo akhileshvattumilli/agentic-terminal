@@ -210,18 +210,34 @@ fn the_header_states_the_true_reply_size() {
 /// Redaction runs after shaping and can GROW the body — `[manifold:redacted]` is 19 bytes and the
 /// match it replaces may be shorter. The reply still has to fit.
 ///
-/// The fixture has to be chosen carefully, and the obvious one is wrong: an `AKIA…` AWS key is 20
-/// characters and a GitHub PAT is 40, so both *shrink* to the 19-byte placeholder and leave the
-/// growth path untested. `apikey:abcdefNN` is 15 characters — the shortest form the generic
-/// assignment pattern accepts — so every match grows the body by 4 bytes. At roughly 120 of them
-/// inside a 2 KB budget that is ~480 bytes of growth, a quarter of the budget, appearing only
-/// after the cap has already been enforced.
+/// Three things had to line up, and two obvious fixtures got each of them wrong.
+///
+/// 1. **The secret must be shorter than the placeholder.** An `AKIA…` AWS key is 20 characters and
+///    a GitHub PAT is 40, so both *shrink* to the 19-byte `[manifold:redacted]` and leave the
+///    growth path untested. `apikey:xxxxxxxx` is 15 characters — the shortest form the generic
+///    assignment pattern accepts — so every match grows the body by 4 bytes.
+/// 2. **The secrets must survive the compression stages.** A numbered suffix (`apikey:abcdef07`)
+///    is a monotonic run, so `monotonic` collapses 900 of them to a couple of dozen lines and the
+///    body never gets near the budget. The suffix is random letters for that reason.
+/// 3. **The body must actually fill the budget.** Growth only matters when the shaped body is
+///    already close to the cap; ~120 secrets inside a 2 KB budget grow it by ~480 bytes, a quarter
+///    of the budget, arriving after the cap has already been enforced.
+///
+/// The first two versions of this test passed with the re-shape deleted.
 #[test]
 fn redaction_growth_cannot_push_the_reply_past_the_budget() {
     let home = Home::new("growth");
+    let mut state: u64 = 0xDEAD_BEEF_1234_5678;
     let mut raw = String::new();
-    for i in 0..900 {
-        raw.push_str(&format!("apikey:abcdef{:02}\n", i % 100));
+    for _ in 0..2000 {
+        raw.push_str("apikey:");
+        for _ in 0..8 {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            raw.push((b'a' + ((state >> 33) % 26) as u8) as char);
+        }
+        raw.push('\n');
     }
 
     let out = run_hook(&home, &payload("toolu_growth", "cat big.log", &raw));

@@ -435,24 +435,68 @@ mod tests {
         assert!(below <= opts.max_shaped_bytes);
     }
 
-    /// A payload that is nothing but error lines is the case where 1.4e takes its documented 25%
-    /// overrun. The orchestrator has to absorb that: the stage's allowance is correct at the stage
-    /// level and still not something a caller may pass on as "budget enforced".
+    /// 1.4e is permitted a 25% overrun where cutting further would split one error region. That
+    /// allowance is correct at the stage level and is still not something a caller may forward as
+    /// "budget enforced" — `fit_to_budget` absorbs it by retrying at 4/5 of the budget.
+    ///
+    /// **Two findings, recorded because the first two versions of this test did not discriminate.**
+    ///
+    /// *The overrun is unreachable at the shipped budget.* A sweep over error densities
+    /// 1-in-{1,2,3,4,8,20,100} × {200, 1000, 5000} lines, with and without a 20 KB leading line,
+    /// produced a maximum of 1,727 B against the 2,048 B cap — 1.4e simply lands under it, and the
+    /// same sweep found no overrun at 256, 384, 512, 768, 1024 or 4096 either. Asserting this at
+    /// 2 KiB, as the first attempt did, passed with the retry deleted. The retry is therefore the
+    /// *contract* and not a hot path — but 1.9b tunes `max_shaped_bytes` against the corpus, and a
+    /// contract that only holds at today's number is not one.
+    ///
+    /// *The window where it can be demonstrated is narrow, and bounded at both ends.* The overrun
+    /// only becomes reachable as one rendered marker starts to dominate the budget, at 192 B and
+    /// below. Below roughly 160 B it stops being *absorbable*: `truncate.rs` documents that a
+    /// marker is ~104 bytes, so no keep-set that elides anything can meet a cap near it, and
+    /// retrying at 4/5 of 128 B asks for 102 B — under the floor, unmeetable by construction
+    /// (measured: 163 B unabsorbed, 132 B absorbed, both over 128). 192 B is the one point that is
+    /// both reachable and meetable, so it is where the property gets asserted.
     #[test]
     fn the_stage_overrun_allowance_does_not_escape_the_budget() {
-        let mut raw = Vec::new();
-        for i in 0..600 {
-            raw.extend_from_slice(format!("error: step {i} did not complete\n").as_bytes());
+        for cap in [192usize] {
+            let mut raw = Vec::new();
+            for i in 0..5000 {
+                if i % 2 == 0 {
+                    raw.extend_from_slice(format!("error: step {i} did not complete\n").as_bytes());
+                } else {
+                    raw.extend_from_slice(format!("ordinary build line {i} compiling\n").as_bytes());
+                }
+            }
+            let opts = ShapeOpts {
+                max_shaped_bytes: cap,
+                ..generic()
+            };
+            // Guard the guard: 1.4e must genuinely overrun here, or this measures nothing.
+            let unabsorbed = stages::truncate::truncate(
+                &monotonic::compress_monotonic(&dedup::dedup(&ansi::strip(&raw)).output).output,
+                &ShapeOpts {
+                    line_threshold: 0,
+                    byte_threshold: 0,
+                    ..opts.clone()
+                },
+            )
+            .output
+            .len();
+            assert!(
+                unabsorbed > cap,
+                "cap {cap}: 1.4e returned {unabsorbed} B and did not take its overrun, so this \
+                 fixture cannot detect the allowance leaking"
+            );
+
+            let shaped = shape(&raw, &opts);
+            assert!(shaped.truncated);
+            assert!(
+                shaped.output.len() <= cap,
+                "cap {cap}: {} B emitted — the 1.4e overrun allowance leaked (stage alone: \
+                 {unabsorbed} B)",
+                shaped.output.len()
+            );
         }
-        let opts = generic();
-        let shaped = shape(&raw, &opts);
-        assert!(shaped.truncated);
-        assert!(
-            shaped.output.len() <= opts.max_shaped_bytes,
-            "{} B emitted against a {} B budget — the 1.4e overrun allowance leaked",
-            shaped.output.len(),
-            opts.max_shaped_bytes
-        );
     }
 
     // ---- retention, which is what the budget is being spent on ----
