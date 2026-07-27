@@ -1,7 +1,8 @@
-# Agent-Forward Terminal — Product Spec v1.0
+# Agent-Forward Terminal — Product Spec v1.1
 
 Codename: **Manifold** (placeholder — a layer many agent sessions flow through and get shaped by).
 Date: 2026-07-22. Synthesized from 5 parallel research legs (landscape, agent-mechanics, protocols, efficiency, architecture), stress-tested by an adversarial review (verdict: re-sequence, don't abandon — all rulings folded in; see Appendix A), with the load-bearing hook capability independently verified against current Claude Code docs.
+**v1.1 (2026-07-24):** tech stack re-decided to a **Rust core** under an owner efficiency mandate (100% priority on runtime efficiency + lightweight footprint, macOS + Windows first-class), backed by 3 new cited research legs (core stack, latency/distribution, MCP/text-processing). Changed: §5 (stack callouts), §10 (rewritten), §12.1, §13 (2 new risks), §14, Appendix A I3. Roadmap file paths re-mapped to a cargo workspace.
 
 ---
 
@@ -60,15 +61,15 @@ Minimal `mfd` CLI + PreToolUse rewrite hook + PostToolUse backstop. No daemon, n
 ### Phase 1 — Headless shaping core (the true MVP)
 - `mfd exec`: owns child execution (pipe-based; PTY comes later), retains full buffer to disk, emits **envelope v0** `{id, cmd, cwd, exit, duration_ms, shaped_output, truncated, full_ref}`.
 - **Deterministic shaping pipeline:** ANSI strip → CR/progress collapse → repeated-line dedup → monotonic-sequence compression → error-biased head/tail truncation → prefer `--json`/`jc` structured forms where profiled. (No LLM tier in MVP — 3 of 4 benchmarked classes need zero LLM.)
-- Hook package + installer: `npx manifold init` (<5 min, one command).
+- Hook package + installer: one command, <5 min. Primary: dependency-free one-line installer (`curl`/`irm`, cargo-dist-generated — mirrors Claude Code's own native install; Node/npx can no longer be assumed present). Parallel npm channel preserves `npx manifold init` (esbuild-pattern platform binaries: optionalDependencies + postinstall fallback). Hooks registered in **exec form** (`args` set — no per-command shell spawn on Windows) with matcher + `if` predicates so the binary only spawns on shapeable commands.
 - **Benchmark harness (internal gate, not marketing):** pre-registered, frequency-weighted corpus; fixed tokenizer (Anthropic count_tokens); per-class medians (no vanity aggregate); paired task-success runs (agent completes the same task with/without Manifold); error-retention verified by fixtures with injected known errors that must survive shaping.
 - Cut from MVP (deliberately): daemon persistence, VT grid, input-state detection, diff-since-mark, events, Codex, UI, asciicast.
 
 ### Phase 2 — Session daemon (PTY ownership begins)
-- `manifoldd`: PTY-owning sessions; headless VT grid (**xterm.js `@xterm/headless`** — see §10); OSC 133-anchored envelopes; per-stream offsets → **diff-since-mark** reads; **input-state signal** (running / awaiting-input / at-prompt) — the canonical wedge cases first (password, y/N, pager), generalized later; background process monitors with **event notifications** (notify-don't-poll) via L3 MCP tools; asciicast v3 transcripts; **Codex adapter** (config.toml MCP).
+- `manifoldd`: PTY-owning sessions (`portable-pty`; ConPTY-only on Win11); headless VT grid (**`wezterm-term` + `termwiz`** primary, `alacritty_terminal` crates.io fallback — 1-day bake-off decides at task 2.5; see §10); OSC 133-anchored envelopes; per-stream offsets → **diff-since-mark** reads; **input-state signal** (running / awaiting-input / at-prompt) — the canonical wedge cases first (password, y/N, pager), generalized later; background process monitors with **event notifications** (notify-don't-poll) via L3 MCP tools; asciicast v3 transcripts; **Codex adapter** (config.toml MCP).
 
 ### Phase 3 — Supervisor UI
-- Web/Electron app (xterm.js + serialize addon): N-session grid, per-session state (running / needs-input / done / failed), branch/cwd/ports, attention rings, jump-to-unread (cmux-validated primitives); live view of the agent's REAL I/O with human intervention (type into the PTY, answer the stuck prompt, kill); replay from asciicast; worktree-per-agent awareness.
+- Browser app served by `manifoldd` over localhost (TypeScript + xterm.js — the one place TS remains; **no Electron**; a Tauri v2 native wrapper is an optional later gate, ~3–15 MB installers vs Electron's 80–150 MB): N-session grid, per-session state (running / needs-input / done / failed), branch/cwd/ports, attention rings, jump-to-unread (cmux-validated primitives); live view of the agent's REAL I/O with human intervention (type into the PTY, answer the stuck prompt, kill); replay from asciicast; worktree-per-agent awareness.
 
 ### Phase 4 — Transport, remote, protocol (each gated)
 - Session persistence (VT-state-based, not byte piping); multi-client attach; mosh-SSP-style state-diff sync for SSH/phone supervision.
@@ -114,8 +115,16 @@ The human's questions, answered at a glance: *Which of my N agents needs me? Wha
 - Approval gates pluggable at the envelope layer (humanlayer-style, terminal-native) — later phase.
 - No network by default; BYO keys for any optional LLM tier.
 
-## 10. Tech stack — DECIDED
-**Node/TypeScript core** for Phases 0–3. Rationale (recorded): matches the developer's shipping fluency (TS across recent projects; no Rust history — "learn Rust while building a PTY daemon" is hidden schedule risk); fastest path to the npx-installable hook package; `@xterm/headless` + serialize addon is the best-supported headless VT lib and is JS-native; the shaping pipeline is string processing, well within Node performance for this workload (RTK being Rust is incidental, not required). A Rust rewrite of the hot core is a Phase 5+ option only if measured performance demands it. The supervisor UI is TS regardless.
+## 10. Tech stack — DECIDED (re-decided 2026-07-24, owner efficiency mandate)
+**Rust core; TypeScript survives only in the browser UI.** The v1.0 Node/TS decision weighted the developer's shipping fluency (Appendix A, I3); the owner overrode it on 2026-07-24 — *100% priority on runtime efficiency and lightweight footprint, macOS + Windows first-class, lightweight setup*. Re-researched with 3 cited legs (core stack, latency/distribution, MCP/text-processing — see research annexes). The measured case:
+
+- **Hook cold-start IS the overhead budget.** Hooks spawn a new process on **every** Bash call, twice (PreToolUse + PostToolUse). The work inside (~30 KB JSON parse + string transform) is ~0.1 ms; process spawn + runtime init is essentially the entire cost. Rust runtime init ≈0.5 ms (~1–16 ms end-to-end) vs Node ≈50–120 ms — and Windows process creation is >20× slower than Linux and Defender-sensitive, so the interpreter penalty lands hardest on the primary dev machine. Two documented amplifiers, both mandatory: hooks registered in **exec form** (`args` set — otherwise CC spawns Git Bash/PowerShell per invocation on Windows) and **matcher + `if` predicates** so non-shapeable commands never spawn the hook at all.
+- **The Rust ecosystem is verified ready at every layer:** `portable-pty` (WezTerm's cross-platform PTY crate; ConPTY-only on Win11, winpty dropped); `wezterm-term`+`termwiz` for the headless VT grid (git-dep, pin a rev; `alacritty_terminal` is the crates.io fallback — final pick via a 1-day bake-off at P2 task 2.5; **avoid `vt100`** — shpool is abandoning it over structural memory usage); asciinema's `avt` for progress-collapse/final-visible-text in the shaper; `vte` + `memchr` for the cheap deterministic passes; official `rmcp` MCP SDK (v2.x pinned; ~3.45M dl/mo; stdio first-class, macro tool defs); `interprocess` for daemon↔client IPC (UDS + Windows named pipes); `tokio` in the daemon only. Direct architectural precedents: `wezterm-mux-server` (headless emulation server) and `shpool` (lightweight daemon-owned sessions).
+- **Two binaries.** `mfd` (CLI + hooks + shaping pipeline; **no tokio**; size profile `opt-level="z", lto=true, codegen-units=1, panic="abort", strip=true` → single-digit-MB binary, sub-ms init) and `manifoldd` (Phase 2 daemon; tokio multi-thread; `opt-level=3` for throughput). Shaping lives in a shared `shape` lib crate — a pure `shape(buffer) -> ShapedResult` function both binaries call.
+- **Shaping stays engine-consistent across phases:** the pipeline uses `avt` for CR/cursor-collapse in *all* phases; the P2 daemon's VT grid serves screen/input-state/replay, never replaces the shaper — preserving the cross-phase invariant that `shape(buffer)` re-runs unmodified.
+- **Distribution (lightweight-first):** one cargo-dist config emits everything. Primary: dependency-free one-line installer (`curl … | bash` / `irm … | iex`) — the same gesture Claude Code's own recommended native install uses (npx no longer assumable). Parallel: npm wrapper package (optionalDependencies **plus** postinstall fallback — the Sentry/esbuild belt-and-suspenders against npm bug #4828) keeping `npx manifold init`. Convenience: Homebrew tap + Scoop/winget. Windows binaries code-signed (Azure Trusted Signing, ~$120/yr) — removes SmartScreen friction *and* reduces per-spawn Defender scan latency exactly where the gate lives.
+- **UI:** the P3 supervisor is a browser app (TS + xterm.js) served by `manifoldd` over localhost — zero additional native binary. Tauri v2 is the optional native wrapper if dogfooding demands one; Electron is off the table.
+- **Named cost (honest, accepted by owner directive):** the developer has no Rust history. Mitigations (§13, R11): every hard subsystem is a mature crate (nothing VT-shaped is hand-rolled); development is agent-assisted; and Phase 0 doubles as the Rust-feasibility gate — if the spike can't ship in Rust inside its box for language reasons, that is NO-GO signal, not something to push through.
 
 ## 11. Competitive positioning & the platform-owner risk
 - **vs Warp:** open + local-first + terminal-layer identity vs closed blocks + ADE + accounts.
@@ -125,7 +134,7 @@ The human's questions, answered at a glance: *Which of my N agents needs me? Wha
 - **Benchmark stance:** the corpus/harness is an internal go/no-go instrument first; publish results as data/blog material, not as a claimed industry metric.
 
 ## 12. MVP exit criteria (Phase 1 gate, post-stress-test)
-1. `npx manifold init` installs hook package + `mfd` in <5 min on macOS/Linux/Windows-GitBash.
+1. One-line installer (`irm`/`curl`) — or `npx manifold init` on the npm channel — installs `mfd` + hooks in <5 min on macOS/Linux/Windows (native PowerShell; no Git Bash requirement — hooks run in exec form).
 2. Phase 0 spike gate passed and re-verified on ≥2 Claude Code versions (rewrite fidelity = 100% on wrinkle suite).
 3. Benchmark: **material per-class median token reduction** (expect >80% on noisy classes, report honestly per class) at **zero task-success regression** on paired runs, with **100% injected-error retention**.
 4. Full-buffer fetch works (agent can always recover the raw output by handle).
@@ -134,7 +143,9 @@ The human's questions, answered at a glance: *Which of my N agents needs me? Wha
 ## 13. Risks & mitigations (updated)
 - **Rewrite fidelity** (was: steering risk): persistent-shell semantics, quoting, exotic commands. → Phase 0 wrinkle suite as hard gate; selective profiles; pipe-through-shaper variant as alternative; L2 backstop for the unwrapped tail.
 - **Upstream surface drift** (hooks/MCP fields): pin CC versions in CI; the load-bearing fields (`updatedInput`, `updatedToolOutput`) are documented API, not internals.
-- **Windows/ConPTY** (Phase 2+): sequences reordered/dropped (Warp forked ConPTY over this). Daemon-owned PTY path controls both ends; IsWindows-style fallbacks; native Windows terminal hosting deferred.
+- **Windows/ConPTY** (Phase 2+): resize-triggered conhost buffer reflow + historical reordering at the ConPTY boundary (Warp forked ConPTY over this). `portable-pty`, ConPTY-only on Win11 (winpty dropped); the VT grid absorbs reflow artifacts; daemon-owned PTY path controls both ends; native Windows terminal hosting deferred.
+- **Rust learning curve (new in v1.1, accepted):** solo dev with no Rust history, building in Rust by owner directive. → Mature crates carry every hard subsystem; agent-assisted development; Phase 0 doubles as the feasibility gate — a P0 overrun driven by language friction (rather than the 0.3 parser wildcard) is gate signal, not a reason to push through.
+- **`wezterm-term` is unpublished (git-dep):** pin a specific rev; `alacritty_terminal` (crates.io) is the decided fallback via the P2 bake-off; OSC 133 scanning deliberately sits *beside* the grid, keeping the VT-crate choice reversible.
 - **Solo maintenance surface:** wrap-don't-replace keeps CC's Bash feature surface CC's problem; phases gate spend behind validation; UI/protocol/native-face all deferrable.
 - **Crowding (Pane/cmux/Warp velocity):** differentiate on data plane + honesty of measurement; don't compete on app-shell polish.
 - **Scope creep toward IDE:** principles §2/§3.6 + non-goals guard.
@@ -142,6 +153,7 @@ The human's questions, answered at a glance: *Which of my N agents needs me? Wha
 
 ## 14. Open questions (honest residue)
 - Exact rewrite shape for L1 (subprocess `mfd exec` vs in-shell pipe `| mfd shape`) — Phase 0 decides with data.
+- VT-grid crate final pick (`wezterm-term` vs `alacritty_terminal`) — 1-day bake-off at P2 task 2.5 decides; both paths pre-validated by research.
 - How aggressive can shaping defaults be before agents miss needed signal? Benchmark's paired task-success runs answer this empirically per class.
 - Naming ("Manifold" is a placeholder).
 - Whether the LLM summarization tier ever earns its complexity (evidence says rarely needed).
@@ -155,7 +167,7 @@ The human's questions, answered at a glance: *Which of my N agents needs me? Wha
 | U2: Stage 1 boil-the-ocean | ACCEPTED: MVP cut to headless shaping core; daemon/UI/Codex/asciicast/diff/events pushed to Phases 2–3 | §5 |
 | I1: 70% criterion self-graded/gameable | ACCEPTED: pre-registered frequency-weighted corpus, fixed tokenizer, per-class medians, paired task-success, injected-error fixtures; no vanity aggregate | §5-P1, §12 |
 | I2: ATP premature | ACCEPTED: internal versioned schema; publication behind explicit adoption gate | §3.5, §5-P4, §6 |
-| I3: language decided by omission | ACCEPTED: Node/TS decided now, rationale recorded | §10 |
+| I3: language decided by omission | ACCEPTED: Node/TS decided at v1.0 — **superseded 2026-07-24**: owner directive re-prioritized runtime efficiency over shipping fluency → Rust core, re-researched (3 cited legs) with rationale + named fluency risk recorded | §10, §13-R11 |
 | I4: cache-lever overclaim / double-counting | ACCEPTED: owned-vs-downstream split; stakes restated on owned lever only | §3.3, §7 |
 | C1: platform-owner threat unanswered | ACCEPTED: named, accepted, survival story stated | §11 |
 | C2: solo maintenance treadmill | ADDRESSED by wrap-don't-replace (no Bash-surface shadowing) + phase gating | §4, §13 |

@@ -1,5 +1,7 @@
 Buildability research — agent-forward terminal. Architecture lane, evidence-backed, done.
 
+> **Note (2026-07-24):** the concrete library picks in this annex (xterm.js `@xterm/headless`, Node path) predate the v1.1 Rust re-decision. The architecture *scoring* (D > C > B > A) still stands; for the current stack evidence see `stack-efficiency-rust.md` and spec §10.
+
 ## Options analysis
 
 ### Option A — Full new terminal emulator from scratch
@@ -82,7 +84,7 @@ Reading: **D wins on buildability, leverage, and works-today; C wins portability
 
 **What would change the recommendation:** if Claude Code/Codex ship a first-class *execution-provider* plugin API (beyond hooks), Stage 1's fragility vanishes and D gets even stronger; if libghostty ships stable cross-platform embeddable *rendering* sooner than expected, pull Stage 3 forward; if Warp/cmux/Pane expose a stable public API to build *on*, extending one of them (B-by-extension) could beat building our own UI.
 
-## Unknowns (could not verify — flagged per never-guess)
+## Unknowns (could not verify — flagged rather than guessed)
 - **`CLAUDE_CODE_SHELL` / `CLAUDE_CODE_SHELL_PREFIX`:** surfaced only in GitHub issue titles + a third-party wiki, and are **NOT in the official env-vars docs**. `CLAUDE_CODE_SHELL` appears in bug reports and an *open feature request* (#35104) to allow configuring the Bash-tool shell on Windows → shell-binary override is **undocumented/partial/platform-limited; do not depend on it.** `CLAUDE_CODE_SHELL_PREFIX` (transparent command wrapping) is **entirely unverified** — I initially thought this was the killer lever for D-(b); it is not confirmed. Verify against a current Claude Code build before designing around it.
 - **libghostty embeddable *rendering* GA + cross-platform (esp. Windows/Linux) timeline:** only `libghostty-vt` (parse+state) is usable now; rendering embed is in progress, cmux is the first shipping consumer and is macOS-only. GA date unknown.
 - **Whether a Claude Code hook can *rewrite* a Bash command's returned output** (vs only block/inject) — needed for aggressive token-shrinking; PreToolUse block/inject is confirmed, output-rewriting is not.
