@@ -59,19 +59,28 @@ fn profile_of_simple(segment: &str) -> ShapeProfile {
     // actually invoke a tool under `C:/Program Files/...` — refusing it would send a common case
     // to `Generic` for no benefit. The tokenizer has already removed the quotes.
     let program = leaf_name(&head.value);
-    // ALL the non-flag words, not just the first one.
+    // Candidate subcommands: non-flag words appearing BEFORE the first long (`--`) flag.
     //
-    // Taking the first would misread any flag that carries a value: `git -C /repo log -p` has
-    // `/repo` in that position, and the profile selector would call a git log generic. Rather
-    // than teach this module which flags take values for every tool it knows, each rule below
-    // asks whether its subcommand appears anywhere in the argument list — which is both simpler
-    // and robust to flag ordering.
-    let args: Vec<&str> = rest
-        .iter()
-        .skip(1)
-        .filter(|w| w.first_quoted.is_none() && !w.value.starts_with('-'))
-        .map(|w| w.value.as_str())
-        .collect();
+    // Two failure modes bound this, and the rule is the narrowest thing that avoids both. Taking
+    // only the first non-flag word misreads a short flag's value — `git -C /repo log` puts
+    // `/repo` there. Scanning every non-flag word instead picks up long-flag VALUES:
+    // `cargo build --features test` would find `test` and call a compile a test run.
+    //
+    // In every tool here the subcommand precedes any long flag, so stopping at the first `--`
+    // excludes flag values without needing a per-tool table of which flags take one. Short-flag
+    // values survive the scan but are harmless, because each rule matches against a known
+    // subcommand set that a path or a tag will not collide with.
+    let mut args: Vec<&str> = Vec::new();
+    for w in rest.iter().skip(1) {
+        if w.first_quoted.is_none() && w.value.starts_with("--") {
+            break;
+        }
+        if !w.value.starts_with('-') {
+            // Quoted args are kept: `npm "install"` is still an install, and matching against a
+            // known set means a quoted string that is not a subcommand simply never matches.
+            args.push(w.value.as_str());
+        }
+    }
 
     classify_program(program, &args)
 }

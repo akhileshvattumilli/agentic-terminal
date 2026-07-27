@@ -240,3 +240,94 @@ fn shape_opts_carries_the_profile_and_varies_thresholds() {
         "test-runner output should be more protected from truncation than a vcs log"
     );
 }
+
+/// Regression: a long flag's VALUE must not be mistaken for a subcommand.
+///
+/// `cargo build --features test` is a compile, not a test run. An any-position scan over non-flag
+/// words found `test` and mislabelled it — which then hands 1.4e the failure-summary protection on
+/// a buffer that has no failure summary, and withholds it from one that does.
+#[test]
+fn a_long_flags_value_is_not_mistaken_for_a_subcommand() {
+    let cases = [
+        ("cargo build --features test", CompilerBuildVerbose),
+        ("cargo build --features test,bench --release", CompilerBuildVerbose),
+        ("cargo test --features build", TestRunnerFailure),
+        ("npm install --loglevel test", PackageManagerInstall),
+        ("docker build --build-arg MODE=test .", ContainerBuild),
+        ("git log --grep diff", VcsLog),
+    ];
+    for (cmd, expected) in cases {
+        assert_eq!(profile_of(cmd), expected, "{cmd:?}");
+    }
+}
+
+/// Coverage of `profile_of` against the **frozen** corpus, measured rather than asserted.
+///
+/// The reviewer's point stands: the archived tokenizer refuses redirection, globs, expansion and
+/// several other constructs, so real commands containing them fall through to `Generic`. That is
+/// the conservative direction — `Generic` under-shapes rather than over-shapes — but 1.6 should
+/// know the real hit rate before it tunes anything against these profiles, so this prints it.
+#[test]
+fn corpus_coverage_is_measured_and_reported() {
+    let manifest = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/corpus/manifest.json"),
+    )
+    .expect("read the frozen corpus manifest");
+    let json: serde_json::Value = serde_json::from_str(&manifest).expect("parse manifest");
+    let commands = json["commands"].as_array().expect("commands array");
+
+    let mut matched = 0usize;
+    let mut mismatches = Vec::new();
+    for entry in commands {
+        let cmd = entry["source-command"].as_str().unwrap();
+        let declared = entry["class"].as_str().unwrap();
+        let got = profile_of(cmd).as_str();
+        if got == declared {
+            matched += 1;
+        } else {
+            mismatches.push(format!("  {cmd:?}\n    corpus says {declared}, profile_of says {got}"));
+        }
+    }
+
+    println!(
+        "profile_of coverage on the frozen corpus: {matched}/{} source-commands",
+        commands.len()
+    );
+    assert!(
+        mismatches.is_empty(),
+        "profile_of disagrees with the frozen corpus on {} of {}:\n{}",
+        mismatches.len(),
+        commands.len(),
+        mismatches.join("\n")
+    );
+}
+
+/// The known blind spot, pinned so it is a documented limit rather than a surprise.
+///
+/// The archived tokenizer denies by default on redirection, globs, expansion, braces and history
+/// characters, so any command containing them reaches `Generic` regardless of the tool named. This
+/// under-shapes, never over-shapes, which is the right direction for a wrong answer — but 1.6
+/// should not be told these commands are unclassifiable when they are merely unparsed.
+#[test]
+fn commands_the_tokenizer_refuses_degrade_to_generic() {
+    let refused = [
+        "cargo test --verbose 2>&1",          // redirection
+        "pytest tests/*.py",                  // glob
+        "docker build -t app:$TAG .",         // expansion
+        "npm install # with a comment",       // comment
+        "cargo build {a,b}",                  // brace expansion
+        "git log ~/repo",                     // tilde
+    ];
+    for cmd in refused {
+        assert_eq!(
+            profile_of(cmd),
+            Generic,
+            "{cmd:?} should degrade to Generic (tokenizer denies by default), not be misclassified"
+        );
+    }
+    // The same commands WITHOUT the refused construct classify correctly, which is what makes
+    // this a parsing limit rather than a classification one.
+    assert_eq!(profile_of("cargo test --verbose"), TestRunnerFailure);
+    assert_eq!(profile_of("pytest tests/"), TestRunnerFailure);
+    assert_eq!(profile_of("docker build -t app ."), ContainerBuild);
+}

@@ -42,6 +42,11 @@ const DEFAULT_MAX_BYTES: usize = 16 * 1024;
 /// Hard ceiling on the override, so a stray env var cannot turn recovery into a context bomb.
 const ABSOLUTE_MAX_BYTES: usize = 512 * 1024;
 
+/// Floor on a caller-supplied `limit_bytes`. A page smaller than this cannot make useful progress
+/// through a buffer, and a zero-sized one cannot make ANY — see the clamp in `manifold_fetch_full`
+/// for what that cost before this existed.
+const MIN_PAGE_BYTES: usize = 1024;
+
 pub fn max_response_bytes() -> usize {
     std::env::var("MANIFOLD_MCP_MAX_BYTES")
         .ok()
@@ -77,7 +82,9 @@ pub struct FetchFullArgs {
     /// cut in half and reassembled across two pages. That makes redacted coordinates the only ones
     /// a caller can observe, and paging over them is self-consistent.
     pub offset: Option<u64>,
-    /// Per-response byte cap for this call. Clamped to the server's configured maximum.
+    /// Per-response byte cap for this call. Clamped to at least 1 KiB and at most the server's
+    /// configured maximum, so a zero or tiny value cannot stall paging.
+    #[schemars(range(min = 1))]
     pub limit_bytes: Option<usize>,
 }
 
@@ -193,7 +200,15 @@ impl ManifoldServer {
             Resolved::MetaOnly(e) => return meta_only_result(&e),
         };
 
-        let cap = a.limit_bytes.unwrap_or_else(max_response_bytes).min(max_response_bytes());
+        // Floor of MIN_PAGE_BYTES, not just `max(1)`. With a cap of 0 the window came back empty,
+        // `next_offset` equalled the current offset, and the continuation hint told the model to
+        // call again with that same offset — an infinite paging loop, on a server whose whole
+        // premise is that it never blocks the agent. A one-byte floor would terminate but would
+        // still burn thousands of round trips, so the floor is a page size worth fetching.
+        let cap = a
+            .limit_bytes
+            .unwrap_or_else(max_response_bytes)
+            .clamp(MIN_PAGE_BYTES, max_response_bytes());
         // REDACT FIRST, then slice. Offsets below are therefore positions in the redacted view,
         // not in the stored bytes — which is the honest coordinate system for a caller that can
         // only ever see redacted text, and it keeps paging self-consistent across calls.
@@ -266,7 +281,6 @@ impl ManifoldServer {
             if !re.is_match(line) {
                 continue;
             }
-            matches += 1;
             let lo = i.saturating_sub(ctx);
             let hi = (i + ctx + 1).min(lines.len());
             let block = format!(
@@ -279,6 +293,10 @@ impl ManifoldServer {
                 break;
             }
             out.push_str(&block);
+            // Counted only once the block is actually emitted. Incrementing before the cap check
+            // made `matches_returned` describe matches FOUND rather than matches RETURNED, so a
+            // capped response overstated what the caller had received.
+            matches += 1;
         }
 
         let body = redact::read_time_pass(&out);
@@ -1247,6 +1265,141 @@ mod tests {
         let stored =
             std::fs::read_to_string(fx.buf().join("toolu_keyblock").join("raw.out")).unwrap();
         assert!(stored.contains("MIIEow"), "the store was redacted; it must stay raw");
+    }
+
+
+    // ---------------------------------------------------------------------------------------
+    // Review LOWs
+    // ---------------------------------------------------------------------------------------
+
+    /// Redaction can GROW text: `[manifold:redacted]` is 19 bytes and replaces matches shorter
+    /// than that (a short `ya29.` token, say). Windowing after redaction is what keeps the cap
+    /// honest — capping first and redacting second could push a page past its own limit.
+    #[tokio::test]
+    async fn a_page_stays_under_the_cap_even_when_redaction_expands_the_text() {
+        let fx = Fixture::new("expand");
+        // Many short matches, each replaced by a longer placeholder.
+        let content: String = (0..4_000).map(|i| format!("ya29.t{i}\n")).collect();
+        fx.store_success("toolu_expand", &content);
+
+        let cap = max_response_bytes();
+        let r = fx
+            .server()
+            .manifold_fetch_full(Parameters(FetchFullArgs {
+                id: "toolu_expand".into(),
+                stream: None,
+                offset: None,
+                limit_bytes: None,
+            }))
+            .await;
+        let body = body_of(&r);
+        assert!(
+            body.contains(redact::PLACEHOLDER),
+            "fixture should have produced expanding redactions"
+        );
+        assert!(
+            body.len() <= cap,
+            "redaction expansion pushed the page past the cap: {} > {cap}",
+            body.len()
+        );
+    }
+
+    /// `limit_bytes: 0` must not stall paging. It used to yield an empty window whose
+    /// `next_offset` equalled the offset it was given, with a hint telling the caller to retry at
+    /// that same offset — an unbounded loop on a server whose premise is never blocking the agent.
+    #[tokio::test]
+    async fn a_zero_or_tiny_limit_cannot_stall_paging() {
+        let fx = Fixture::new("zerolimit");
+        fx.store_success("toolu_zero", &big_output(2_000));
+
+        for limit in [Some(0usize), Some(1), Some(7)] {
+            let r = fx
+                .server()
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_zero".into(),
+                    stream: None,
+                    offset: Some(0),
+                    limit_bytes: limit,
+                }))
+                .await;
+            let meta = meta_of(&r);
+            assert!(
+                !body_of(&r).is_empty(),
+                "limit_bytes={limit:?} returned an empty page"
+            );
+            assert_ne!(
+                meta["next_offset"].as_u64(),
+                Some(0),
+                "limit_bytes={limit:?} stalled: next_offset == offset"
+            );
+        }
+    }
+
+    /// `list_recent` echoes each buffer's command, which is payload-derived text and can carry a
+    /// credential just as output can.
+    #[tokio::test]
+    async fn list_recent_redacts_the_command_line_too() {
+        const SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+        let fx = Fixture::new("listredact");
+        let payload = json!({
+            "session_id": "s", "transcript_path": "t", "cwd": "C:\\repo",
+            "hook_event_name": "PostToolUse", "tool_name": "Bash",
+            "tool_input": { "command": format!("curl -H \"Authorization: Bearer {SECRET}\" https://api.example.com") },
+            "tool_response": {
+                "stdout": big_output(400), "stderr": "", "interrupted": false,
+                "isImage": false, "noOutputExpected": false
+            },
+            "tool_use_id": "toolu_listredact", "duration_ms": 5
+        });
+        mfd::hook::post::decide(&payload);
+
+        let r = fx
+            .server()
+            .manifold_list_recent(Parameters(ListRecentArgs { limit: None }))
+            .await;
+        let body = body_of(&r);
+        let meta = meta_of(&r).to_string();
+        assert!(!body.contains(SECRET), "list_recent leaked a credential in the command text");
+        assert!(!meta.contains(SECRET), "list_recent leaked a credential in structured content");
+        assert!(
+            body.contains(redact::PLACEHOLDER) || meta.contains(redact::PLACEHOLDER),
+            "nothing was redacted; the assertion above would pass vacuously"
+        );
+    }
+
+    /// Decoding happens ONCE over the whole buffer, so a cut can no longer land inside a
+    /// multi-byte character and mint a U+FFFD replacement char in the middle of a page.
+    #[tokio::test]
+    async fn paging_multibyte_text_does_not_introduce_replacement_characters() {
+        let fx = Fixture::new("multibyte");
+        // 3-byte code points with no newlines, so cuts land inside the run.
+        let content = "\u{4e2d}".repeat(20_000);
+        fx.store_success("toolu_mb", &content);
+
+        let server = fx.server();
+        let mut all = String::new();
+        let mut offset = Some(0u64);
+        let mut pages = 0;
+        while let Some(o) = offset {
+            let r = server
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_mb".into(),
+                    stream: None,
+                    offset: Some(o),
+                    limit_bytes: None,
+                }))
+                .await;
+            all.push_str(&body_of(&r));
+            offset = meta_of(&r)["next_offset"].as_u64();
+            pages += 1;
+            assert!(pages < 40, "paging did not terminate");
+        }
+        assert!(pages > 1, "the fixture must span pages");
+        assert!(
+            !all.contains('\u{fffd}'),
+            "a page cut split a multi-byte character"
+        );
+        assert_eq!(all, content, "the reassembled text should be byte-identical");
     }
 
 }

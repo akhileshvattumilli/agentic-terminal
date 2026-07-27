@@ -14,26 +14,39 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Every source file reachable from the shipped L2 path. `classify.rs` and `pre.rs` are the
-/// archived L1 modules and are deliberately excluded — they are allowed to mention `Rewrite`,
-/// they simply may not be *reached*.
+/// The two archived L1 modules. They are allowed to mention `Rewrite`; they simply may not be
+/// *reached* from the shipped path.
+const ARCHIVED_L1: &[&str] = &["classify.rs", "pre.rs"];
+
+/// Every source file reachable from the shipped L2 path.
+///
+/// `crates/mfd/src` is **globbed**, not enumerated. A hand-written list silently stops covering
+/// the thing it guards the moment someone adds a file: drop in a `hook/rewrite.rs` and the guard
+/// keeps passing while the very code it exists to forbid walks back in. Excluding the archived
+/// modules by name is safe in a way that including files by name is not — a missed exclusion
+/// fails loudly, a missed inclusion fails silently.
 fn shipped_l2_sources() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let mut files = vec![
-        root.join("crates/mfd/src/main.rs"),
-        root.join("crates/mfd/src/lib.rs"),
-        root.join("crates/mfd/src/hook/mod.rs"),
-        root.join("crates/mfd/src/hook/post.rs"),
-        root.join("crates/mfd/src/hook/store.rs"),
-        root.join("crates/mfd/src/hook/profile.rs"),
-    ];
+    let mut files = Vec::new();
     for dir in [
+        root.join("crates/mfd/src"),
         root.join("crates/shape/src"),
         root.join("crates/protocol/src"),
         root.join("crates/mfd-mcp/src"),
     ] {
         collect_rs(&dir, &mut files);
     }
+    files.retain(|p| {
+        !p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| ARCHIVED_L1.contains(&n))
+    });
+    assert!(
+        files.len() >= 10,
+        "the source glob found only {} files; it is probably pointed at the wrong directory and \
+         would pass vacuously",
+        files.len()
+    );
     files
 }
 
@@ -51,10 +64,17 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Strip `//` and `/* */` so a comment explaining why we do NOT construct a `Rewrite` cannot fail
 /// the very test it is explaining.
+///
+/// String-literal aware, which matters in both directions: a `"//"` inside a literal must not
+/// start a comment (that would blind the scan to everything after it on the line), and a `"/*"`
+/// inside a literal must not open a block comment (that would blind it to whole files). This test
+/// scans its own test suite's neighbours, and several of them contain URLs and path strings.
 fn strip_comments(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut chars = src.chars().peekable();
     let mut in_block = false;
+    let mut in_string: Option<char> = None;
+
     while let Some(c) = chars.next() {
         if in_block {
             if c == '*' && chars.peek() == Some(&'/') {
@@ -63,7 +83,23 @@ fn strip_comments(src: &str) -> String {
             }
             continue;
         }
+        if let Some(quote) = in_string {
+            out.push(c);
+            if c == '\\' {
+                // Escapes are kept verbatim; only their "does not close the literal" effect matters.
+                if let Some(n) = chars.next() {
+                    out.push(n);
+                }
+            } else if c == quote {
+                in_string = None;
+            }
+            continue;
+        }
         match c {
+            '"' | '\'' => {
+                in_string = Some(c);
+                out.push(c);
+            }
             '/' if chars.peek() == Some(&'/') => {
                 for n in chars.by_ref() {
                     if n == '\n' {
@@ -82,6 +118,39 @@ fn strip_comments(src: &str) -> String {
     out
 }
 
+/// A call to `classify(` that is not the tail of a longer identifier such as `reclassify(`.
+fn calls_classify(code: &str) -> bool {
+    code.match_indices("classify(").any(|(i, _)| {
+        i == 0
+            || !code[..i]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+    })
+}
+
+#[test]
+fn the_classify_call_check_does_not_fire_on_similarly_named_functions() {
+    assert!(calls_classify("let d = classify(cmd);"));
+    assert!(calls_classify("classify(cmd)"));
+    assert!(!calls_classify("let d = reclassify(cmd);"));
+    assert!(!calls_classify("preclassify(cmd)"));
+}
+
+/// The comment stripper must not be fooled by a literal, in either direction.
+#[test]
+fn strip_comments_is_string_literal_aware() {
+    // A `//` inside a literal must not blind the scan to the rest of the line.
+    let src = r#"let url = "https://example.com/x"; let d = Decision::Rewrite;"#;
+    assert!(strip_comments(src).contains("Decision::Rewrite"));
+    // A `/*` inside a literal must not swallow the remainder of the file.
+    let src2 = r#"let glob = "/*"; let d = Decision::Rewrite;"#;
+    assert!(strip_comments(src2).contains("Decision::Rewrite"));
+    // And real comments are still removed.
+    assert!(!strip_comments("// Decision::Rewrite\nok").contains("Rewrite"));
+    assert!(!strip_comments("/* Decision::Rewrite */ ok").contains("Rewrite"));
+}
+
 #[test]
 fn the_shipped_l2_path_never_constructs_a_rewrite() {
     let mut offenders = Vec::new();
@@ -95,9 +164,11 @@ fn the_shipped_l2_path_never_constructs_a_rewrite() {
                 offenders.push(format!("{} mentions {needle}", file.display()));
             }
         }
-        // Calling the classifier at all would mean the L1 decision logic is back in the path,
-        // even if the `Rewrite` variant is never named directly.
-        if code.contains("classify::classify") || code.contains("classify(") {
+        // Calling the classifier at all would mean the L1 decision logic is back in the path, even
+        // if the `Rewrite` variant is never named directly. The check requires a non-identifier
+        // character before `classify(` so it does not fire on `reclassify(` or `preclassify(`,
+        // which are different functions and would be a false positive nobody could act on.
+        if code.contains("classify::classify") || calls_classify(&code) {
             offenders.push(format!("{} calls the L1 classifier", file.display()));
         }
     }

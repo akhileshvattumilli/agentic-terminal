@@ -22,6 +22,9 @@ const home = mkdtempSync(join(tmpdir(), "mfd-mcp-smoke-"));
 
 const failureId = "toolu_smoke_fail";
 const secretId = "toolu_smoke_secret";
+const straddleId = "toolu_smoke_straddle";
+const longLineId = "toolu_smoke_longline";
+const CAP = 16 * 1024;
 const SECRET = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
 
 // Feed payloads as bytes on stdin. Shell pipelines mangle the encoding on Windows, which
@@ -32,8 +35,19 @@ function seed(payload) {
     input: JSON.stringify(payload),
     env: { ...process.env, MANIFOLD_HOME: home },
   });
+  // Exit 0 proves nothing on its own: `mfd` fails OPEN by design, so a hook that stored nothing
+  // at all also exits 0. Check that the record actually landed, or every assertion downstream is
+  // running against an empty store and passing for the wrong reason.
   if (r.status !== 0) {
     console.log("FAIL: seeding hook exited", r.status, r.stderr?.toString());
+    process.exit(1);
+  }
+  const committed = join(home, "buf", payload.tool_use_id, "meta.json");
+  if (!existsSync(committed)) {
+    console.log(
+      `FAIL: seeding ${payload.tool_use_id} exited 0 but committed no record (mfd fails open) —`,
+      r.stderr?.toString()
+    );
     process.exit(1);
   }
 }
@@ -69,6 +83,18 @@ const base = {
   // A buffer with a planted credential, so redaction can be checked THROUGH the protocol rather
   // than only in-process.
   seed(success(secretId, `start\ntoken=${SECRET}\n${lines.slice(0, 50).join("\n")}`));
+  // Two shapes that between them cover all three CRITICAL bypass sites. Seeded through the real
+  // writer so the assertions run against genuinely stored buffers.
+  const filler = "x".repeat(99) + "\n";
+  let straddle = "";
+  while (straddle.length < CAP - filler.length) straddle += filler;
+  straddle += "token=" + SECRET + "\n" + lines.slice(0, 200).join("\n");
+  seed(success(straddleId, straddle));
+
+  // One enormous line, so a page cut has no newline to land on — the site that reassembled a
+  // live credential across two pages before the redact-before-windowing fix.
+  seed(success(longLineId, "y".repeat(CAP - 12) + "token=" + SECRET + "z".repeat(4000)));
+
   // A failure record: meta.json only, no raw.out. Never exercised over real MCP until now.
   seed({
     ...base,
@@ -171,12 +197,29 @@ try {
   ];
   if (JSON.stringify(names) !== JSON.stringify(expected)) fail(`unexpected tool set: ${names}`);
 
-  const readOnly = list.result.tools.every((t) => t.annotations?.readOnlyHint === true);
-  console.log("readOnlyHint    :", readOnly ? "true on all four" : "MISSING on some");
+  // ASSERT, do not merely print. The earlier version logged these and carried on, so a broken
+  // tools/list schema would have been mentioned in passing and still exited 0 — a smoke test that
+  // reports a failure without failing is worse than none, because it is trusted.
+  const notReadOnly = list.result.tools.filter((t) => t.annotations?.readOnlyHint !== true);
+  if (notReadOnly.length) fail(`readOnlyHint missing on: ${notReadOnly.map((t) => t.name)}`);
 
-  const schema = list.result.tools.find((t) => t.name === "manifold_fetch_full").inputSchema;
-  console.log("fetch_full args :", Object.keys(schema.properties ?? {}).sort().join(", "));
-  console.log("  required      :", JSON.stringify(schema.required ?? []));
+  const expectedSchemas = {
+    manifold_fetch_full: ["id", "limit_bytes", "offset", "stream"],
+    manifold_search_output: ["context_lines", "id", "max_matches", "pattern"],
+    manifold_tail: ["id", "lines", "stream"],
+    manifold_list_recent: ["limit"],
+  };
+  for (const [tool, want] of Object.entries(expectedSchemas)) {
+    const t = list.result.tools.find((x) => x.name === tool);
+    const got = Object.keys(t.inputSchema.properties ?? {}).sort();
+    if (JSON.stringify(got) !== JSON.stringify(want)) {
+      fail(`${tool} schema properties drifted: got ${got}, want ${want}`);
+    }
+    if (tool !== "manifold_list_recent" && !(t.inputSchema.required ?? []).includes("id")) {
+      fail(`${tool} schema does not require \`id\``);
+    }
+  }
+  console.log("schemas         : properties + required id asserted on all four");
 
   const listed = await request("tools/call", {
     name: "manifold_list_recent",
@@ -234,6 +277,67 @@ try {
   const failText = (failed.result.content ?? []).map((c) => c.text ?? "").join("");
   if (!failText.includes("E0308")) fail("the recorded error summary did not come back");
   console.log("failure record  : kind=failure exit=" + fsc.exit + ", summary returned, no raw.out probed");
+
+  // `tail` and `search_output` had ZERO protocol coverage, and two of the three CRITICAL bypass
+  // sites lived in them. Exercise both, and check the redaction claim at the boundary.
+  const tailed = await request("tools/call", {
+    name: "manifold_tail",
+    arguments: { id: straddleId, lines: 5000 },
+  });
+  if (tailed.error) fail(`tail errored: ${JSON.stringify(tailed.error)}`);
+  const tailText = (tailed.result.content ?? []).map((c) => c.text ?? "").join("");
+  if (tailText.includes(SECRET)) fail("tail leaked the credential");
+  if (tailText.includes("qrstuvwxyzAB")) fail("tail's front-cut stranded the secret's body");
+  console.log("tail            : ok, no credential and no stranded half");
+
+  const searched = await request("tools/call", {
+    name: "manifold_search_output",
+    arguments: { id: straddleId, pattern: "token", context_lines: 1 },
+  });
+  if (searched.error) fail(`search errored: ${JSON.stringify(searched.error)}`);
+  const searchText = (searched.result.content ?? []).map((c) => c.text ?? "").join("");
+  if (searchText.includes(SECRET)) fail("search leaked the credential");
+  console.log("search_output   : ok, matches returned without the credential");
+
+  // The assertion that would have caught the CRITICAL: page each hostile buffer to exhaustion and
+  // check the CONCATENATION. A split credential is invisible in any single page and obvious here.
+  for (const [label, id] of [
+    ["straddling page boundary", straddleId],
+    ["inside one over-long line", longLineId],
+  ]) {
+    let all = "";
+    let offset = 0;
+    let pages = 0;
+    for (;;) {
+      const r = await request("tools/call", {
+        name: "manifold_fetch_full",
+        arguments: { id, offset },
+      });
+      if (r.error) fail(`paging ${label} errored: ${JSON.stringify(r.error)}`);
+      all += (r.result.content ?? []).map((c) => c.text ?? "").join("");
+      const next = r.result.structuredContent?.next_offset;
+      if (++pages > 60) fail(`paging ${label} did not terminate`);
+      if (next === undefined || next === null) break;
+      if (next === offset) fail(`paging ${label} stalled: next_offset === offset`);
+      offset = next;
+    }
+    if (all.includes(SECRET)) fail(`credential reassembled across pages (${label})`);
+    if (all.includes("ghp_0123456789")) fail(`leading half of the credential leaked (${label})`);
+    if (all.includes("qrstuvwxyzAB")) fail(`trailing half of the credential leaked (${label})`);
+    console.log(`paged ${pages} pages : no credential across the concatenation (${label})`);
+  }
+
+  // The HIGH: limit_bytes 0 used to return an empty page whose next_offset equalled the current
+  // offset, with a hint telling the model to retry at that same offset — an infinite loop.
+  const zero = await request("tools/call", {
+    name: "manifold_fetch_full",
+    arguments: { id: bufferId, offset: 0, limit_bytes: 0 },
+  });
+  if (zero.error) fail(`limit_bytes=0 errored: ${JSON.stringify(zero.error)}`);
+  const zsc = zero.result.structuredContent ?? {};
+  if (zsc.next_offset === 0) fail("limit_bytes=0 still stalls: next_offset === offset");
+  if (!(zsc.returned_bytes > 0)) fail("limit_bytes=0 returned an empty page");
+  console.log("limit_bytes=0   : clamped, returned", zsc.returned_bytes, "B and advanced");
 
   console.log("\nALL SMOKE CHECKS PASSED");
   cleanup();
