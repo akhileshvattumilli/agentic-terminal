@@ -169,18 +169,109 @@ Stated exactly, because "isolated" is a claim that deserves an itemized list.
 
 ---
 
+## Open findings for the §12 gate
+
+Things this harness discovered about **the product**, not about itself. Recorded here because they
+are decisions for the owner; none is resolved inside the benchmark.
+
+### Finding 1 — the shipped `if` allowlist structurally cannot see zero-exit wrapper scripts
+
+**OPEN DECISION. Deliberately not resolved here.**
+
+Task 1.4e's detector exists for one named risk class, as re-scoped after probe P7:
+
+> error content inside **SUCCESSFUL** output — a failing test inside a zero-exit wrapper, warnings
+> in a build that succeeded
+
+The scoping is that narrow for a good reason: `updatedToolOutput` is ignored on
+`PostToolUseFailure`, so Manifold structurally cannot drop a line from a *failing* command.
+**Truncation only ever touches zero-exit output.** The zero-exit case is the detector's whole
+reason to exist.
+
+But the shipped predicate is `{Bash(cargo *), Bash(git *), Bash(docker *), Bash(npm *)}`, and CC
+matches the **top-level command string** — not the children a script spawns. So the canonical
+zero-exit wrappers, the ones that hide a failing test behind a passing exit code, are exactly what
+the hook never fires for:
+
+| wrapper | allowlisted? |
+|---|---|
+| `node run-checks.mjs` | no |
+| `./ci.sh`, `./scripts/test.sh` | no |
+| `make`, `make test`, `make check` | no |
+| `pytest`, `tox`, `nox` | no |
+| `just test`, `task test` | no |
+| `./gradlew test`, `mvn verify` | no |
+
+**The class the detector was built for is largely the class the predicate filters out.**
+
+*Why the 4/4 coverage gate did not catch it.* The gate was real and measured — 4/4 against the
+frozen corpus, clearing the ≥80% bar. But the corpus's population is **noisy commands**
+(`cargo build --verbose`, `git log --stat -n 30`, `cargo clippy --all-targets`, `docker build …`).
+That is a different population from **commands that hide errors behind a zero exit**. A predicate
+can score 100% on the first and near-0% on the second. The gate is not wrong; it answered a
+different question than the detector's risk class asks.
+
+*What is left inside the allowlist* — real, but narrower than the stated class: `cargo build`
+warnings in a succeeding build (largest by volume), `npm test` exiting 0 while reporting failures,
+`npm install` peer-dep/deprecation warnings, `docker build` layer warnings. `git log`/`git diff`
+have no error content by nature.
+
+*The decision, which belongs to the owner and 1.8:*
+
+1. **Widen the allowlist.** Costs ~170 ms per command (`bench/overhead/postonly-baseline.md`) across
+   a much larger share of traffic, and needs the coverage gate re-measured against a population of
+   *error-hiding* commands rather than noisy ones. Note the tail is long and unbounded — every
+   project invents its own wrapper name — so an allowlist may be the wrong *shape* of solution no
+   matter how wide it is drawn.
+2. **Accept the narrower scope** and re-state §12 criterion 3 to name what the product actually
+   guards: error content in the zero-exit output *of the four allowlisted tools*.
+
+A third possibility worth naming rather than assuming away: the `if` predicate may be the wrong
+mechanism here, and an early exit inside `mfd hook post` may be a better way to buy back the latency
+than filtering at registration time. That trade was struck when the predicate's saving looked free;
+it looks less free now that its cost is a whole risk class.
+
+### Finding 2 — success-only `PostToolUse` made both recovery tasks unmeasurable, independently of the allowlist
+
+**FIXED in the fixtures (2026-07-27, authorized). Recorded because the reasoning generalizes.**
+
+`run-checks.mjs` exits 1 on the buggy state — correctly, it is the oracle. But the prompts also told
+the *agent* to run it, and `PostToolUse` is success-only, so the agent's command fired
+`PostToolUseFailure`: no `tool_response`, meta-only store record, `updatedToolOutput` ignored. **No
+buffer, no shaping, no recovery.**
+
+This is independent of the allowlist defect, and each would have survived a fix to the other:
+widening the allowlist would not help a command that still exits non-zero, and making it exit zero
+would not help a command that still does not match.
+
+**The generalizable point:** any future benchmark task, dogfood measurement, or demo that wants to
+observe shaping must use a command that **exits zero**. "Run the failing thing and watch Manifold
+shape it" is not a reachable scenario on this platform. `selftest.mjs` §B2 guards the allowlist half;
+the exit-code half cannot be checked without running the command, so it lives in each task's
+`why-this-command-and-not-a-wrapper` manifest field.
+
+### Finding 3 — the forward-slash rule in the contract was stated too broadly
+
+**FIXED in `docs/l2-payload-contract.md` (2026-07-27, authorized).** A **quoted** backslash hook path
+fires on 2.1.220; an **unquoted** one does not. `hooks/settings-example.json` emits unquoted, so the
+rule `mfd init` depends on holds — but the previous blanket wording would mislead anyone who quotes
+the path. Found by the 1.10 job on its first live run, which is exactly what that job is for. Detail
+in `bench/verify-cc-versions/README.md`.
+
+---
+
 ## Known limitations, stated plainly
 
 - **Pending task 1.6.** `shape::shape` is still the P0 content-blind head/tail backstop. A shaped
   run today measures the backstop. The harness does not work around this and does not pretend
   otherwise; `MFD_SHAPING_NOTE` exists to keep the distinction attached to the numbers.
-- **Two of the six tasks currently shape nothing.** `task1` and `task2` — the two marked
-  `requires-mcp-recovery` — are driven by `node run-checks.mjs`, which the production allowlist
-  `{cargo, git, docker, npm}` does not match. CC sees the top-level command, not the cargo/jest
-  children it spawns, so the hook never fires, no buffer is stored, and the recovery path is
-  unreachable. Both `run.mjs --dry-run` (pre-flight) and `report.mjs` (from collected evidence)
-  raise this rather than reporting the resulting null as a finding. **Fixing it means changing
-  either the allowlist or the 1.9a fixtures — both outside this track's ownership.**
+- **The two MCP-recovery tasks were unmeasurable and have been re-aimed** (2026-07-27, authorized).
+  See Finding 2 above. `task1` now drives `cargo test --workspace --no-fail-fast --verbose 2>&1 | cat`
+  and `task2` drives `npm test` — both allowlisted, both zero-exit, both still eliding the failure
+  detail (verified by grepping real shaped output, not by line arithmetic). The pre-flight check now
+  reads each task's declared `agent-command` rather than its `verify-command`, since the re-aim made
+  those deliberately different; `selftest.mjs` §B2 fails if any task's agent command stops matching
+  the allowlist.
 - **Token backend.** Without `ANTHROPIC_API_KEY` the count comes from the pinned local tokenizer
   and is labelled PROVISIONAL. Without either, only byte figures are reported.
 - **Class attribution is a mirror, not the authority.** See `classify.mjs`'s header. An

@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 let combined = "";
 let anyFailed = false;
 
-for (const pkg of ["filler-a", "textutils", "filler-b"]) {
+for (const pkg of ["alpha-filler", "textutils", "zeta-filler"]) {
   const r = spawnSync("cargo", ["test", "-p", pkg, "--verbose", "--", "--test-threads=1"], {
     encoding: "utf8",
   });

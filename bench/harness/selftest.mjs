@@ -25,6 +25,7 @@ import {
   assertProductionShape,
   buildHookSettings,
   buildMcpConfig,
+  matchesAllowlist,
   PREFIX_ALLOWLIST,
 } from "./registration.mjs";
 import { classOf, corpusPairs } from "./classify.mjs";
@@ -184,6 +185,42 @@ check("a compound command classifies on its recognized constituent, not on `cd`"
 check("an env-prefixed command classifies on the program, not the assignment", () => {
   if (classOf("GIT_PAGER=cat git log --stat") !== "vcs-log") throw new Error(`got ${classOf("GIT_PAGER=cat git log --stat")}`);
 });
+
+// --- B2. every task's agent-facing command must be reachable by the shipped hook ------------------
+
+// This guards the 2026-07-27 re-aim. Both MCP-recovery tasks previously drove `node run-checks.mjs`,
+// which the shipped allowlist cannot match, so the hook never fired and the recovery path they exist
+// to exercise was unreachable. Nothing about that failure was visible in a result file — the tasks
+// simply measured nothing. A future edit that reverts a prompt to a wrapper script fails here.
+console.log("\n=== B2. every task's agent-command is reachable by the production allowlist ===");
+{
+  const manifest = JSON.parse(readFileSync(join(HERE, "..", "tasks", "manifest.json"), "utf8"));
+  for (const t of manifest.tasks) {
+    check(`${t.name}: \`${t["agent-command"]}\` matches the allowlist`, () => {
+      if (!t["agent-command"]) throw new Error("no agent-command declared — the pre-flight would fall back to verify-command and could pass for the wrong reason");
+      const rule = matchesAllowlist(t["agent-command"]);
+      if (!rule) throw new Error(`no rule in ${JSON.stringify(PREFIX_ALLOWLIST)} matches it, so the hook never fires and this task shapes nothing`);
+    });
+  }
+  check("the prompt actually tells the agent to run the declared agent-command", () => {
+    // Cheap coherence check: a declared command that appears nowhere in the prompt is a claim the
+    // agent was never asked to honor, and the pre-flight would then be validating fiction.
+    const drift = manifest.tasks.filter((t) => {
+      const head = (t["agent-command"] ?? "").split(/\s+/).slice(0, 2).join(" ");
+      return head && !t.prompt.includes(head);
+    });
+    if (drift.length) throw new Error(`prompt does not mention the declared command for: ${drift.map((d) => d.name).join(", ")}`);
+  });
+  check("the allowlist matcher still REJECTS a wrapper script (the detector is not vacuous)", () => {
+    if (matchesAllowlist("node run-checks.mjs")) throw new Error("matchesAllowlist accepted a wrapper script — every check above would pass for the wrong reason");
+    if (matchesAllowlist("./ci.sh")) throw new Error("matchesAllowlist accepted ./ci.sh");
+    if (matchesAllowlist("make test")) throw new Error("matchesAllowlist accepted make");
+  });
+  check("both MCP-recovery tasks are still marked as such", () => {
+    const n = manifest.tasks.filter((t) => t["requires-mcp-recovery"]).length;
+    if (n < 2) throw new Error(`only ${n} task(s) marked requires-mcp-recovery; the roadmap requires >=2`);
+  });
+}
 
 // --- C. the gate must catch a regression ----------------------------------------------------------
 

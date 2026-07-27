@@ -330,10 +330,18 @@ function main() {
   // Pre-flight: warn BEFORE the quota is spent about tasks whose driving command the production
   // allowlist cannot match. Those tasks run both arms identically and measure nothing about
   // shaping — worth knowing at plan time, not after 60 invocations.
+  //
+  // The command checked is `agent-command` — what the PROMPT tells the agent to run — and NOT
+  // `verify-command`. Those are deliberately different since the 2026-07-27 re-aim: the hook only
+  // ever fires for what the agent runs inside the measured session, while the verification script
+  // runs afterwards, outside it, purely as the oracle. Checking the wrong one flagged two tasks
+  // that had already been fixed.
   const unmatched = [];
   for (const task of tasks) {
-    const cmd = task["verify-command"];
-    if (!matchesAllowlist(cmd)) unmatched.push({ task: task.name, command: cmd, requires_mcp_recovery: task["requires-mcp-recovery"] ?? false });
+    // Fall back to verify-command for any task that predates the field, rather than silently
+    // treating a missing declaration as "matches".
+    const cmd = task["agent-command"] ?? task["verify-command"];
+    if (!matchesAllowlist(cmd)) unmatched.push({ task: task.name, command: cmd, declared: task["agent-command"] ? "agent-command" : "verify-command (no agent-command declared)", requires_mcp_recovery: task["requires-mcp-recovery"] ?? false });
   }
   if (unmatched.length) {
     console.log("");

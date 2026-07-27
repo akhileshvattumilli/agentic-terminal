@@ -321,6 +321,39 @@ the allowlist matched. **Any total-command denominator must come from session tr
 from counting store entries — §12 criterion 3b's shaped-command rate especially. The failure hook
 registers *without* a predicate, so failure records are complete, but successes are not.
 
+### 7d. Hook path form — forward slashes are required only for the UNQUOTED form (task 1.10, 2026-07-27)
+
+The standing P0 rule is recorded elsewhere as a blanket statement: *"a backslash path silently never
+fires."* Task 1.10's cross-version runner probed it on its first live run against 2.1.220 and the
+blanket form is **wrong**. The three ways a path can be written into the hook command string are not
+equivalent:
+
+| form in the `command` string | fires on 2.1.220? |
+|---|---|
+| `"C:/…/hook.js"` — quoted, forward slashes (what `mfd init` emits) | **yes** |
+| `"C:\…\hook.js"` — quoted, backslashes | **yes** |
+| `C:\…\hook.js` — unquoted, backslashes | **no** |
+
+The mechanism is ordinary bash quoting, not anything CC does: inside double quotes bash preserves a
+backslash that precedes an ordinary character, so the path survives intact and Windows accepts it.
+Unquoted, the backslashes are consumed as escapes and the path is destroyed.
+
+**`mfd init`'s rule still holds, and for the reason that matters:** `hooks/settings-example.json`
+emits its command **unquoted**, which is the one form that genuinely breaks. Nothing needs to change
+in what we ship.
+
+**What does need narrowing is the wording, in two files this task does not own** — flagged for their
+owners rather than edited here:
+
+- `hooks/settings-example.json` → `_2_forward_slashes_only`
+- `docs/p0-gate.md` line 92 → *"backslash paths die in bash"*
+
+Both state the rule unconditionally. Anyone who reads either and then quotes the path — which is the
+natural thing to do, since a path containing a space *must* be quoted — would conclude backslashes
+are impossible when they are merely inadvisable. The corrected, form-by-form baseline is asserted by
+`bench/verify-cc-versions/checks.mjs` (`forward-slash-hook-path-required`), which now probes all
+three forms rather than one.
+
 ## Probe outcome table
 
 | Probe | Outcome | Branch selected |
