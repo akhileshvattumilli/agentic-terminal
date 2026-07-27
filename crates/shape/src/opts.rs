@@ -50,6 +50,81 @@ pub struct ShapeOpts {
     pub max_shaped_bytes: usize,
 }
 
+impl ShapeProfile {
+    /// Whether truncation must not cut through this class's failure-summary region.
+    ///
+    /// Only `test-runner-failure` says yes, and it is the reason 1.5 exists: a test runner puts
+    /// the one line the agent needs — which assertion failed, and where — in a summary block that
+    /// generic head/tail truncation is perfectly capable of eliding. Task 1.4e reads this.
+    pub fn protects_failure_summary(self) -> bool {
+        matches!(self, ShapeProfile::TestRunnerFailure)
+    }
+
+    /// The class's stable string name, matching `bench/corpus/manifest.json`.
+    ///
+    /// Named here so the corpus, the profile selector and any report all use one spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ShapeProfile::PackageManagerInstall => "package-manager-install",
+            ShapeProfile::ContainerBuild => "container-build",
+            ShapeProfile::TestRunnerFailure => "test-runner-failure",
+            ShapeProfile::VcsLog => "vcs-log",
+            ShapeProfile::CompilerBuildVerbose => "compiler-build-verbose",
+            ShapeProfile::GenericNoisyOther => "generic-noisy-other",
+            ShapeProfile::Generic => "generic",
+        }
+    }
+}
+
+impl ShapeOpts {
+    /// Options tuned for one command class.
+    ///
+    /// Everything is expressed as a method over the frozen fields rather than as new fields:
+    /// `ShapeOpts` was frozen at task 1.3f so three Wave-2 tracks could compile against one
+    /// definition, and adding a member now would break any struct literal built without
+    /// `..Default::default()`. Methods cannot.
+    ///
+    /// The numbers are deliberately conservative and are not tuned — tuning belongs to 1.6 and
+    /// 1.9b, against the frozen corpus, where a change can be measured instead of asserted.
+    pub fn for_profile(profile: ShapeProfile) -> Self {
+        let base = ShapeOpts::default();
+        match profile {
+            // A failing test run is the case where over-eager truncation does real damage, so it
+            // gets the highest bar for touching anything at all.
+            ShapeProfile::TestRunnerFailure => ShapeOpts {
+                profile,
+                line_threshold: 400,
+                byte_threshold: 32 * 1024,
+                ..base
+            },
+            // Logs and container builds are the genuinely repetitive classes, and the ones where
+            // tail-dropping costs least.
+            ShapeProfile::VcsLog | ShapeProfile::ContainerBuild => ShapeOpts {
+                profile,
+                line_threshold: 120,
+                byte_threshold: 8 * 1024,
+                ..base
+            },
+            ShapeProfile::PackageManagerInstall
+            | ShapeProfile::CompilerBuildVerbose
+            | ShapeProfile::GenericNoisyOther => ShapeOpts {
+                profile,
+                line_threshold: 200,
+                byte_threshold: 16 * 1024,
+                ..base
+            },
+            // Deny-by-default: an unrecognized command gets the most conservative treatment, not
+            // the most aggressive.
+            ShapeProfile::Generic => ShapeOpts { profile, ..base },
+        }
+    }
+
+    /// Convenience for 1.4e: does this run have a failure-summary region to protect?
+    pub fn protect_failure_summary(&self) -> bool {
+        self.profile.protects_failure_summary()
+    }
+}
+
 impl Default for ShapeOpts {
     fn default() -> Self {
         // Thresholds carried over from the P0 backstop; 1.5 parameterizes them per profile and
