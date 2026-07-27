@@ -113,7 +113,9 @@ The discipline: **commit first**, then revert one fix at a time, run only the co
 fails **for the right reason** (read the message), then restore.
 
 **Restore from an in-memory or scratchpad copy — never `git checkout --`.** One session destroyed its
-own uncommitted work twice that way and had to rewrite from context.
+own uncommitted work twice that way and had to rewrite from context. The rule covers **every**
+checkout-family command: a later session ran `git checkout-index -f` mid-bite-check and destroyed an
+uncommitted fix the same way (it self-reported; rewritten from context, one cycle lost).
 
 Two failure modes worth naming, because both occurred:
 

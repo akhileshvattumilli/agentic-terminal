@@ -1,10 +1,11 @@
 # Phase 1 — open decisions and known gaps
 
 Everything here was found during the Phase 1 build, deliberately **not** resolved by an agent, and
-routed to the owner. Items 1–3 block a §12 exit-criteria claim. Items 4–10 are recorded gaps with a
-stated position.
+routed to the owner. Items 1–3 block a §12 exit-criteria claim. Items 4–13 are recorded gaps with a
+stated position (7 is resolved, kept for history; 11–13 were added when the 1.7/1.8 leg merged,
+2026-07-27).
 
-Nothing here is a build blocker: 1.7 and 1.8 can proceed without any of it.
+All build tasks (1.0–1.10) are merged. What remains is 1.11 (owner-run dogfood) and these decisions.
 
 ---
 
@@ -110,7 +111,15 @@ Stated in those words in `fit_to_budget`'s doc and `results-1.4e.md`, and pinned
 `a_single_enormous_line_still_passes_through_unshaped` so it stays a known gap rather than a surprise.
 This is the honest user-visible statement now that 1.6 refuses over-budget replies.
 
-### 7. For 1.7: bind markers to the buffer id
+### 7. ~~For 1.7: bind markers to the buffer id~~ — RESOLVED by the 1.7/1.8 leg
+
+Shipped 2026-07-27 (merge `db2a6ee`): every marker Manifold emits is stamped `[manifold:<id>: …]`
+at all four emitting sites (header, stage markers, failure summary, MCP buffer-cap), stamping shares
+one `indent_of` rule with the neutralizer so a forged marker can never acquire a genuine id, and the
+reviewer's forgery battery (column-0, ZWSP, ASCII-indent) confirmed the partition. Kept for the
+history; no action remains.
+
+### 7-old (superseded text)
 
 `[manifold: …]` markers are forgeable. The neutralizer escapes payload lines whose **body** starts with
 the prefix, which closed the column-0, ASCII-indent, SGR-hidden and bare-CR routes — but
@@ -151,19 +160,63 @@ problem and guessing at it would cost precision. Documented as a limitation in `
 The `/gocrazy` run's lessons were appended to `gocrazy-lessons.md`. The `SKILL.md` suggestions table
 still needs to be presented to the owner for **per-row approval** — nothing was applied.
 
+### 11. MCP registration AND deregistration are detect-and-print, not CLI-invoking (owner ratification)
+
+The 1.7/1.8 leg deviated from the roadmap text in both directions, deliberately:
+- `mfd init` inspects `~/.claude.json` read-only and **prints** the exact
+  `claude mcp add --scope user manifold <path>` line (stale path → prints the remove+add pair)
+  instead of the brief's remove-then-add. Rationale: shipping `claude mcp remove` inside an installer
+  violates a standing prohibition (it can delete config/OAuth tokens), and editing `~/.claude.json`
+  directly means a full JSON round-trip of the user's entire CC state to add one key. Idempotence —
+  the stated reason for remove-then-add — is supplied by detection.
+- Symmetrically, `mfd uninstall` **prints** the `claude mcp remove` line rather than running it, so
+  roadmap 1.7(ii) "deregisters **both** the hook and the MCP server" is not satisfied as written.
+
+Ratify the detect-and-print posture for both directions, or order the CLI-invoking version (~15
+lines, implementer sized it). The init-run-twice acceptance test passes either way.
+
+### 12. 1.8's unvalidated remainder (reported, not faked)
+
+- **cargo-dist config never validated**: the tool is not installed and crates.io returned 403 from
+  the dev machine, so `dist init`/`dist plan` never ran. Every key written from documented schema,
+  checked against nothing; `dist/README.md` names the keys most likely wrong.
+- **npm wrapper partly unrun**: no real `npm install` lifecycle, HTTP download path unreachable
+  without a release host, optionalDependencies route never resolved, nothing run on macOS/Linux
+  (including the chmod branch). The offline tar/checksum path IS executed by
+  `npm/test/install-fallback.mjs` — that harness found the GNU-tar drive-colon Windows bug.
+- **Setup timing**: Windows measured (~0.5 s init/uninstall against the 5-min bar); macOS/Linux
+  timings and binary-acquisition time on all three platforms unrun — no number given, deliberately.
+- **Windows code signing**: config wired (commented block), not attempted; six prerequisites listed
+  in `dist/README.md`; long pole is Microsoft org identity validation (days). The 1.0-oh arm-3
+  re-measure against a signed binary is blocked on it — do not quote the existing arm-3 figure as a
+  signed number.
+- **Accepted micro-gap**: a hard crash exactly between a session index's temp-write and rename
+  orphans one `.tmp` file the sweeper never reaps (dot-prefix skip is unconditional). Ruled accepted.
+
+### 13. Two `matcher: "Bash"` groups — unprobed shape, add to the 1.10 watch list
+
+Fixing the empty-Bash-group data-loss residual means: when a user's settings file already holds an
+EMPTY Bash group, `mfd init` leaves it untouched and appends its own group, so the file ends with two
+`matcher: "Bash"` groups under the event. Schema is a list; nothing documents matchers as unique; no
+1.0 probe covered duplicates and it cannot be probed without writing to a real CC config. Failure
+direction if CC dislikes it: hooks don't fire (Manifold looks uninstalled) — fail-open, strictly
+better than deleting user config, and the user's empty group is inert either way. Commented at
+`init.rs:255-262`. **Action: add to 1.10's watch list; spend one minute of a dogfood session
+eyeballing that hooks fire on a config with the duplicate shape.**
+
 ---
 
 ## §12 exit criteria — current standing
 
 | # | Criterion | Standing |
 |---|---|---|
-| 1 | One-line installer + `mfd init` < 5 min on 3 OS | ⏳ 1.8 |
+| 1 | One-line installer + `mfd init` < 5 min on 3 OS | ⏳ built+merged; Windows measured ~0.5 s, macOS/Linux + acquisition unrun, cargo-dist unvalidated (item 12) |
 | 2 | L2 + MCP re-verified on ≥2 CC versions, 0 failures | ⏳ runner built; 1 of 9 scenarios on 1 of 7 cached versions |
 | 3 | Per-class token reduction, zero task-success regression, 100% retention in successful output, detector precision ≥95% | ⏳ blocked by #1, #2, #3 above. Retention is proven for `Generic` only; the "precision" figure is honestly relabelled **fixture-level specificity over a 4-fixture denominator, recall UNMEASURED** |
 | 3b | Real-session net effect over ≥5 dogfood sessions | ⏳ 1.11, owner |
 | 4 | Recovery end-to-end, both ingest branches | ⏳ needs the sweep |
 | 5 | Dogfooded 1–2 weeks, no session-breaking | ⏳ 1.11, owner |
-| 6 | Overhead number published alongside the token win | ⏳ 1.0-oh baseline exists; 1.8 re-measures after signing |
+| 6 | Overhead number published alongside the token win | ⏳ 1.0-oh baseline exists; signed-binary re-measure blocked on signing (item 12) |
 
 **Nothing in Phase 1 is provably complete against §12 yet.** The code is built and reviewed; the
 *evidence* is what remains, and most of it is gated on decisions 1–3.

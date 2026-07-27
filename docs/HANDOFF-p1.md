@@ -7,7 +7,9 @@ pointers. Everything else is in a companion doc you load only when you need it.
 > No git remotes exist. **Never push, never add a remote, never publish.** Committing to local
 > branches is expected and correct.
 
-Last updated: 2026-07-27, after task 1.6 merged.
+Last updated: 2026-07-27, after tasks 1.7 + 1.8 merged (merge `db2a6ee`). **All build tasks are
+done.** What remains is owner work: the decisions in `docs/p1-open-decisions.md` and the 1.11
+dogfood burn-in.
 
 ---
 
@@ -15,10 +17,10 @@ Last updated: 2026-07-27, after task 1.6 merged.
 
 | | |
 |---|---|
-| Integration worktree | `~/agentic-terminal-p1`, branch **`p1-l2-mcp`** @ **`dfe4a78`** |
+| Integration worktree | `~/agentic-terminal-p1`, branch **`p1-l2-mcp`** @ **`db2a6ee`** |
 | Main worktree | `~/agentic-terminal`, branch `master` @ `b2c9077` (roadmap + docs only) |
 | Tree state | clean, no remotes |
-| `cargo test --workspace` | **263 passed / 0 failed** |
+| `cargo test --workspace` | **322 passed / 0 failed** |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
 | `bench/harness/selftest.mjs` | 49/49 |
 | `bench/verify-cc-versions/selftest.mjs` | 76/76 |
@@ -55,37 +57,30 @@ acceptance criteria. Its `- [ ]` checkboxes are **NOT maintained** — use this 
 | 1.9a | Benchmark task curation | ✅ merged |
 | 1.9b | Benchmark harness (built, **not run at scale**) | ✅ merged |
 | 1.10 | Cross-version job (built, 1 of 9 scenarios run) | ✅ merged |
-| **1.7** | **Kill-switch + fail-open + uninstall hardening** | ⏳ **NEXT** |
-| **1.8** | **Production installer + distribution** | ⏳ after 1.7 |
+| 1.7 | Kill-switch + fail-open + uninstall hardening | ✅ merged (`db2a6ee`) |
+| 1.8 | Production installer + distribution | ✅ merged — **with disclosed gaps**: cargo-dist config unvalidated, npm wrapper partly unrun, macOS/Linux timings unrun, signing config-only (see `p1-open-decisions.md` item 12) |
 | 1.11 | Dogfood burn-in | ⏳ **owner only** — 1–2 weeks wall-clock |
 
-All nine leg branches are merged into `p1-l2-mcp` and their worktrees are removable:
-
-```bash
-cd ~/agentic-terminal-p1
-for w in bench fixture mcp orch overhead probe shape-a shape-b truncate; do
-  git worktree remove ~/agentic-terminal-p1-$w
-done
-git worktree prune
-```
+All ten leg worktrees (nine Wave legs + `leg/p1-cli`) are merged and their worktrees removed.
+The CLI track went through three review rounds (HIGH: uninstall deleted a user settings file it did
+not create; MEDIUM: grep-only checksum test — making it executable found a real GNU-tar drive-colon
+Windows bug; MEDIUM residual: empty-Bash-group adoption). Final delta review: APPROVE, zero findings.
 
 ---
 
 ## 3. The next action
 
-**Dispatch the CLI track: 1.7 → 1.8.** They share `crates/mfd/src/main.rs` and
-`crates/mfd/src/hook/post.rs`, so they are one sequential leg, not two parallel ones.
+**Owner work only.**
 
-```bash
-cd ~/agentic-terminal-p1
-git worktree add -b leg/p1-cli ~/agentic-terminal-p1-cli p1-l2-mcp
-```
+1. Decide the items in `docs/p1-open-decisions.md` — 1–3 block any §12 claim; 11 (detect-and-print
+   MCP registration/deregistration) needs explicit ratification; 13 adds a 1.10 watch-list entry.
+2. Run **1.11 dogfood** (1–2 weeks of real sessions, measurement duties per the roadmap task).
+   During it, spend one minute confirming hooks fire on a config carrying the duplicate-Bash-group
+   shape (open-decisions item 13).
+3. Whoever picks up next: the 1.10 watch list in the roadmap should gain item 13's duplicate-matcher
+   entry when it is next edited (the roadmap file is owned by the main worktree's docs).
 
-Then dispatch one implementer subagent pointed at **`docs/briefs/1.7-1.8-cli-track.md`**. Do not
-paste that brief into your own context — hand the subagent the path and let it read the file. That is
-the whole point of the layout (see `docs/agent-workflow.md`).
-
-After 1.7/1.8 merge, the only remaining work is **1.11**, which the owner must run.
+No P2 work starts before §12 clears — and 1.11's outcome is itself a §12 criterion.
 
 ---
 
@@ -94,7 +89,7 @@ After 1.7/1.8 merge, the only remaining work is **1.11**, which the owner must r
 | Doc | Load when |
 |---|---|
 | `docs/agent-workflow.md` | Before dispatching any subagent. The worktree + review + bite-check discipline, and why each rule exists. **Read this once per session.** |
-| `docs/briefs/1.7-1.8-cli-track.md` | Hand the **path** to the implementer. Do not read it yourself. |
+| `docs/briefs/1.7-1.8-cli-track.md` | Historical — the CLI track is merged. Keep as the template for future briefs. |
 | `docs/p1-open-decisions.md` | When the owner is ready to decide, or when writing the §12 gate memo. Ten open items, three of which block a §12 claim. |
 | `docs/roadmap/phase-1-headless-shaping-core.md` | For a task's acceptance criteria. Large (680 lines) — Grep it, don't read it whole. |
 | `docs/l2-payload-contract.md` | For platform behavior on CC 2.1.220. **Do not re-derive or re-litigate these findings.** Grep for the probe id (P1–P7, P4c). |
