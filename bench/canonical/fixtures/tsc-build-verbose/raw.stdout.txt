@@ -1,0 +1,119 @@
+Files:                         52
+Lines of Library:           50310
+Lines of Definitions:           0
+Lines of TypeScript:           17
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45212
+Symbols:                    29493
+Types:                         96
+Instantiations:                 0
+Memory used:               62385K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.02s
+Parse time:                 0.13s
+ResolveLibrary time:        0.02s
+Program time:               0.20s
+Bind time:                  0.04s
+Check time:                 0.01s
+transformTime time:         0.01s
+commentTime time:           0.00s
+I/O Write time:             0.00s
+printTime time:             0.02s
+Emit time:                  0.02s
+Total time:                 0.27s
+Files:                         53
+Lines of Library:           50310
+Lines of Definitions:          12
+Lines of TypeScript:           14
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45232
+Symbols:                    29573
+Types:                        100
+Instantiations:                 2
+Memory used:               71011K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.00s
+Parse time:                 0.00s
+ResolveModule time:         0.00s
+ResolveLibrary time:        0.00s
+Program time:               0.01s
+Bind time:                  0.00s
+Check time:                 0.01s
+transformTime time:         0.00s
+commentTime time:           0.00s
+I/O Write time:             0.00s
+printTime time:             0.01s
+Emit time:                  0.01s
+Total time:                 0.02s
+Files:                         54
+Lines of Library:           50310
+Lines of Definitions:          16
+Lines of TypeScript:           12
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45221
+Symbols:                    29609
+Types:                        118
+Instantiations:                 3
+Memory used:               77596K
+Assignability cache size:       3
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.00s
+Parse time:                 0.00s
+ResolveModule time:         0.00s
+ResolveLibrary time:        0.00s
+Program time:               0.00s
+Bind time:                  0.00s
+Check time:                 0.01s
+transformTime time:         0.00s
+commentTime time:           0.00s
+I/O Write time:             0.00s
+printTime time:             0.01s
+Emit time:                  0.01s
+Total time:                 0.02s
+Projects in scope:                        4
+Projects built:                           3
+Aggregate Files:                        159
+Aggregate Lines of Library:          150930
+Aggregate Lines of Definitions:          28
+Aggregate Lines of TypeScript:           43
+Aggregate Lines of JavaScript:            0
+Aggregate Lines of JSON:                  0
+Aggregate Lines of Other:                 0
+Aggregate Identifiers:               135665
+Aggregate Symbols:                    88675
+Aggregate Types:                        314
+Aggregate Instantiations:                 5
+Aggregate Memory used:               77596K
+Aggregate Assignability cache size:       3
+Aggregate Identity cache size:            0
+Aggregate Subtype cache size:             0
+Aggregate Strict subtype cache size:      0
+Aggregate I/O Read time:              0.02s
+Aggregate Parse time:                 0.13s
+Aggregate ResolveLibrary time:        0.03s
+Aggregate Program time:               0.21s
+Aggregate Bind time:                  0.04s
+Aggregate Check time:                 0.02s
+Aggregate transformTime time:         0.01s
+Aggregate commentTime time:           0.00s
+Aggregate I/O Write time:             0.01s
+Aggregate printTime time:             0.03s
+Aggregate Emit time:                  0.04s
+Aggregate ResolveModule time:         0.00s
+Config file parsing time:             0.01s
+Up-to-date check time:                0.00s
+Build time:                           0.36s

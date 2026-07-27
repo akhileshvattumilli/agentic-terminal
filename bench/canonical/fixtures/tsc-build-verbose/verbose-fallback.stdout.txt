@@ -1,0 +1,18 @@
+2:28:37 AM - Projects in this build: 
+    * pkg-core/tsconfig.json
+    * pkg-utils/tsconfig.json
+    * pkg-app/tsconfig.json
+    * tsconfig.json
+
+2:28:37 AM - Project 'pkg-core/tsconfig.json' is being forcibly rebuilt
+
+2:28:37 AM - Building project 'C:/Users/AUser/AppData/Local/Temp/claude/C--Users-AUser/20b9643f-f200-4465-a960-b5e24c5c5d36/scratchpad/canonical-scratch/ts-project/pkg-core/tsconfig.json'...
+
+2:28:37 AM - Project 'pkg-utils/tsconfig.json' is being forcibly rebuilt
+
+2:28:37 AM - Building project 'C:/Users/AUser/AppData/Local/Temp/claude/C--Users-AUser/20b9643f-f200-4465-a960-b5e24c5c5d36/scratchpad/canonical-scratch/ts-project/pkg-utils/tsconfig.json'...
+
+2:28:37 AM - Project 'pkg-app/tsconfig.json' is being forcibly rebuilt
+
+2:28:37 AM - Building project 'C:/Users/AUser/AppData/Local/Temp/claude/C--Users-AUser/20b9643f-f200-4465-a960-b5e24c5c5d36/scratchpad/canonical-scratch/ts-project/pkg-app/tsconfig.json'...
+

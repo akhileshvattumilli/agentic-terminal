@@ -1,0 +1,10 @@
+{
+  "name": "task2-v2-fixture",
+  "version": "1.0.0",
+  "devDependencies": {
+    "jest": "^29.7.0"
+  },
+  "scripts": {
+    "test": "node run-checks.mjs --report"
+  }
+}

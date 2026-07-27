@@ -1,0 +1,38 @@
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test test_max_of_ok ... ok
+test test_add_ok ... ok
+test test_add_wrong_expectation ... FAILED
+test test_is_even_ok ... ok
+test test_word_count_wrong ... FAILED
+test test_reverse_ok ... ok
+
+failures:
+
+---- test_add_wrong_expectation stdout ----
+
+thread 'test_add_wrong_expectation' (2844) panicked at tests\math_ops.rs:9:5:
+assertion `left == right` failed: MARKER_EARLY expected 5 but add(2,2) is really 4
+  left: 4
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- test_word_count_wrong stdout ----
+
+thread 'test_word_count_wrong' (10440) panicked at tests\math_ops.rs:24:5:
+assertion `left == right` failed: MARKER_LATE expected 5 words but there are really 4
+  left: 4
+ right: 5
+
+
+failures:
+    test_add_wrong_expectation
+    test_word_count_wrong
+
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,52 @@
+{
+  "backend": "@anthropic-ai/tokenizer local (pinned) — PROVISIONAL, rerun with ANTHROPIC_API_KEY for the gate",
+  "pinned_model": null,
+  "date": "2026-07-25",
+  "rows": [
+    {
+      "name": "npm-install",
+      "raw_bytes": 546,
+      "shaped_bytes": 546,
+      "raw_tokens": 131,
+      "shaped_tokens": 131,
+      "net_reduction": 0,
+      "reduced": false
+    },
+    {
+      "name": "pytest-verbose",
+      "raw_bytes": 2869,
+      "shaped_bytes": 2869,
+      "raw_tokens": 796,
+      "shaped_tokens": 796,
+      "net_reduction": 0,
+      "reduced": false
+    },
+    {
+      "name": "docker-build",
+      "raw_bytes": 25234,
+      "shaped_bytes": 12495,
+      "raw_tokens": 11487,
+      "shaped_tokens": 5791,
+      "net_reduction": 5696,
+      "reduced": true
+    },
+    {
+      "name": "git-log-stat",
+      "raw_bytes": 8757,
+      "shaped_bytes": 5020,
+      "raw_tokens": 3188,
+      "shaped_tokens": 1797,
+      "net_reduction": 1391,
+      "reduced": true
+    },
+    {
+      "name": "tsc-build-verbose",
+      "raw_bytes": 4495,
+      "shaped_bytes": 4495,
+      "raw_tokens": 1144,
+      "shaped_tokens": 1144,
+      "net_reduction": 0,
+      "reduced": false
+    }
+  ]
+}

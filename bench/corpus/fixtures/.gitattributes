@@ -1,0 +1,15 @@
+# Byte-evidence fixtures: manifest.json's sha256 values are computed over LF bytes, so on a
+# Windows checkout (core.autocrlf=true) every one of these files hashes differently and
+# check-checksums.mjs fails with 23 EOL-only mismatches. Pin them to LF so the checkout matches
+# the manifest that is already committed -- no manifest regeneration, no content change.
+#
+# Measured 2026-08-05 before adopting this: LF-normalizing these fixtures leaves
+# bench/injected-errors/harness.mjs output BYTE-IDENTICAL (it reads injected-errors/ and benign/,
+# not corpus/), and crates/mfd/tests/profile_1_5.rs -- the only Rust consumer -- reads
+# manifest.json's source-command strings, not fixture bytes, and stays 17/17.
+#
+# Scoped to this directory deliberately. A per-directory attributes file governs only its own
+# subtree, so this cannot reach bench/injected-errors, bench/benign, or any P1 checksum outside
+# the corpus. Third such scoped pin in the repo, after bench/pty-revalidation/ (2.6) and
+# crates/manifoldd/tests/fixtures/casts/ (2.11).
+** -text

@@ -1,0 +1,8 @@
+{
+  "name": "pty-escape-capture",
+  "private": true,
+  "description": "Throwaway capture tool for task 1.4-pre. Not mfd code; does not touch mfd exec. Spawns real commands under a genuine PTY (node-pty / Windows ConPTY) to record the TTY-gated escape sequences (progress bars, spinners, CR-redraws) that pipe-mode captures never see.",
+  "dependencies": {
+    "node-pty": "^1.0.0"
+  }
+}

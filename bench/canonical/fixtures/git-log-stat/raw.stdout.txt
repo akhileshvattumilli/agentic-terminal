@@ -1,0 +1,301 @@
+commit 678e5505458d0cf40134e205aed4454e0eeac45c
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Sun Mar 29 02:48:45 2026 +0700
+
+    Tweaks
+
+ .github/workflows/main.yml              | 11 +++--------
+ benchmark.js                            |  2 +-
+ examples/rainbow.js                     |  6 +++---
+ examples/screenshot.js                  | 12 ++++++------
+ package.json                            |  9 +++++++--
+ readme.md                               |  2 +-
+ source/index.d.ts                       | 20 +++++++++++++-------
+ source/index.js                         | 32 ++++++++++++++++++--------------
+ source/vendor/ansi-styles/index.js      |  4 ++--
+ source/vendor/supports-color/browser.js |  5 ++---
+ source/vendor/supports-color/index.js   |  4 ++--
+ test/instance.js                        |  2 +-
+ 12 files changed, 59 insertions(+), 50 deletions(-)
+
+commit aa06bb5ac3f14df9fda8cfb54274dfc165ddfdef
+Author: Mohamed Hamed <79021260+mdhamed238@users.noreply.github.com>
+Date:   Tue Jan 27 07:30:36 2026 +0100
+
+    Fix typos (#664)
+
+ readme.md | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+commit 51557784b829c87ff8d138206598764f2eb957b1
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Mon Sep 8 21:47:34 2025 +0700
+
+    5.6.2
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 5c91505e184aff4609c0a7fb235770c2f71db4a3
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Sun Aug 17 14:26:22 2025 +0700
+
+    5.6.0
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit a8f5bf7a6733b1e2a356d5cccea6a45d80cf16c7
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Sun Aug 17 14:25:09 2025 +0700
+
+    Make WezTerm terminal use true color
+
+ source/vendor/supports-color/index.js | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+commit 67db246ae0a2bbcc57c190d641c5d767e5275160
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Mon Aug 4 01:17:43 2025 +0200
+
+    5.5.0
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 79ee2d386c58ae3863c28a01f5f86b04c78adfc1
+Author: Brice <59537185+rhodes-b@users.noreply.github.com>
+Date:   Sun Aug 3 18:14:54 2025 -0500
+
+    Make Ghostty terminal use true color (#653)
+
+ source/vendor/supports-color/index.js | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+commit 5dbc1e2633f3874f43c144fa4919934bc934c495
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Sat Dec 21 18:04:25 2024 +0100
+
+    5.4.1
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 4ebb62d1ca70c122674558a88932ddf6545fe9ef
+Author: Edwin Kofler <edwin@kofler.dev>
+Date:   Sat Dec 21 09:01:49 2024 -0800
+
+    Fix `navigator` not defined `ReferenceError` (#642)
+
+ source/vendor/supports-color/browser.js | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+commit fc809b686d5048d56fec3a5d96d1ad57dee193bf
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Wed Dec 18 19:10:23 2024 +0100
+
+    Readme tweak
+
+ readme.md | 2 ++
+ 1 file changed, 2 insertions(+)
+
+commit 83acfcf8cb17437b63beceb027180399da74f0a7
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Wed Dec 18 18:59:38 2024 +0100
+
+    5.4.0
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit f8381204fb096207074089f5ab265fffff6bc341
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Wed Dec 18 18:57:37 2024 +0100
+
+    Update `CIRCLECI` environments to return level 3 color support
+    
+    https://github.com/chalk/supports-color/commit/89a52f4a8e3f7606c27810a8f182394d333a844f
+
+ source/vendor/supports-color/index.js | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+commit 4a10354857ba6d7932dad5fa6ef2e021c4ed47fb
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Tue Aug 13 14:49:54 2024 +0200
+
+    Add FAQ to readme
+
+ readme.md | 25 +++++++++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+
+commit 77126fba1328bb1b5524c45164d0a44074d5179d
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Sat Nov 11 19:54:30 2023 +0700
+
+    Meta tweaks
+
+ .github/workflows/main.yml |  4 ++--
+ examples/rainbow.js        |  2 +-
+ package.json               |  4 ++--
+ readme.md                  | 42 ------------------------------------------
+ source/index.d.ts          |  7 ++++++-
+ source/index.test-d.ts     | 21 ++++++++++++++++++---
+ 6 files changed, 29 insertions(+), 51 deletions(-)
+
+commit 795273f17a94329c7a46247d8277f9afc2f0a6d9
+Author: Lightner <79603731+LightnerDev@users.noreply.github.com>
+Date:   Fri Jul 5 05:41:35 2024 -0500
+
+    Update dependents number in readme (#629)
+
+ readme.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 386909ee0bfe4346d04e3eeba712f0db597c038d
+Author: Richie Bendall <richiebendall@gmail.com>
+Date:   Sat Jan 20 03:36:11 2024 +1300
+
+    Tweak example (#623)
+
+ examples/rainbow.js | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 2db3c7701ec87a1d88b3c636dd46d3d985304bce
+Author: Edwin Kofler <edwin@kofler.dev>
+Date:   Fri Jan 5 17:08:07 2024 -0800
+
+    Remove .replit file (#622)
+
+ .replit | 2 --
+ 1 file changed, 2 deletions(-)
+
+commit f7b29ae8ef4fd2048e08aa361778d290ed10ce7a
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Wed Aug 16 12:14:40 2023 +0200
+
+    Remove repl.it badge
+    
+    Fixes #587
+
+ readme.md | 1 -
+ 1 file changed, 1 deletion(-)
+
+commit f399cd0ff69841e88cca89d43a49f1cc9ba2efd5
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Thu Jun 29 14:45:41 2023 +0200
+
+    Meta tweaks
+
+ readme.md | 8 --------
+ 1 file changed, 8 deletions(-)
+
+commit 72c742d4716b1f94bb24bbda86d96fbb247ca646
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Thu Jun 29 12:56:55 2023 +0200
+
+    5.3.0
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 5aafc0af74d06c89a2a4567aaf9d84d44af4a3aa
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Thu Jun 29 12:52:59 2023 +0200
+
+    Add `sideEffects` field to package.json
+    
+    Fixes #585
+
+ package.json | 1 +
+ 1 file changed, 1 insertion(+)
+
+commit df0e69df5129a5e19acc7ae0199319a104d0e6cc
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Thu Jun 29 12:49:29 2023 +0200
+
+    Fix CI
+
+ package.json                            | 3 ++-
+ source/vendor/supports-color/browser.js | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+commit 29b856959f4bee5a514c7ed48a1f6879686eadf2
+Author: silverwind <me@silverwind.io>
+Date:   Thu Jun 29 12:47:28 2023 +0200
+
+    Update `supports-color` to 9.4.0 (#603)
+    
+    Co-authored-by: Sindre Sorhus <sindresorhus@gmail.com>
+
+ source/vendor/supports-color/browser.js | 2 +-
+ source/vendor/supports-color/index.js   | 3 ++-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+commit a370f468a43999e4397094ff5c3d17aadcc4860e
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Thu Dec 8 19:46:06 2022 +0100
+
+    5.2.0
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 7443e9faa05b470a8a53850c2ded16fa0810a407
+Author: idanran <96647698+idanran@users.noreply.github.com>
+Date:   Fri Dec 9 02:43:43 2022 +0800
+
+    Update `supports-color` dependency (#579)
+
+ source/vendor/supports-color/browser.js | 27 +++++++++++++++++++--------
+ source/vendor/supports-color/index.d.ts | 12 ++++++------
+ source/vendor/supports-color/index.js   | 21 +++++++++++++++------
+ 3 files changed, 40 insertions(+), 20 deletions(-)
+
+commit a027e3c1e0fa8dcd850e20b7a99e73a5278e8f9a
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Thu Nov 17 01:56:01 2022 +0700
+
+    Minor tweaks
+
+ .github/workflows/main.yml            |  1 -
+ examples/rainbow.js                   |  8 +++-----
+ package.json                          |  2 +-
+ readme.md                             | 12 ------------
+ source/vendor/supports-color/index.js |  7 +++++--
+ 5 files changed, 9 insertions(+), 21 deletions(-)
+
+commit 79c56dfc1ea57b6762984aac86ab89acd6a9bc2c
+Author: LitoMore <LitoMore@users.noreply.github.com>
+Date:   Mon Oct 31 00:54:53 2022 +0800
+
+    Update Replit badge (#576)
+
+ readme.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit c3d14f9ea81713a05d834434027a35de14c17751
+Author: Daniel Li <dan@danyll.com>
+Date:   Thu Oct 20 03:29:51 2022 -0700
+
+    Update link to Truecolor in the readme (#573)
+
+ readme.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit 158bf4429ee5c40fd23d45b7d43e5cbbbdf6795e
+Author: Sindre Sorhus <sindresorhus@gmail.com>
+Date:   Wed Oct 12 23:31:43 2022 +0700
+
+    5.1.2
+
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+commit a34bcf63273cd94da041b9507ce57f0f3fd1e89e
+Author: LitoMore <LitoMore@users.noreply.github.com>
+Date:   Thu Oct 13 00:30:36 2022 +0800
+
+    Fix exported styles names (#569)
+
+ source/vendor/ansi-styles/index.js | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)

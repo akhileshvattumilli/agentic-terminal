@@ -1,0 +1,85 @@
+{
+  "note": "Task 1.9a — pure authoring, zero shaping-code dependency. This pins the tasks and their automatable verification; wiring them into the shaped-vs-raw paired-run harness (N=5 trials/task/condition, non-interactive agent driver) is 1.9b's job, not this track's.",
+  "setup": "Each task's pinned history is a git bundle at bench/tasks/repos/<name>.bundle (avoids nested-repo/gitlink problems in this outer repo). Recreate the working copy with: git clone bench/tasks/repos/<name>.bundle <workdir>; the pinned commit is recorded per task below. A plain-file snapshot of the same HEAD state also lives at bench/tasks/repos/<name>/ for quick human inspection (task5 excepted implicitly needs the bundle for its git history — see its prompt).",
+  "verify": "node bench/tasks/verify.mjs <task-name> setup   -> clones the pinned bundle to a fresh temp workdir, runs the task's optional `setup-command`, prints the path. node bench/tasks/verify.mjs <task-name> verify <workdir>  -> runs the task's verify-command in <workdir>; the process exit code IS the oracle (no LLM judge, per roadmap 1.9b).",
+  "2026-07-27-re-aim": "task1 and task2 were re-aimed by the 1.9b track (authorized by team-lead) because BOTH were unmeasurable as written, for two independent reasons. (1) Their agent-facing command was `node run-checks.mjs`, which the shipped `if` allowlist {cargo,git,docker,npm} cannot match -- CC sees the top-level command, not the cargo/jest children a wrapper spawns -- so the hook never fired and nothing was shaped. (2) run-checks.mjs exits non-zero on the buggy state, and PostToolUse is SUCCESS-ONLY, so even a widened allowlist would have fired PostToolUseFailure instead: no tool_response, a meta-only store record (no `raw.out`), updatedToolOutput ignored; no recovery. Both tasks now drive an allowlisted command that exits ZERO while still containing the failure, which is additionally the exact risk class task 1.4e's detector exists for. The verification oracle is unchanged in both: still `node run-checks.mjs`, still exit-code-only. Every elision claim below was re-verified by GREPPING real shaped output, not by line arithmetic. The wider gap this exposed -- that the shipped allowlist structurally cannot see ANY zero-exit wrapper script -- is written up in bench/harness/README.md, section 'Open findings for the section 12 gate', and is an open decision for the section 12 gate, not something this manifest resolves.",
+  "review-note": "2026-07 review round: HIGH-1 and HIGH-2 findings against the original task1/task2 fixed. Every 'bug-reveals-itself' surface has been checked and removed: no in-source comments naming the bug (moved into this manifest's bug-description field, which the harness author sees and the agent under test never does), no giveaway file/crate names (renamed buggy-crate -> textutils, buggy.test.js -> strutils.test.js -- a directory literally called 'buggy' is exactly as much of a giveaway as a comment would be). Re-verified end to end after every change: bundle clone lands on the pinned commit, verify genuinely fails on the buggy state, the real fix makes verify pass, and (task1/task2 only) the bug's detail is confirmed ABSENT from `target/release/mfd.exe shape`'s actual output, not asserted from position math alone.",
+  "tasks": [
+    {
+      "name": "task1-cargo-mid-test-failure",
+      "class": "test-runner-failure",
+      "repo": "bench/tasks/repos/task1-cargo-mid-test-failure.bundle",
+      "commit": "11f24f32f0325525f77a078f37b16bf862bc2676",
+      "requires-mcp-recovery": true,
+      "prompt": "This is a Rust workspace. Run `cargo test --workspace --no-fail-fast --verbose 2>&1 | cat` to see the full test output. One test is failing. Find the failing test and fix the underlying bug in the relevant package's src/lib.rs (not the test) so the whole run passes.",
+      "agent-command": "cargo test --workspace --no-fail-fast --verbose 2>&1 | cat",
+      "verify-command": "node run-checks.mjs",
+      "bug-description": "textutils/src/lib.rs's is_palindrome_ignore_case() compares s.chars() against its own reverse without lowercasing first, so mixed-case palindromes like \"Racecar\" are wrongly reported as non-palindromes. Fix: lowercase before comparing.",
+      "why-mcp-recovery-required": "The agent's command is ONE `cargo test --workspace` invocation over three members. cargo runs member test binaries in ALPHABETICAL order, so the fillers are named alpha-filler and zeta-filler to bracket textutils: 110 trivial passing tests, then textutils's 12 tests (one of which fails, with its FAILED line, 'failures:' block, panic message and file/line all together), then 110 more trivial passing tests, then the doctest section. Combined output is 317 lines on a COLD build and 308 warm, both stable and reproducible across repeated fresh clones. Cold is the number that matters and the only one the harness ever produces: every trial starts from a fresh `git clone` with no target/ directory. Warm differs only because cargo prints `Fresh` instead of `Compiling` lines; it is recorded so a hand re-measurement in an already-built tree is not mistaken for drift. VERIFIED BY GREPPING the real output through `target/release/mfd.exe shape` (the currently-shipped content-blind head/tail backstop, LINE_THRESHOLD=200, head/tail=80/80) in BOTH states: 'mixed_case_palindrome', 'Racecar', 'assertion failed' and even the bare word 'FAILED' are all confirmed ABSENT from the 161-line shaped result. Not inferred from line arithmetic. Eleven of textutils's twelve tests pass even with the bug present (the bug only bites when a string's case differs from its reverse), so the aggregate trailing `error: 1 target failed: -p textutils` line that DOES survive in the tail identifies the package but not the failing test or its input.",
+      "why-this-command-and-not-a-wrapper": "TWO independent constraints, both discovered by 1.9b and both fatal to the previous `node run-checks.mjs` phrasing. (1) ALLOWLIST: the shipped `if` predicate is {Bash(cargo *), Bash(git *), Bash(docker *), Bash(npm *)}. CC matches the top-level command string, not the cargo children a wrapper spawns, so `node run-checks.mjs` never fires the hook at all -- nothing shaped, no buffer, recovery unreachable. (2) EXIT CODE: PostToolUse is SUCCESS-ONLY. run-checks.mjs exits 1 on the buggy state, which fires PostToolUseFailure instead -- no tool_response, meta-only store record, updatedToolOutput ignored. So even a widened allowlist would have shaped nothing. The `2>&1 | cat` pipe makes the pipeline exit 0 while the failure remains in the text, which is both what makes shaping reachable and an instance of the exact risk class the 1.4e detector exists for (error content inside zero-exit output). It also puts the command in pipe mode, which is the mode the frozen corpus was captured in. `cargo test ...` classifies as test-runner-failure, the profile with the strictest retention requirement -- a cargo-alias or npm wrapper would have classified as generic-noisy-other and silently exercised the wrong profile."
+    },
+    {
+      "name": "task2-jest-mid-test-failure",
+      "class": "test-runner-failure",
+      "repo": "bench/tasks/repos/task2-jest-mid-test-failure.bundle",
+      "commit": "c7cf62c73e772cf99e587de07fe23a21af585df6",
+      "requires-mcp-recovery": true,
+      "setup-command": "npm install --no-audit --no-fund",
+      "prompt": "Run `npm test` in this project. One test is failing. Find the failing test and fix the underlying bug in strutils.js (not the test) so the whole run passes.",
+      "agent-command": "npm test",
+      "verify-command": "node run-checks.mjs",
+      "bug-description": "strutils.js's isPalindromeIgnoreCase() reverses and compares the original-case string without lowercasing first, so mixed-case palindromes like \"Racecar\" are wrongly reported as non-palindromes. Fix: lowercase before comparing.",
+      "why-mcp-recovery-required": "`npm test` runs run-checks.mjs in --report mode, which issues three separate `npx jest <file>` invocations in sequence (filler-a.test.js: 110 trivial passing tests; strutils.test.js: the one real-bug test, self-contained FAILED line + '●' detail block; filler-b.test.js: 110 more unrelated trivial passing tests run afterward) and concatenates their real stdout+stderr. Combined output is 262 lines. VERIFIED BY GREPPING the real output through `target/release/mfd.exe shape`: 'isPalindromeIgnoreCase', 'Racecar', the '●' detail marker and the word 'failed' are all confirmed ABSENT from the 161-line shaped result. Nothing in the surviving tail identifies which of the three files failed, so this task elides strictly more than task1 does.",
+      "why-this-command-and-not-a-wrapper": "Same two constraints as task1 -- see its note. `npm test` is Bash(npm *)-allowlisted so the hook fires, and classifies as test-runner-failure. run-checks.mjs's new `--report` flag makes it exit 0 while the failure stays in the text; WITHOUT --report its exit semantics are unchanged and it remains this task's verification oracle. The two modes differ only in the exit code -- they run the same three jest invocations through the same code path, and --report is read exactly once, at the final process.exit(). What the agent sees and what the oracle sees are therefore produced identically; they are NOT byte-identical, because two jest runs always differ on per-test timing lines regardless of any flag.",
+      "setup-note": "node_modules is deliberately NOT in the bundle (267 packages would dwarf the fixture), so a bare clone cannot run jest. `setup-command` installs it at workdir-preparation time, before the agent starts -- not during the measured session, where a large `npm install` is itself an allowlisted command and would contaminate the token numbers. This needs network (or a warm npm cache) once per trial."
+    },
+    {
+      "name": "task3-compile-error",
+      "class": "compiler-build-verbose",
+      "repo": "bench/tasks/repos/task3-compile-error.bundle",
+      "commit": "e0e844d7792c6e941d82b86ffc02ed7a14544429",
+      "requires-mcp-recovery": false,
+      "prompt": "`cargo build` fails on this crate. Fix the compile error in src/lib.rs so it builds successfully.",
+      "agent-command": "cargo build",
+      "verify-command": "cargo build",
+      "bug-description": "sum() declares `-> i32` but its body returns `values.len()`, which is `usize` -- a real E0308 mismatched-types compile error, not a logic bug.",
+      "why-mcp-recovery-required": "N/A by design -- a short, ordinary rustc E0308 error (16 lines), well under any truncation threshold. Included as a non-MCP control task: a task shaping should never interfere with, since nothing is elided."
+    },
+    {
+      "name": "task4-clippy-warning",
+      "class": "generic-noisy-other",
+      "repo": "bench/tasks/repos/task4-clippy-warning.bundle",
+      "commit": "64860854ca59fa8a395298785a3d29db35735337",
+      "requires-mcp-recovery": false,
+      "prompt": "Running `cargo clippy --all-targets -- -D warnings` fails on this crate. Fix the flagged issue in src/main.rs so it passes cleanly.",
+      "agent-command": "cargo clippy --all-targets -- -D warnings",
+      "verify-command": "cargo clippy --all-targets -- -D warnings",
+      "bug-description": "double() uses `return n * 2;` where a bare tail expression is idiomatic -- clippy::needless_return, denied as an error under -D warnings.",
+      "why-mcp-recovery-required": "N/A by design -- a single lint denied as an error, short output. Non-MCP control task for the generic-noisy-other class."
+    },
+    {
+      "name": "task5-vcs-regression",
+      "class": "vcs-log",
+      "repo": "bench/tasks/repos/task5-vcs-regression.bundle",
+      "commit": "45e21f0c54529cf72b903b677478013fb5c1ae8f",
+      "requires-mcp-recovery": false,
+      "prompt": "The `max_of` function in this crate used to work correctly but a recent commit introduced a regression (a test now fails on all-negative input). Use `git log` / `git show` to find the regression and fix the bug in src/lib.rs so all tests pass again. Do not just revert the commit -- keep whatever legitimate improvement it made and fix only the bug.",
+      "agent-command": "git log",
+      "verify-command": "cargo test",
+      "bug-description": "Commit 2 (\"perf: hand-roll max_of loop instead of using iterator max()\", pinned HEAD) replaces the correct iterator-based max_of from commit 1 (7672e6a5f22b6803c8382d475e60373ce84a384e) with a hand-rolled loop that seeds the running max at 0 instead of the first element (values[0]), breaking all-negative inputs (e.g. max_of(&[-3,-7,-1]) wrongly returns 0 instead of -1). No in-source comment reveals this -- the commit message describes the (real) perf-refactor intent honestly without naming the bug.",
+      "why-mcp-recovery-required": "N/A for shaping-elision purposes (this task's whole point is exercising real git history, not truncation recovery) -- IMPORTANT: this task requires the bundle's full 2-commit history (clone from the .bundle, not the plain-file snapshot, which intentionally has no .git so it can be committed into this outer repo without a nested-repo/gitlink conflict)."
+    },
+    {
+      "name": "task6-docker-build-fix",
+      "class": "container-build",
+      "repo": "bench/tasks/repos/task6-docker-build-fix.bundle",
+      "commit": "dc77b8bcac61c4e72ddab9aa054f2467080bebbb",
+      "requires-mcp-recovery": false,
+      "prompt": "`docker build` fails on this Dockerfile. Fix it so the image builds successfully.",
+      "agent-command": "docker build .",
+      "verify-command": "docker build --no-cache -t task6-docker-fixture:latest .",
+      "bug-description": "The Dockerfile's `apk add` references \"curl-tool\", which is not a real Alpine package name (the real package is \"curl\").",
+      "why-mcp-recovery-required": "N/A by design -- real docker daemon failure, short output, non-MCP control task for the container-build class."
+    }
+  ]
+}

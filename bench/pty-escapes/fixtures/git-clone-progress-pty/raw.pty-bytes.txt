@@ -1,0 +1,7 @@
+[?9001h[?1004h[?25l[2J[m[HCloning into 'C:/Users/AUser/AppData/Local/Temp/pty-chalk-clone'...
+]0;C:\WINDOWS\SYSTEM32\cmd.exe[?25hremote: Enumerating objects: 240, done.[K
+remote: Counting objects: 100% (240/240), done.[K
+remote: Compressing objects: 100% (147/147), done.[K
+Receiving objects:   0% (1/240)Receiving objects:  55% (132/240)Receiving objects:  56% (135/240)Receiving objects:  57% (137/240)remote: Total 240 (delta 128), reused 156 (delta 85), pack-reused 0 (from 0)[K
+Receiving objects: 100% (240/240), 338.65 KiB | 2.87 MiB/s, done.
+Resolving deltas: 100% (128/128), done.
