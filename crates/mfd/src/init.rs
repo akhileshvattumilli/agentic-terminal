@@ -9,7 +9,7 @@
 //! business editing the repositories it observes. So the hook registration goes in
 //! `<config>/settings.json` and the MCP registration in `~/.claude.json`, both user-scope, and
 //! there is no code path here that writes a `.claude/settings.json` or `.mcp.json` under a
-//! project. `mfd_init_never_writes_project_local_config` asserts it.
+//! project. `init_never_writes_project_local_config` asserts it.
 //!
 //! # The registration shape is a probe result, not a preference
 //!
@@ -200,7 +200,14 @@ pub fn hook_entries(command: &str) -> (Value, Value) {
 ///
 /// Removing first is what supplies idempotence: a second `init` cannot append a duplicate, and a
 /// re-init after the binary moved replaces the stale path rather than racing it.
-fn merge_hooks(doc: &mut Value, command: &str) {
+///
+/// Refuses rather than overwrites when the document's shape is not what the schema says. `hooks`
+/// that is not an object, or an event key that is not an array, is configuration this code does
+/// not understand — and the posture everywhere else in this file, and in the hook path, is that
+/// anything unrecognized is left alone. Silently replacing it would discard whatever the user
+/// meant by it, which is the same failure the empty-array bug above produced by a different
+/// route.
+fn merge_hooks(doc: &mut Value, command: &str) -> Result<(), String> {
     strip_hooks(doc);
     let (success, failure) = hook_entries(command);
 
@@ -209,15 +216,20 @@ fn merge_hooks(doc: &mut Value, command: &str) {
         .entry("hooks")
         .or_insert_with(|| Value::Object(Map::new()));
     if !hooks.is_object() {
-        *hooks = Value::Object(Map::new());
+        return Err(format!(
+            "`hooks` is {}, not an object; refusing to replace it",
+            kind_of(hooks)
+        ));
     }
     let hooks = hooks.as_object_mut().unwrap();
 
     for (event, ours) in [("PostToolUse", success), ("PostToolUseFailure", failure)] {
         let list = hooks.entry(event).or_insert_with(|| Value::Array(Vec::new()));
         let Some(list) = list.as_array_mut() else {
-            *list = ours;
-            continue;
+            return Err(format!(
+                "`hooks.{event}` is {}, not an array; refusing to replace it",
+                kind_of(list)
+            ));
         };
         // Reuse the user's existing `Bash` matcher group if there is one, so their other Bash
         // hooks keep firing from the same group rather than being split across two.
@@ -235,13 +247,48 @@ fn merge_hooks(doc: &mut Value, command: &str) {
             None => list.push(ours_group),
         }
     }
+    Ok(())
 }
 
-/// Remove every Manifold hook entry from `doc`, and any container the removal empties.
+/// A JSON value's type name, for a refusal message that tells the user what we found.
+fn kind_of(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    }
+}
+
+/// Remove every Manifold hook entry from `doc`, plus **only the containers this call emptied**.
 ///
-/// Pruning the empties is what makes uninstall diff-clean rather than merely inert: an install
-/// that leaves `"hooks": {"PostToolUse": [{"matcher": "Bash", "hooks": []}]}` behind has not
-/// uninstalled, it has left a fossil. Returns the number of entries removed.
+/// Returns the number of entries removed.
+///
+/// # "Emptied by us", not "empty"
+///
+/// The distinction is the whole function, and getting it wrong destroys user configuration.
+///
+/// An earlier revision purged every empty array under `hooks`, then removed `hooks` if that left
+/// it bare — which is fine when the only empty arrays are ones we just created, and catastrophic
+/// otherwise. A settings file containing nothing but `{"hooks": {"PreToolUse": [], "Stop": []}}`
+/// has no Manifold entries at all, yet `mfd uninstall` reported "no Manifold hooks were
+/// registered" and **deleted the file**: the purge dropped both of the user's keys, `hooks` went
+/// empty, `hooks` was removed, the document became `{}`, and the empty-document rule then removed
+/// it from disk. `mfd init` had the same bug in the other direction, silently dropping
+/// `"PreToolUse": []` on the way in and never restoring it — a literal violation of the
+/// diff-clean claim.
+///
+/// So every removal below is conditioned on this call having taken something out of that exact
+/// container:
+///
+/// - a matcher group is dropped only if we removed an entry from it **and** that left it empty;
+/// - an event key is dropped only if we removed something under it **and** that left it empty;
+/// - `hooks` is dropped only if we removed something at all **and** that left it empty.
+///
+/// A user's empty array is left exactly where it was found. It is theirs, it costs nothing, and
+/// an uninstaller does not get to tidy it.
 fn strip_hooks(doc: &mut Value) -> usize {
     let Some(root) = doc.as_object_mut() else {
         return 0;
@@ -250,29 +297,35 @@ fn strip_hooks(doc: &mut Value) -> usize {
         return 0;
     };
     let mut removed = 0;
+    let mut emptied_events: Vec<String> = Vec::new();
 
     for event in ["PostToolUse", "PostToolUseFailure"] {
         let Some(list) = hooks.get_mut(event).and_then(Value::as_array_mut) else {
             continue;
         };
-        for group in list.iter_mut() {
-            if let Some(entries) = group.get_mut("hooks").and_then(Value::as_array_mut) {
-                let before = entries.len();
-                entries.retain(|e| !is_manifold_hook(e));
-                removed += before - entries.len();
-            }
-        }
-        // A matcher group whose only reason to exist was ours goes too.
-        list.retain(|g| {
-            g.get("hooks")
-                .and_then(Value::as_array)
-                .map(|h| !h.is_empty())
-                .unwrap_or(true)
+        let mut removed_here = 0;
+        list.retain_mut(|group| {
+            let Some(entries) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
+                return true;
+            };
+            let before = entries.len();
+            entries.retain(|e| !is_manifold_hook(e));
+            let took = before - entries.len();
+            removed_here += took;
+            // Keep the group unless THIS call is what emptied it. A group that arrived empty
+            // stays: we did not put it there and it is not ours to remove.
+            !(took > 0 && entries.is_empty())
         });
+        removed += removed_here;
+        if removed_here > 0 && list.is_empty() {
+            emptied_events.push(event.to_string());
+        }
     }
-    hooks.retain(|_, v| !v.as_array().map(|a| a.is_empty()).unwrap_or(false));
-    let hooks_empty = hooks.is_empty();
-    if hooks_empty {
+
+    for event in emptied_events {
+        hooks.remove(&event);
+    }
+    if removed > 0 && hooks.is_empty() {
         root.remove("hooks");
     }
     removed
@@ -389,7 +442,12 @@ pub fn init(exe: &Path) -> io::Result<Report> {
             format!("{} is not a JSON object; refusing to overwrite it", settings.display()),
         ));
     }
-    merge_hooks(&mut doc, &command);
+    merge_hooks(&mut doc, &command).map_err(|why| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{}: {why}", settings.display()),
+        )
+    })?;
     let wrote = write_if_changed(&settings, &doc)?;
     report.say(format!(
         "{} {}",
@@ -445,7 +503,7 @@ pub fn uninstall() -> io::Result<Report> {
 
     let mut doc = read_doc(&settings)?;
     let removed = strip_hooks(&mut doc);
-    let wrote = write_if_changed(&settings, &doc)?;
+    write_if_changed(&settings, &doc)?;
 
     if removed == 0 {
         report.say(format!("no Manifold hooks were registered in {}", show(&settings)));
@@ -456,10 +514,17 @@ pub fn uninstall() -> io::Result<Report> {
             show(&settings)
         ));
     }
-    // A settings file that now holds nothing at all is one this install created. Leaving an empty
-    // `{}` behind is the fossil that "reverts diff-clean" exists to forbid; an empty settings file
-    // configures nothing, so removing it changes no behaviour.
-    if wrote && doc.as_object().map(Map::is_empty).unwrap_or(false) {
+    // Removed only when the file is PROVABLY all-Manifold: this call took something out, and what
+    // it took out was everything there was. `removed > 0` is the load-bearing half and it is not
+    // redundant with the emptiness check — a file that was already `{}`, or that held only the
+    // user's own empty arrays, reaches this line with an empty document and **must survive**.
+    // That is the shape of the bug this condition was added to fix: uninstall printed "no Manifold
+    // hooks were registered" and then deleted the user's file.
+    //
+    // The no-fossil property is therefore scoped, deliberately: it applies to a file this install
+    // created and nothing else. Leaving a user's near-empty file in place is a strictly better
+    // error than deleting configuration we did not write.
+    if removed > 0 && doc.as_object().map(Map::is_empty).unwrap_or(false) {
         fs::remove_file(&settings)?;
         report.say(format!("removed {} (it held nothing else)", show(&settings)));
     }
@@ -552,9 +617,9 @@ mod tests {
     #[test]
     fn merging_twice_yields_exactly_one_registration() {
         let mut doc = json!({});
-        merge_hooks(&mut doc, "/x/mfd hook post");
+        merge_hooks(&mut doc, "/x/mfd hook post").unwrap();
         let once = doc.clone();
-        merge_hooks(&mut doc, "/x/mfd hook post");
+        merge_hooks(&mut doc, "/x/mfd hook post").unwrap();
         assert_eq!(doc, once, "a second merge duplicated the registration");
     }
 
@@ -578,7 +643,7 @@ mod tests {
         });
 
         let mut doc = original.clone();
-        merge_hooks(&mut doc, "/x/mfd hook post");
+        merge_hooks(&mut doc, "/x/mfd hook post").unwrap();
         // Their hooks are still there, in the same group.
         let bash_group = &doc["hooks"]["PostToolUse"][0];
         assert_eq!(bash_group["hooks"][0]["command"], "/usr/local/bin/their-logger");
@@ -594,7 +659,7 @@ mod tests {
     #[test]
     fn stripping_the_only_hooks_removes_the_containers_too() {
         let mut doc = json!({ "model": "opus" });
-        merge_hooks(&mut doc, "/x/mfd hook post");
+        merge_hooks(&mut doc, "/x/mfd hook post").unwrap();
         assert!(doc.get("hooks").is_some());
         let removed = strip_hooks(&mut doc);
         assert_eq!(removed, IF_PREFIXES.len() + 1);
@@ -607,8 +672,8 @@ mod tests {
     #[test]
     fn a_registration_from_a_moved_binary_is_still_recognized_as_ours() {
         let mut doc = json!({});
-        merge_hooks(&mut doc, "/old/path/mfd hook post");
-        merge_hooks(&mut doc, "/new/path/mfd hook post");
+        merge_hooks(&mut doc, "/old/path/mfd hook post").unwrap();
+        merge_hooks(&mut doc, "/new/path/mfd hook post").unwrap();
         let entries = doc["hooks"]["PostToolUse"][0]["hooks"].as_array().unwrap();
         assert_eq!(entries.len(), IF_PREFIXES.len(), "the stale path was left behind: {entries:#?}");
         assert_eq!(entries[0]["command"], "/new/path/mfd hook post");

@@ -361,6 +361,138 @@ fn uninstall_does_not_reformat_a_differently_indented_file() {
     );
 }
 
+// ---------------------------------------------------------------------------------------------
+// the empty-array regression: a user's own empty containers are not ours to tidy
+// ---------------------------------------------------------------------------------------------
+//
+// Reproduced before it was fixed. A settings file holding nothing but
+// `{"hooks": {"PreToolUse": [], "Stop": []}}` has no Manifold entries at all, yet `mfd uninstall`
+// printed "no Manifold hooks were registered in …" and then DELETED the file: an empty-array purge
+// dropped both of the user's keys, `hooks` went empty, `hooks` was removed, the document became
+// `{}`, and the empty-document rule removed it from disk. `mfd init` had the mirror bug, silently
+// dropping `"PreToolUse": []` on the way in and never restoring it.
+//
+// No fixture in the suite carried a pre-existing empty array, which is exactly why the bug was
+// invisible: every empty container the tests had ever seen was one Manifold had just created.
+
+/// The fixture with two empty user arrays and nothing else — the reproduction case.
+const USER_EMPTY_ARRAYS: &str =
+    "{\n  \"hooks\": {\n    \"PreToolUse\": [],\n    \"Stop\": []\n  }\n}\n";
+
+#[test]
+fn uninstall_does_not_delete_a_file_whose_only_content_is_the_users_empty_arrays() {
+    let s = Scratch::new("emptyarrays-un");
+    fs::write(s.settings(), USER_EMPTY_ARRAYS).unwrap();
+
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert!(
+        s.settings().exists(),
+        "uninstall DELETED a settings file containing no Manifold entries at all. Output was:\n{out}"
+    );
+    assert_eq!(
+        fs::read_to_string(s.settings()).unwrap(),
+        USER_EMPTY_ARRAYS,
+        "uninstall modified a file it had nothing to remove from"
+    );
+    // And it correctly reported having found nothing — which is what made the deletion so wrong.
+    assert!(out.contains("no Manifold hooks"), "{out}");
+}
+
+#[test]
+fn init_preserves_a_users_empty_arrays_and_uninstall_gives_the_file_back() {
+    let s = Scratch::new("emptyarrays-init");
+    fs::write(s.settings(), USER_EMPTY_ARRAYS).unwrap();
+
+    s.run("init");
+    let doc = s.settings_json();
+    let keys: Vec<&str> = doc["hooks"].as_object().unwrap().keys().map(String::as_str).collect();
+    for user_key in ["PreToolUse", "Stop"] {
+        assert!(
+            keys.contains(&user_key),
+            "init dropped the user's `{user_key}` key; hooks now holds {keys:?}"
+        );
+    }
+    // Control: init did do its job, so the assertion above is about preservation and not about
+    // init having been a no-op.
+    assert_eq!(manifold_entries(&doc, "PostToolUse").len(), 4);
+
+    let (code, _) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        fs::read_to_string(s.settings()).unwrap(),
+        USER_EMPTY_ARRAYS,
+        "the round trip did not return the user's file"
+    );
+}
+
+/// The degenerate sibling: `{"hooks": {}}`. Nothing of ours, nothing to remove, file survives.
+#[test]
+fn uninstall_leaves_an_empty_hooks_object_alone() {
+    let s = Scratch::new("emptyhooks");
+    let original = "{\n  \"hooks\": {}\n}\n";
+    fs::write(s.settings(), original).unwrap();
+
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert!(s.settings().exists(), "uninstall deleted a file it did not create: {out}");
+    assert_eq!(fs::read_to_string(s.settings()).unwrap(), original);
+}
+
+/// A matcher group the user left empty survives an uninstall that empties a *different* group.
+///
+/// The group-level half of the same rule: `strip_hooks` may drop only containers it emptied
+/// itself. Without this, an uninstall that legitimately removes Manifold's group would take the
+/// user's empty one with it.
+#[test]
+fn uninstall_removes_only_the_matcher_group_it_emptied() {
+    let s = Scratch::new("groups");
+    fs::write(
+        s.settings(),
+        serde_json::json!({
+            "hooks": { "PostToolUse": [
+                { "matcher": "Read", "hooks": [] },
+                { "matcher": "Bash", "hooks": [
+                    { "type": "command", "if": "Bash(cargo *)",
+                      "command": "/x/mfd hook post", "timeout": 10 }
+                ]}
+            ]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert!(out.contains("removed 1 hook entry"), "{out}");
+
+    let doc = s.settings_json();
+    let groups = doc["hooks"]["PostToolUse"].as_array().expect("PostToolUse survives");
+    assert_eq!(groups.len(), 1, "expected the user's empty Read group to survive: {groups:#?}");
+    assert_eq!(groups[0]["matcher"], "Read");
+}
+
+/// Shape we do not understand is refused, not replaced — the same posture as an unparseable file.
+#[test]
+fn init_refuses_a_settings_file_whose_hook_keys_are_the_wrong_type() {
+    for (tag, body) in [
+        ("hooks is a string", r#"{"hooks": "please don't"}"#),
+        ("event key is an object", r#"{"hooks": {"PostToolUse": {"oops": true}}}"#),
+    ] {
+        let s = Scratch::new("wrongtype");
+        fs::write(s.settings(), body).unwrap();
+
+        let (code, out) = s.run("init");
+        assert_eq!(code, Some(1), "{tag}: init should have refused; output was {out}");
+        assert!(out.contains("refusing to replace it"), "{tag}: unhelpful message: {out}");
+        assert_eq!(
+            fs::read_to_string(s.settings()).unwrap(),
+            body,
+            "{tag}: init overwrote configuration it did not understand"
+        );
+    }
+}
+
 /// A settings file that `init` created, and that holds nothing else, is removed rather than left
 /// behind as an empty `{}`.
 #[test]

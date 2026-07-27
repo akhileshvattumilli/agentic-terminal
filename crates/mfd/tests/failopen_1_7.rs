@@ -352,7 +352,12 @@ fn malformed_payloads_pass_through_without_guessing() {
                 "hook_event_name": "PostToolUseSomethingElse",
                 "tool_name": "Bash",
                 "tool_use_id": "toolu_unknownevent",
-                "tool_response": { "stdout": "x" }
+                "tool_input": { "command": "cargo build" },
+                // Shape-eligible on purpose. With a one-byte body this row passed whichever
+                // dispatch arm ran, because nothing that small is shaped either way -- it tested
+                // the store, not the dispatch its name is about.
+                "tool_response": { "stdout": "aaaaaaaaaa
+".repeat(600) }
             })
             .to_string(),
         ),
