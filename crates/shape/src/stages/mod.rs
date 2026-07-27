@@ -13,6 +13,8 @@
 pub mod ansi;
 /// 1.4c — collapse runs of identical lines to one plus a count, recoverably.
 pub mod dedup;
+/// 1.4e — the error/failure-signal classifier `truncate` biases against dropping.
+pub mod detector;
 /// 1.4d — compress monotonically increasing runs to first/last/step; non-monotonic must survive.
 pub mod monotonic;
 /// 1.4b — resolve CR/progress redraws by feeding the region through `avt` and reading back the
