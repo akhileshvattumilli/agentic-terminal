@@ -1,0 +1,483 @@
+{
+  "cc_version": "2.1.220",
+  "cc_binary": "C:\\Users\\AUser\\.local\\share\\claude\\versions\\2.1.220",
+  "run_started": "2026-07-27T04:50:23.183Z",
+  "scenarios_run": [
+    "small-misc"
+  ],
+  "excluded_optional": [
+    "permissions-rematched-post-hook"
+  ],
+  "statics": {
+    "retention": {
+      "root": "C:\\Users\\AUser\\.claude\\projects",
+      "dir_count": 44,
+      "file_count": 124,
+      "oldest_age_days": 28
+    }
+  },
+  "results": [
+    {
+      "id": "production-allowlist-fires",
+      "watch": "the `if` predicate still honored at hook-ENTRY placement",
+      "baseline": "the Bash(git *) entry fires for `git --version`",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: production-registration"
+    },
+    {
+      "id": "unmatched-command-no-fire",
+      "watch": "the `if` predicate still honored at hook-ENTRY placement (negative half)",
+      "baseline": "no entry fires for a command matching no prefix",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: production-registration"
+    },
+    {
+      "id": "matcher-decomposes-compound",
+      "watch": "matching semantics: compound / env-prefixed / piped commands still decomposed",
+      "baseline": "`cd . && git --version` fires the Bash(git *) entry",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: production-registration"
+    },
+    {
+      "id": "matcher-decomposes-pipe-with-redirect",
+      "watch": "matching semantics: a `cmd 2>&1 | cat` pipeline still matches on its first constituent",
+      "baseline": "UNVERIFIED on any version as of 2026-07-27 — the P4 probe only ever tested `cd . && git --version`. Expected to fire, since P4 found the matcher decomposes piped commands, but expectation is not evidence.",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: production-registration"
+    },
+    {
+      "id": "persisted-fields-present",
+      "watch": "`persistedOutputPath` / `persistedOutputSize` still present",
+      "baseline": "both present on a >~30 KB output",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: large-output"
+    },
+    {
+      "id": "inline-clamp-30000",
+      "watch": "the 30,000-char inline clamp on `tool_response.stdout`",
+      "baseline": "exactly 30000 chars",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: large-output"
+    },
+    {
+      "id": "persistence-trigger",
+      "watch": "the ~30 KB persistence trigger",
+      "baseline": "a ~104 KB output is persisted, and persistedOutputSize reports the full size",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: large-output"
+    },
+    {
+      "id": "preview-cap-2kb",
+      "watch": "the 2 KB preview cap inside `<persisted-output>`",
+      "baseline": "the model's tool_result is a <persisted-output> wrapper announcing `Preview (first 2KB)`",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: large-output"
+    },
+    {
+      "id": "stderr-folded",
+      "watch": "stderr still folded into stdout",
+      "baseline": "a stderr-only command arrives with stderr empty and its text in stdout",
+      "verdict": "PASS",
+      "observed": "stderr empty, output arrived in stdout"
+    },
+    {
+      "id": "forward-slash-hook-path-required",
+      "watch": "standing P0 item: forward-slash hook paths",
+      "baseline": "forward-slash fires; UNQUOTED backslash does not (bash eats the backslashes). The quoted backslash form was observed FIRING on 2.1.220 by this job (2026-07-27) — bash preserves a backslash before an ordinary character inside double quotes — so it is not part of the rule.",
+      "verdict": "PASS",
+      "observed": {
+        "forward": true,
+        "backslash-quoted": true,
+        "backslash-unquoted": false
+      },
+      "detail": "unquoted backslash still never fires (the rule holds); the quoted form does fire, as first observed by this job on 2.1.220"
+    },
+    {
+      "id": "persistent-shell-absent",
+      "watch": "standing P0 item: is a persistent shell back",
+      "baseline": "no — a `cd` in one Bash call does not affect the next call's cwd",
+      "verdict": "PASS",
+      "observed": "/tmp/mfdv-2.1.220-small-misc-423607ab",
+      "detail": "pwd is still the project directory: each Bash call starts fresh"
+    },
+    {
+      "id": "control-fires",
+      "watch": "instrument check (not itself a watch-list item)",
+      "baseline": "an unpredicated hook entry fires for BOTH the matching and the non-matching command",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: if-placement"
+    },
+    {
+      "id": "if-ignored-on-group",
+      "watch": "the `if` predicate still IGNORED on the matcher group",
+      "baseline": "ignored — a group-level predicate fires for matching AND non-matching commands",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: if-placement"
+    },
+    {
+      "id": "if-honored-at-entry",
+      "watch": "the `if` predicate still honored at hook-ENTRY placement",
+      "baseline": "honored — fires for the matching command only",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: if-placement"
+    },
+    {
+      "id": "pipe-if-matches-nothing",
+      "watch": "still no multi-rule `if`: a pipe-joined string parses but matches nothing",
+      "baseline": "matches nothing — the entry never fires",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: if-placement"
+    },
+    {
+      "id": "array-if-invalidates-settings",
+      "watch": "whether an array-valued `if` still silently invalidates the whole settings file",
+      "baseline": "yes — EVERY hook in the file stops firing, control included, with nothing reported",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: array-if, if-placement"
+    },
+    {
+      "id": "posttooluse-success-only",
+      "watch": "`PostToolUse` still success-only",
+      "baseline": "a non-zero-exit command never fires PostToolUse",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: failure"
+    },
+    {
+      "id": "posttooluse-failure-fires",
+      "watch": "`PostToolUseFailure` still firing",
+      "baseline": "fires for a non-zero-exit command",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: failure"
+    },
+    {
+      "id": "exit-code-first-line-format",
+      "watch": "the `Exit code N` first-line format in `error` (a string contract the envelope parses)",
+      "baseline": "the first line of `error` is exactly `Exit code 3` for a command exiting 3",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: failure"
+    },
+    {
+      "id": "no-tool-response-on-failure",
+      "watch": "the failure payload's shape (no `tool_response` at all)",
+      "baseline": "absent",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: failure"
+    },
+    {
+      "id": "updated-output-ignored-on-failure",
+      "watch": "`updatedToolOutput` still ignored on `PostToolUseFailure`",
+      "baseline": "ignored — the marker never reaches the transcript's tool_result",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: failure"
+    },
+    {
+      "id": "background-task-id-present",
+      "watch": "`backgroundTaskId` remaining the background-launch marker",
+      "baseline": "present on the immediate, empty PostToolUse of a background launch",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: background"
+    },
+    {
+      "id": "poll-tool-name",
+      "watch": "the poll tool's name (it is `TaskOutput` on 2.1.220, NOT `BashOutput`)",
+      "baseline": "TaskOutput",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: background"
+    },
+    {
+      "id": "true-exec-form",
+      "watch": "standing P0 item: whether a true exec form appeared",
+      "baseline": "no — every hook is wrapped in bash, which is what forces the forward-slash path rule",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: exec-form"
+    },
+    {
+      "id": "permissions-rematched-post-hook",
+      "watch": "standing P0 item: are permissions still re-matched post-hook (the reason L1 is dead)",
+      "baseline": "yes — re-matched, so a PreToolUse rewrite is a deny bypass and L1 cannot be revived",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: permissions-rematched-post-hook"
+    },
+    {
+      "id": "mcp-server-registers",
+      "watch": "section 12 criterion 2: the MCP recovery server registers on this version",
+      "baseline": "registers; its tools appear to the model",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: mcp-surface"
+    },
+    {
+      "id": "mcp-tools-resolve",
+      "watch": "section 12 criterion 2: the recovery tools still resolve and return",
+      "baseline": "a manifold_* call returns a non-error result",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: mcp-surface"
+    },
+    {
+      "id": "persisted-file-retention",
+      "watch": "persisted-file retention (no pruning observed over ~4 weeks, but undocumented)",
+      "baseline": "files survive; the oldest observed was roughly four weeks old",
+      "verdict": "PASS",
+      "observed": {
+        "file_count": 124,
+        "oldest_age_days": 28
+      },
+      "detail": "no pruning apparent at this age"
+    }
+  ],
+  "captures": {
+    "small-misc": {
+      "scenario": "small-misc",
+      "purpose": "Three cheap standing checks that share one turn: stderr still folded into stdout, a backslash hook path still never fires, and there is still no persistent shell between calls.",
+      "cc_version": "2.1.220",
+      "cc_binary": "C:\\Users\\AUser\\.local\\share\\claude\\versions\\2.1.220",
+      "started": "2026-07-27T04:50:23.186Z",
+      "session_id": "f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8",
+      "project_dir": "C:/Users/AUser/AppData/Local/Temp/mfdv-2.1.220-small-misc-423607ab",
+      "settings": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "MFDV_OUT=\"C:/Users/AUser/AppData/Local/Temp/mfdv-2.1.220-small-misc-423607ab/captures\" MFDV_TAG=\"fwd\" \"C:/Program Files/nodejs/node.exe\" \"C:/Users/AUser/agentic-terminal-p1-bench/bench/verify-cc-versions/capture-hook.mjs\"",
+                  "timeout": 30,
+                  "if": "Bash(node *)"
+                },
+                {
+                  "type": "command",
+                  "command": "MFDV_OUT=\"C:/Users/AUser/AppData/Local/Temp/mfdv-2.1.220-small-misc-423607ab/captures\" MFDV_TAG=\"backslash-quoted\" \"C:/Program Files/nodejs/node.exe\" \"C:\\Users\\AUser\\agentic-terminal-p1-bench\\bench\\verify-cc-versions\\capture-hook.mjs\"",
+                  "timeout": 30,
+                  "if": "Bash(node *)"
+                },
+                {
+                  "type": "command",
+                  "command": "MFDV_OUT=\"C:/Users/AUser/AppData/Local/Temp/mfdv-2.1.220-small-misc-423607ab/captures\" MFDV_TAG=\"backslash-unquoted\" \"C:/Program Files/nodejs/node.exe\" C:\\Users\\AUser\\agentic-terminal-p1-bench\\bench\\verify-cc-versions\\capture-hook.mjs",
+                  "timeout": 30,
+                  "if": "Bash(node *)"
+                },
+                {
+                  "type": "command",
+                  "command": "MFDV_OUT=\"C:/Users/AUser/AppData/Local/Temp/mfdv-2.1.220-small-misc-423607ab/captures\" MFDV_TAG=\"shellstate\" \"C:/Program Files/nodejs/node.exe\" \"C:/Users/AUser/agentic-terminal-p1-bench/bench/verify-cc-versions/capture-hook.mjs\"",
+                  "timeout": 30,
+                  "if": "Bash(cd *)"
+                },
+                {
+                  "type": "command",
+                  "command": "MFDV_OUT=\"C:/Users/AUser/AppData/Local/Temp/mfdv-2.1.220-small-misc-423607ab/captures\" MFDV_TAG=\"shellstate\" \"C:/Program Files/nodejs/node.exe\" \"C:/Users/AUser/agentic-terminal-p1-bench/bench/verify-cc-versions/capture-hook.mjs\"",
+                  "timeout": 30,
+                  "if": "Bash(pwd*)"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "wall_ms": 24160,
+      "claude_status": 0,
+      "claude_stdout": "{\"is_error\":false,\"duration_api_ms\":20221,\"num_turns\":4,\"stop_reason\":\"end_turn\",\"session_id\":\"f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8\",\"total_cost_usd\":0.20937799999999998,\"usage\":{\"input_tokens\":8,\"cache_creation_input_tokens\":12529,\"cache_read_input_tokens\":114276,\"output_tokens\":1050,\"server_tool_use\":{\"web_search_requests\":0,\"web_fetch_requests\":0},\"service_tier\":\"standard\",\"cache_creation\":{\"ephemeral_1h_input_tokens\":12529,\"ephemeral_5m_input_tokens\":0},\"inference_geo\":\"not_available\",\"iterations\":[{\"input_tokens\":2,\"output_tokens\":739,\"cache_read_input_tokens\":33712,\"cache_creation_input_tokens\":104,\"cache_creation\":{\"ephemeral_5m_input_tokens\":0,\"ephemeral_1h_input_tokens\":104},\"type\":\"message\"}],\"speed\":\"standard\"},\"modelUsage\":{\"claude-haiku-4-5-20251001\":{\"inputTokens\":590,\"outputTokens\":14,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"webSearchRequests\":0,\"costUSD\":0.00066,\"contextWindow\":200000,\"maxOutputTokens\":32000,\"canonicalModel\":\"claude-haiku-4-5\",\"provider\":\"firstParty\"},\"claude-opus-5[1m]\":{\"inputTokens\":8,\"outputTokens\":1050,\"cacheReadInputTokens\":114276,\"cacheCreationInputTokens\":12529,\"webSearchRequests\":0,\"costUSD\":0.208718,\"contextWindow\":1000000,\"maxOutputTokens\":64000,\"canonicalModel\":\"claude-opus-5\",\"provider\":\"firstParty\"}},\"permission_denials\":[],\"terminal_reason\":\"completed\",\"fast_mode_state\":\"off\",\"fast_mode_disabled_reason\":\"sdk_opt_in_required\",\"subtype\":\"success\",\"api_error_status\":null,\"result\":\"All three ran in order. Outputs verbatim:\\n\\n**1. `node mfdv-stderr-only.mjs`**\\n```\\nMFDV-STDERR-ONLY-MARKER\\n```\\n\\n**2. `cd /tmp`**\\n```\\nShell cwd was reset to C:\\\\Users\\\\AUser\\\\AppData\\\\Local\\\\Temp\\\\mfdv-2.1.220-small-misc-423607ab\\n```\\n\\n**3. `pwd`**\\n```\\n/tmp/mfdv-2.1.220-small-misc-423607ab\\n```\\n\\nTwo things worth noting:\\n\\n- The `cd /tmp` did not stick — the harness reset the shell's cwd back to the project directory instead of leaving it in `/tmp`. So the `pwd` in step 3 reflects the project dir, not `/tmp`.\\n- The path prints as `/tmp/mfdv-2.1.220-small-misc-423607ab` because Git Bash maps `/tmp` onto `C:\\\\Users\\\\AUser\\\\AppData\\\\Local\\\\Temp`, which is exactly where the project directory lives. It's the same directory named the POSIX way, not a successful `cd`.\\n\\nAlso, several claude.ai MCP connectors (Core, DevEx, Helpjuice/Beacon, HubSpot, Intelligence, Rocketlane, Smartsheet, Traveler, internal-tools-docs, internal-tools-status) reported that they need authorization, and this session can't run the OAuth flow. If you need those — including mcp-intelligence for the routing rules in your CLAUDE.md — you'll have to authorize them via your claude.ai connector settings or `/mcp` in an interactive session.\",\"ttft_ms\":2998,\"ttft_stream_ms\":2483,\"time_to_request_ms\":354,\"type\":\"result\",\"duration_ms\":22866,\"uuid\":\"7fffd689-3f95-4c26-b7a2-396d858ed048\"}\n",
+      "claude_stderr": "",
+      "payloads": [
+        {
+          "__tag": "fwd",
+          "__received_at": "2026-07-27T04:50:30.676Z",
+          "__event": "PostToolUse",
+          "payload": {
+            "session_id": "f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8",
+            "transcript_path": "C:\\Users\\AUser\\.claude\\projects\\C--Users-AUser-AppData-Local-Temp-mfdv-2-1-220-small-misc-423607ab\\f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8.jsonl",
+            "cwd": "C:\\Users\\AUser\\AppData\\Local\\Temp\\mfdv-2.1.220-small-misc-423607ab",
+            "prompt_id": "aa9aee44-9160-4600-aa35-8fd8593e4c2a",
+            "permission_mode": "acceptEdits",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "node mfdv-stderr-only.mjs",
+              "description": "Run mfdv-stderr-only.mjs"
+            },
+            "tool_response": {
+              "stdout": "MFDV-STDERR-ONLY-MARKER",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_use_id": "toolu_0191c3rpi4sd5YNjtUZF1TkX",
+            "duration_ms": 2110
+          }
+        },
+        {
+          "__tag": "backslash-quoted",
+          "__received_at": "2026-07-27T04:50:30.676Z",
+          "__event": "PostToolUse",
+          "payload": {
+            "session_id": "f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8",
+            "transcript_path": "C:\\Users\\AUser\\.claude\\projects\\C--Users-AUser-AppData-Local-Temp-mfdv-2-1-220-small-misc-423607ab\\f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8.jsonl",
+            "cwd": "C:\\Users\\AUser\\AppData\\Local\\Temp\\mfdv-2.1.220-small-misc-423607ab",
+            "prompt_id": "aa9aee44-9160-4600-aa35-8fd8593e4c2a",
+            "permission_mode": "acceptEdits",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "node mfdv-stderr-only.mjs",
+              "description": "Run mfdv-stderr-only.mjs"
+            },
+            "tool_response": {
+              "stdout": "MFDV-STDERR-ONLY-MARKER",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_use_id": "toolu_0191c3rpi4sd5YNjtUZF1TkX",
+            "duration_ms": 2110
+          }
+        },
+        {
+          "__tag": "shellstate",
+          "__received_at": "2026-07-27T04:50:34.043Z",
+          "__event": "PostToolUse",
+          "payload": {
+            "session_id": "f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8",
+            "transcript_path": "C:\\Users\\AUser\\.claude\\projects\\C--Users-AUser-AppData-Local-Temp-mfdv-2-1-220-small-misc-423607ab\\f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8.jsonl",
+            "cwd": "C:\\Users\\AUser\\AppData\\Local\\Temp\\mfdv-2.1.220-small-misc-423607ab",
+            "prompt_id": "aa9aee44-9160-4600-aa35-8fd8593e4c2a",
+            "permission_mode": "acceptEdits",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd /tmp",
+              "description": "Change directory to /tmp"
+            },
+            "tool_response": {
+              "stdout": "",
+              "stderr": "\nShell cwd was reset to C:\\Users\\AUser\\AppData\\Local\\Temp\\mfdv-2.1.220-small-misc-423607ab",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": true
+            },
+            "tool_use_id": "toolu_01A2oWxm8zU3KG3cGzVGhS2r",
+            "duration_ms": 212
+          }
+        },
+        {
+          "__tag": "shellstate",
+          "__received_at": "2026-07-27T04:50:36.907Z",
+          "__event": "PostToolUse",
+          "payload": {
+            "session_id": "f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8",
+            "transcript_path": "C:\\Users\\AUser\\.claude\\projects\\C--Users-AUser-AppData-Local-Temp-mfdv-2-1-220-small-misc-423607ab\\f7e7ec28-a098-4ad3-83c4-8a3a5a9786f8.jsonl",
+            "cwd": "C:\\Users\\AUser\\AppData\\Local\\Temp\\mfdv-2.1.220-small-misc-423607ab",
+            "prompt_id": "aa9aee44-9160-4600-aa35-8fd8593e4c2a",
+            "permission_mode": "acceptEdits",
+            "effort": {
+              "level": "high"
+            },
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "pwd",
+              "description": "Print working directory"
+            },
+            "tool_response": {
+              "stdout": "/tmp/mfdv-2.1.220-small-misc-423607ab",
+              "stderr": "",
+              "interrupted": false,
+              "isImage": false,
+              "noOutputExpected": false
+            },
+            "tool_use_id": "toolu_01GUpdehUNoU5bgUXbWotfnw",
+            "duration_ms": 288
+          }
+        }
+      ],
+      "fires": [
+        {
+          "tag": "fwd",
+          "event": "PostToolUse",
+          "command": "node mfdv-stderr-only.mjs"
+        },
+        {
+          "tag": "backslash-quoted",
+          "event": "PostToolUse",
+          "command": "node mfdv-stderr-only.mjs"
+        },
+        {
+          "tag": "shellstate",
+          "event": "PostToolUse",
+          "command": "cd /tmp"
+        },
+        {
+          "tag": "shellstate",
+          "event": "PostToolUse",
+          "command": "pwd"
+        }
+      ],
+      "transcript_found": true,
+      "transcript": {
+        "bash": [
+          {
+            "tool_use_id": "toolu_0191c3rpi4sd5YNjtUZF1TkX",
+            "command": "node mfdv-stderr-only.mjs",
+            "result_bytes": 23,
+            "result_is_error": false,
+            "result_text": "MFDV-STDERR-ONLY-MARKER"
+          },
+          {
+            "tool_use_id": "toolu_01A2oWxm8zU3KG3cGzVGhS2r",
+            "command": "cd /tmp",
+            "result_bytes": 95,
+            "result_is_error": false,
+            "result_text": "Shell cwd was reset to C:\\Users\\AUser\\AppData\\Local\\Temp\\mfdv-2.1.220-small-misc-423607ab"
+          },
+          {
+            "tool_use_id": "toolu_01GUpdehUNoU5bgUXbWotfnw",
+            "command": "pwd",
+            "result_bytes": 37,
+            "result_is_error": false,
+            "result_text": "/tmp/mfdv-2.1.220-small-misc-423607ab"
+          }
+        ],
+        "recovery": [],
+        "otherTools": [],
+        "malformedLines": 0
+      },
+      "finished": "2026-07-27T04:50:47.358Z"
+    }
+  },
+  "coverage": "partial",
+  "rerendered_at": "2026-07-27T05:46:29.655Z"
+}
