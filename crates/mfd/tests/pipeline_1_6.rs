@@ -326,6 +326,89 @@ fn small_output_is_silent_passthrough() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// `mfd detect` — the one detector, now that the JS port is gone
+// ---------------------------------------------------------------------------------------------
+
+/// `bench/injected-errors/harness.mjs` shells out to this subcommand for its benign false-positive
+/// assertion, so its line numbering is a contract with a script the Rust suite does not run.
+///
+/// The numbers are the ones the retired JS port produced, recorded when equivalence was verified.
+/// Pinning them here means a detector change that shifts them fails `cargo test` rather than only
+/// showing up the next time someone runs the harness by hand.
+#[test]
+fn detect_reports_the_flagged_line_numbers_the_harness_expects() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..");
+    for (fixture, expected) in [
+        (
+            "cargo-test-long",
+            vec![17, 127, 237, 249, 251, 253, 254, 259, 261, 262, 266, 268, 269, 274, 279, 287],
+        ),
+        (
+            "jest-test-long",
+            vec![1, 11, 121, 231, 243, 245, 260, 262, 277, 279, 294, 295],
+        ),
+        ("docker-build-fail", vec![30, 43]),
+        ("git-fail", vec![1]),
+    ] {
+        let dir = root.join("bench").join("injected-errors").join(fixture);
+        let text = fs::read_to_string(dir.join("raw.stdout.txt")).expect("stdout fixture")
+            + &fs::read_to_string(dir.join("raw.stderr.txt")).expect("stderr fixture");
+
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mfd"))
+            .arg("detect")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn mfd detect");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let got: Vec<usize> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(|l| l.parse().expect("a line number"))
+            .collect();
+        assert_eq!(got, expected, "{fixture}: flagged lines drifted");
+    }
+
+    // The benign corpus is the other half of the harness's bar, and it is zero.
+    for fixture in [
+        "cargo-build-clean",
+        "cargo-test-all-pass",
+        "git-log-clean",
+        "npm-install-clean",
+        "grep-source-clean",
+    ] {
+        let dir = root.join("bench").join("benign").join(fixture);
+        let text = fs::read_to_string(dir.join("raw.stdout.txt")).expect("stdout fixture")
+            + &fs::read_to_string(dir.join("raw.stderr.txt")).expect("stderr fixture");
+        let mut child = Command::new(env!("CARGO_BIN_EXE_mfd"))
+            .arg("detect")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn mfd detect");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.stdout.is_empty(),
+            "{fixture}: false positives at line(s) {}",
+            String::from_utf8_lossy(&out.stdout).replace('\n', " ")
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
 // the marker convention
 // ---------------------------------------------------------------------------------------------
 

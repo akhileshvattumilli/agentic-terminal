@@ -55,7 +55,7 @@ pub fn is_error_line(line: &[u8]) -> bool {
     }
 
     severity_prefix(body)
-        || fail_marker(body)
+        || fail_marker(body, indent_of(line) == 0)
         || rust_test_failure(body)
         || nonzero_failure_count(body)
         || failure_glyph(body)
@@ -203,7 +203,17 @@ fn severity_prefix(body: &[u8]) -> bool {
 ///
 /// The capitalized `Failed` at line start is separate, for dotnet's `Failed TestMethod1 [12 ms]`
 /// and `Failed!  - Failed: 1, Passed: 12, …`.
-fn fail_marker(body: &[u8]) -> bool {
+///
+/// **Both banner rules require column 0, and `at_line_start` is how they find out.** They match on
+/// `body`, which [`body_of`] has already stripped of leading whitespace, so without it an *indented*
+/// token reads as one that starts the line: `    FAIL => handle(),` and `    FAIL = 2` in Rust
+/// source read by `cat`, or an indented `    Failed = 2`, all flag. Nothing real is lost by the
+/// restriction — `FAIL ./x.test.js`, `FAIL\tpkg` and dotnet's `Failed TestMethod1` are all emitted
+/// at column 0 by construction, because a banner is the runner announcing a result rather than
+/// something nested inside a block. The labelled and terminal positions are untouched and still
+/// match at any indentation, which is what keeps pytest's indented `E   ... FAILED` detail lines
+/// and libtest's `test x ... FAILED` working.
+fn fail_marker(body: &[u8], at_line_start: bool) -> bool {
     const BANNER: [&[u8]; 2] = [b"FAILED", b"FAIL"];
     for kw in [
         b"FAILURES".as_slice(),
@@ -211,11 +221,13 @@ fn fail_marker(body: &[u8]) -> bool {
         b"FAILED".as_slice(),
         b"FAIL".as_slice(),
     ] {
-        if fail_token_reports(body, kw, BANNER.contains(&kw)) {
+        if fail_token_reports(body, kw, at_line_start && BANNER.contains(&kw)) {
             return true;
         }
     }
-    body.starts_with(b"Failed") && !body.get(6).copied().is_some_and(is_word_byte)
+    at_line_start
+        && body.starts_with(b"Failed")
+        && !body.get(6).copied().is_some_and(is_word_byte)
 }
 
 /// What may trail an uppercase FAIL token and still leave it *terminal*: whitespace and the
@@ -669,6 +681,55 @@ mod tests {
             "=================================== FAILURES ===================================",
         ] {
             assert!(is_error_line(line.as_bytes()), "missed: {line}");
+        }
+    }
+
+    /// R2's banner branch requires column 0, and this is why.
+    ///
+    /// `body_of` strips leading whitespace before any rule sees the line, so an indented token used
+    /// to arrive looking like one that starts the line. That made every `cat`, `grep -r` or diff of
+    /// indented source a false-positive generator: a match arm, an enum discriminant and a dotnet
+    /// look-alike all read as a runner banner. `grep-source-clean` covers the shapes at column 0
+    /// but not these, because the ten shapes it was built from were all unindented.
+    ///
+    /// Reported as a LOW against 1.4e and closed here in 1.6, where the pipeline that consumes the
+    /// detector was being composed.
+    #[test]
+    fn r2_banner_does_not_fire_on_indented_source() {
+        for line in [
+            "    FAIL => handle(),",
+            "\tFAIL => handle(),",
+            "    FAIL = 2",
+            "        FAILED = 3,",
+            "    Failed = 2",
+            "  Failed TestMethod1 [12 ms]", // indented dotnet look-alike, e.g. inside a doc block
+        ] {
+            assert!(
+                !is_error_line(line.as_bytes()),
+                "indented source flagged as a banner: {line:?}"
+            );
+        }
+    }
+
+    /// The other half of that restriction: a real banner is emitted at column 0, and the labelled
+    /// and terminal positions are untouched by it and still match at any indentation.
+    #[test]
+    fn r2_banner_still_fires_at_column_zero_and_indentation_only_gates_the_banner() {
+        for line in ["FAIL => handle(),", "FAIL = 2", "Failed = 2"] {
+            assert!(
+                is_error_line(line.as_bytes()),
+                "the same text at column 0 must still flag: {line:?}"
+            );
+        }
+        for line in [
+            "    --- FAIL: TestPaymentFlow (0.00s)", // labelled, indented
+            "    test test_120_marker_mid ... FAILED", // terminal, indented
+            "        Build FAILED.",
+        ] {
+            assert!(
+                is_error_line(line.as_bytes()),
+                "only the banner branch is gated on indentation: {line:?}"
+            );
         }
     }
 

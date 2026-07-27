@@ -537,3 +537,53 @@ tests prove are retained.
    Deny-by-default: documented in R12 rather than guessed at.
 7. **Recall has no denominator.** Closing that needs a labelled error-line corpus, which is a
    fixture-track question, not one this leg can answer.
+
+---
+
+## Status after task 1.6 (appended; nothing above was edited)
+
+Everything above is the record of the 1.4e run and is left as written — including the harness
+transcript, which was red at the time and for the reason it gives. Items 1-3 of *Known gaps routed
+onward* were routed to 1.6 and are now closed; the rest stand.
+
+1. **Composition — CLOSED.** `crates/shape/src/lib.rs` composes stages 1.4a-e, and `cmd_shape` /
+   `hook post` both call it. Retention on the harness went **7/9 → 9/9, exit 1 → 0**, on that
+   change alone. Both previously-dropped markers (`test test_120_marker_mid ... FAILED` and
+   `  × t120_marker_mid`) are retained.
+2. **Marker spoofing — CLOSED.** The convention is a property, enforced upstream of every
+   marker-emitting stage: in output Manifold replaced, a line beginning with `[manifold` was
+   emitted by Manifold. `neutralize_foreign_markers` prefixes a backslash to payload lines that
+   would begin with it, running after the ANSI strip so an escape-hidden marker cannot slip past.
+   Scoped to replaced output — passthrough is byte-identical and carries no Manifold framing for a
+   payload marker to be confused with.
+3. **JS/Rust detector duplication — CLOSED.** 1.6 owns `crates/mfd`, so it took the `mfd detect`
+   route; the frozen `crates/shape` manifest is untouched. The 165-line JS port is deleted and
+   `harness.mjs` shells out to the real detector. Equivalence was verified before deletion, not
+   asserted: `--dump-flagged` output is byte-identical across all nine fixtures.
+4. **Sub-line truncation — STILL OPEN, deliberately.** 1.6 looked and left it: bounding a
+   single-enormous-line payload needs sub-line truncation, and the composed pipeline has no
+   cheaper way to do it than the stage would. Now pinned by
+   `shape::tests::a_single_enormous_line_still_passes_through_unshaped` so it stays a known gap.
+5-7. Unchanged.
+
+### Detector rule change made in 1.6
+
+R2's banner branch now requires `indent_of(line) == 0`. `body_of` strips leading whitespace before
+any rule sees a line, so an *indented* `FAIL`/`Failed` token read as one that starts the line, and
+`cat`/`grep -r`/diff of indented source flagged: `    FAIL => handle(),`, `    FAIL = 2`,
+`    Failed = 2`. A real banner is emitted at column 0 by construction. The labelled and terminal
+positions are untouched and still match at any indentation. **No fixture's flagged-line set
+changed** — the numbers below are identical before and after, which is expected: the shapes this
+kills were found by review, and the benign corpus contains none of them.
+
+```
+cargo-test-long     16  [17, 127, 237, 249, 251, 253, 254, 259, 261, 262, 266, 268, 269, 274, 279, 287]
+jest-test-long      12  [1, 11, 121, 231, 243, 245, 260, 262, 277, 279, 294, 295]
+docker-build-fail    2  [30, 43]
+git-fail             1  [1]
+cargo-build-clean    0  []
+cargo-test-all-pass  0  []
+git-log-clean        0  []
+npm-install-clean    0  []
+grep-source-clean    0  []
+```
