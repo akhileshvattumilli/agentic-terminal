@@ -41,13 +41,19 @@ impl Decision {
 }
 
 /// A word after quote removal, plus the metadata needed to spot an assignment prefix.
-struct Word {
-    value: String,
+///
+/// `pub(super)` so task 1.5's `profile::profile_of` can reuse the tokenizer READ-ONLY to find a
+/// command's leaf program name (ruling (f)). Reading `tool_input.command` is inspection, not
+/// rewriting, and carries none of the permission-rebinding risk that killed L1. Nothing about the
+/// `Decision::Rewrite` half is exposed, and `tests/no_rewrite_in_l2.rs` asserts the shipped L2
+/// path never constructs one.
+pub(super) struct Word {
+    pub(super) value: String,
     /// Byte offset in `value` of the first `=` that appeared OUTSIDE any quotes.
-    unquoted_eq: Option<usize>,
+    pub(super) unquoted_eq: Option<usize>,
     /// Byte offset in `value` of the first character that came from inside quotes/an escape.
     /// Together with `unquoted_eq` this distinguishes `FOO="a b"` from `"FOO=a b"`.
-    first_quoted: Option<usize>,
+    pub(super) first_quoted: Option<usize>,
 }
 
 impl Word {
@@ -62,6 +68,11 @@ impl Word {
 
 /// Shell builtins and commands that mutate persistent shell state, or that have no meaningful
 /// existence as a spawned process. Never rewritten.
+///
+/// Deliberately **private**. It was briefly widened to `pub(super)` in anticipation of task 1.5
+/// reusing it; 1.5's `profile.rs` never did, and `tests/no_rewrite_in_l2.rs` actively forbids it
+/// from doing so. This is archived L1 decision machinery — the module boundary around it is the
+/// fence, so it stays as narrow as the code actually requires.
 ///
 /// Known soft spot (spike §"Known soft spot"): this is a denylist over command names, so it can
 /// be incomplete in the unsafe direction. It is the first thing to attack if a W1/W2 failure ever
@@ -121,7 +132,11 @@ fn safe_bare(c: char) -> bool {
 }
 
 /// Tokenize, or bail with the reason this input cannot be rewritten.
-fn tokenize(src: &str) -> Result<Vec<Word>, &'static str> {
+///
+/// `pub(super)` for task 1.5 — see [`Word`]. Unchanged otherwise: this is the P0 artifact that
+/// scored 15/15 Tier-A plus 25/25 adversarial probes, and 1.5 reuses it rather than growing a
+/// second, less-tested shell parser beside it.
+pub(super) fn tokenize(src: &str) -> Result<Vec<Word>, &'static str> {
     let mut words: Vec<Word> = Vec::new();
     let mut cur: Option<Word> = None;
     let mut it = src.chars().peekable();
