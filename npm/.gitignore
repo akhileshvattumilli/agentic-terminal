@@ -1,0 +1,4 @@
+# Fetched by postinstall.js when `optionalDependencies` did not deliver. Build output, never
+# committed: the point of having two install routes is that the binaries come from a release.
+vendor/
+node_modules/

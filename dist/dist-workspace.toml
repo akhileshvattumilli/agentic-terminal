@@ -1,0 +1,82 @@
+# cargo-dist configuration — ONE config, three delivery channels.
+#
+# ┌─────────────────────────────────────────────────────────────────────────────────────────┐
+# │ PLACEMENT: cargo-dist reads this file from the REPOSITORY ROOT, not from `dist/`.        │
+# │ The release step copies it up:  cp dist/dist-workspace.toml ./dist-workspace.toml        │
+# │ It lives here because task 1.8 assigns `dist/` to the distribution layer and the         │
+# │ workspace manifest is not this task's to edit. See dist/README.md.                       │
+# └─────────────────────────────────────────────────────────────────────────────────────────┘
+#
+# ┌─────────────────────────────────────────────────────────────────────────────────────────┐
+# │ UNVALIDATED. cargo-dist is not installed on the machine this was written on and the      │
+# │ crates.io API returns 403 from it, so `dist init` / `dist plan` could not be run. Every  │
+# │ key below is written from the documented schema and has NOT been checked against the     │
+# │ tool. Run `dist plan` before trusting it. See dist/README.md §"What is unverified".      │
+# └─────────────────────────────────────────────────────────────────────────────────────────┘
+
+[workspace]
+members = ["cargo:../"]
+
+[dist]
+cargo-dist-version = "0.28.0"
+
+# BOTH binaries, always. This is the line the whole file exists to protect.
+#
+# Two binaries is a cost the architecture accepted deliberately, not an accident to be tidied
+# away: `mfd` is spawned on every Bash tool call and is built no-tokio under the size profile,
+# while `mfd-mcp` is a long-lived stdio child at `opt-level = 3`. Shipping only `mfd` produces an
+# install that shapes output and cannot recover any of it — the worst possible half-install,
+# because it silently removes text and then cannot give it back. An installer that quietly ships
+# one is the failure mode; `crates/mfd/tests/dist_1_8.rs` asserts both names appear here.
+[dist.bin]
+mfd = true
+mfd-mcp = true
+
+# The one-line installers, plus the npm wrapper, from this single config.
+installers = ["shell", "powershell", "npm"]
+
+# npm wrapper. `npm/` holds the hand-written belt-and-suspenders half (a postinstall fallback for
+# npm bug #4828); this is what cargo-dist generates around it.
+npm-package = "manifold-mfd"
+npm-scope = ""
+
+targets = [
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+]
+
+ci = ["github"]
+install-path = "CARGO_HOME"
+install-updater = false
+
+# ---------------------------------------------------------------------------------------------
+# Windows code signing — CONFIG ONLY, WIRED BUT NOT EXERCISED
+# ---------------------------------------------------------------------------------------------
+#
+# Why this matters more than ordinary polish: `mfd` is spawned twice per Bash tool call, and
+# per-spawn Microsoft Defender latency is the largest controllable component of the only remaining
+# overhead hook. An unsigned, unknown-reputation binary spawned thousands of times a day is
+# exactly the profile Defender's cloud-lookup path treats most expensively. Signing is therefore a
+# performance change as much as a trust one.
+#
+# NOT ATTEMPTED HERE. Signing needs an Azure Trusted Signing account, a code-signing certificate
+# profile, and a service principal — credentials this task does not have and must not fabricate.
+# What a signing run requires is written out in dist/README.md §"Windows code signing".
+#
+# Until the account exists these keys are inert. Uncomment them together with the secrets.
+# [dist.windows]
+# trusted-signing-account-name = "MANIFOLD_SIGNING_ACCOUNT"
+# trusted-signing-endpoint = "https://eus.codesigning.azure.net"
+# trusted-signing-certificate-profile = "MANIFOLD_CERT_PROFILE"
+
+[dist.github-custom-runners]
+x86_64-unknown-linux-gnu = "ubuntu-latest"
+aarch64-unknown-linux-gnu = "ubuntu-latest"
+x86_64-pc-windows-msvc = "windows-latest"
+aarch64-pc-windows-msvc = "windows-latest"
+x86_64-apple-darwin = "macos-13"
+aarch64-apple-darwin = "macos-latest"

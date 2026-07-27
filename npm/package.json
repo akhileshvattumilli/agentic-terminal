@@ -1,0 +1,30 @@
+{
+  "name": "manifold-mfd",
+  "version": "0.0.1",
+  "description": "Manifold \u2014 a headless shaping layer for Claude Code's Bash tool output, with full recovery over MCP.",
+  "license": "MIT",
+  "bin": {
+    "mfd": "bin/mfd.js",
+    "mfd-mcp": "bin/mfd-mcp.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "postinstall.js",
+    "README.md"
+  ],
+  "scripts": {
+    "postinstall": "node postinstall.js"
+  },
+  "optionalDependencies": {
+    "manifold-mfd-win32-x64": "0.0.1",
+    "manifold-mfd-win32-arm64": "0.0.1",
+    "manifold-mfd-darwin-x64": "0.0.1",
+    "manifold-mfd-darwin-arm64": "0.0.1",
+    "manifold-mfd-linux-x64": "0.0.1",
+    "manifold-mfd-linux-arm64": "0.0.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
