@@ -61,9 +61,26 @@ pub fn decide(payload: &Value) -> Option<String> {
     }
     // The two events partition Bash outcomes (probes P5 + P7), so dispatch on the event rather
     // than trying to infer success from the payload's shape.
-    if payload.get("hook_event_name").and_then(Value::as_str) == Some("PostToolUseFailure") {
-        record_failure(payload);
-        return None;
+    //
+    // **Positively, on both names — not "failure, else success".** The exclusion form treated
+    // every other value, and an absent field, as `PostToolUse`: a payload carrying an event this
+    // version has never seen would be stored, shaped, and answered with a pointer header, on an
+    // event whose `updatedToolOutput` semantics are unknown. That is a guess, and this file's
+    // stated rule is that anything about the payload we do not recognize is passthrough.
+    //
+    // The cost is real and is accepted deliberately: if a future Claude Code renames or drops
+    // `hook_event_name`, Manifold stops acting rather than acting wrongly — it silently becomes
+    // uninstalled. That is the fail-open direction (nothing is removed, nothing is replaced), it
+    // is what the kill-switch does on purpose, and platform drift of exactly this kind is what
+    // task 1.10's cross-version job exists to catch. Every payload captured on 2.1.220 carries
+    // the field; `tests/contract.rs` pins that against the live fixtures.
+    match payload.get("hook_event_name").and_then(Value::as_str) {
+        Some("PostToolUse") => {}
+        Some("PostToolUseFailure") => {
+            record_failure(payload);
+            return None;
+        }
+        _ => return None,
     }
     let response = payload.get("tool_response")?.as_object()?;
     let response_value = Value::Object(response.clone());

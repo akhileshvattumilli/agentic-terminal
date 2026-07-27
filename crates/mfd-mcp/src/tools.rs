@@ -1176,11 +1176,41 @@ mod tests {
                 limit_bytes: None,
             }))
             .await;
+        // All four, not the two the first version of this test checked. A kill-switch that half
+        // the surface honors is not one, and the two it missed are the two that read a buffer's
+        // CONTENT — the half where an error would be most disruptive to the agent.
+        let searched = server
+            .manifold_search_output(Parameters(SearchArgs {
+                id: "toolu_ks".into(),
+                pattern: "build".into(),
+                context_lines: None,
+                max_matches: None,
+            }))
+            .await;
+        let tailed = server
+            .manifold_tail(Parameters(TailArgs {
+                id: "toolu_ks".into(),
+                stream: None,
+                lines: None,
+            }))
+            .await;
         std::env::remove_var("MANIFOLD_DISABLE");
 
-        for r in [&listed, &fetched] {
-            assert_ne!(r.is_error, Some(true), "kill-switch must not produce errors");
-            assert_eq!(meta_of(r)["disabled"], true);
+        for (name, r) in [
+            ("list_recent", &listed),
+            ("fetch_full", &fetched),
+            ("search_output", &searched),
+            ("tail", &tailed),
+        ] {
+            assert_ne!(r.is_error, Some(true), "{name}: kill-switch must not produce errors");
+            assert_eq!(meta_of(r)["disabled"], true, "{name}: not reported as disabled");
+            // Empty of the buffer's content, not merely non-erroring. `store_success` planted
+            // 300 lines of "build step …"; a tool that served them while claiming to be disabled
+            // would satisfy every assertion above.
+            assert!(
+                !body_of(r).contains("build step"),
+                "{name}: served buffer content with the kill-switch on"
+            );
         }
         assert_eq!(meta_of(&listed)["count"], 0);
     }
