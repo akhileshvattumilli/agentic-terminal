@@ -96,7 +96,7 @@ fn count_lines(input: &[u8]) -> usize {
 /// — mis-resolving is worse than not resolving, so this bails the whole input to passthrough
 /// instead. Full TUI capture is out of P1's scope (see the roadmap's cut list).
 fn uses_alternate_screen(input: &[u8]) -> bool {
-    input.windows(8).any(|w| w == b"\x1b[?1049h") || input.windows(7).any(|w| w == b"\x1b[?47h")
+    input.windows(8).any(|w| w == b"\x1b[?1049h") || input.windows(6).any(|w| w == b"\x1b[?47h")
 }
 
 /// True if `input` contains anything a redraw could plausibly rely on: a bare carriage return
@@ -261,6 +261,16 @@ mod tests {
     }
 
     #[test]
+    fn legacy_alternate_screen_content_bails_to_passthrough() {
+        // Regression: `?47h` is 6 bytes (`ESC [ ? 4 7 h`), not 7 — a length mismatch here means
+        // this branch of the guard can never match, and a legacy-TUI payload using the older
+        // `?47h`/`?47l` pair (rather than `?1049h`/`?1049l`) would silently be mis-resolved
+        // instead of bailing.
+        let input = b"\x1b[?47hlegacy tui content\x1b[?47l\n";
+        assert_eq!(collapse(input), input);
+    }
+
+    #[test]
     fn oversized_input_with_a_cheap_redraw_signal_bails_to_passthrough() {
         // A single CSI K inside an otherwise enormous, unrelated buffer must not force a large
         // avt grid allocation or a slow resolve over content that isn't a progress bar.
@@ -288,5 +298,19 @@ mod tests {
         // Must not panic; from_utf8_lossy substitutes U+FFFD for the invalid byte.
         let out = collapse(&input);
         assert!(String::from_utf8(out).is_ok());
+    }
+
+    #[test]
+    fn ansi_strip_prevents_a_leaked_escape_from_wiping_content_here() {
+        // Pipeline-level regression for the fix in ansi::consume_string_sequence: an unterminated
+        // OSC whose payload contains a live `ESC[2J` (erase-entire-screen) must not let that
+        // escape survive 1.4a and reach this stage, where `avt` would actually execute it and
+        // wipe everything printed before it.
+        let raw = b"a\x1b]0;t\x1b[2Jx\nafter\n";
+        let stripped = crate::stages::ansi::strip(raw);
+        assert!(!stripped.contains(&0x1b), "an ESC survived 1.4a: {stripped:?}");
+        let text = String::from_utf8(collapse(&stripped)).unwrap();
+        assert!(text.contains('a'), "content before the leak point was wiped");
+        assert!(text.contains("after"), "content after the leak point was wiped");
     }
 }

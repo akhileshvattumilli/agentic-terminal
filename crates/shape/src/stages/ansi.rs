@@ -88,9 +88,17 @@ pub fn strip(input: &[u8]) -> Vec<u8> {
 /// override: bounded exactly like `redact::defang_escapes` — a newline ends the scan, and an
 /// unterminated payload is emitted into `out` rather than dropped, so a lone unterminated
 /// introducer can only ever cost two bytes, never the rest of the buffer.
+///
+/// A bare `ESC` encountered *inside* an unterminated payload is dropped, not copied into the
+/// emitted text — matching `defang_escapes` exactly, and for the identical reason: the payload of
+/// an unterminated string sequence is untrusted, uninterpreted bytes, and copying an interior ESC
+/// verbatim would let a live escape sequence (e.g. `ESC[2J`, erase-entire-screen) ride through
+/// disguised as "emitted, uninterpreted text" and then actually execute once 1.4b's `avt` stage
+/// consumes it. Only the two bytes of the *outer* introducer (`ESC` + the family byte) are ever
+/// silently consumed; every other byte of the payload is preserved except a bare `ESC`.
 fn consume_string_sequence(input: &[u8], start: usize, out: &mut Vec<u8>) -> usize {
     let mut i = start + 2; // past ESC and the family byte
-    let payload_start = i;
+    let mut payload = Vec::new();
     let mut terminated = false;
     while i < input.len() {
         match input[i] {
@@ -105,11 +113,17 @@ fn consume_string_sequence(input: &[u8], start: usize, out: &mut Vec<u8>) -> usi
                 terminated = true;
                 break;
             }
-            _ => i += 1,
+            // A bare ESC inside the payload: drop it and keep scanning, so it can never smuggle
+            // a live escape sequence through as "just text" (see the doc comment above).
+            0x1b => i += 1,
+            b => {
+                payload.push(b);
+                i += 1;
+            }
         }
     }
     if !terminated {
-        out.extend_from_slice(&input[payload_start..i]);
+        out.extend_from_slice(&payload);
     }
     i
 }
@@ -296,6 +310,31 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("line 0"));
         assert!(text.contains("line 49"));
+    }
+
+    #[test]
+    fn unterminated_osc_does_not_leak_an_interior_escape_sequence() {
+        // Regression: an unterminated OSC whose payload itself contains a live escape (here
+        // `ESC[2J`, erase-entire-screen) must not let that ESC survive into the emitted text —
+        // otherwise it reaches 1.4b's `avt` stage as a real, executable sequence rather than as
+        // the inert text an "emit what we couldn't safely interpret" fallback is supposed to
+        // produce.
+        let out = strip(b"a\x1b]0;t\x1b[2Jx\nafter\n");
+        assert!(!out.contains(&0x1b), "an ESC survived stripping: {out:?}");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains('a'));
+        // The bytes after the dropped ESC ("[2Jx") are preserved as inert text, not executed.
+        assert!(text.contains("[2Jx"));
+        assert!(text.contains("after"));
+    }
+
+    #[test]
+    fn unterminated_dcs_does_not_leak_an_interior_escape_sequence() {
+        let out = strip(b"a\x1bPt\x1b[2Jx\nafter\n");
+        assert!(!out.contains(&0x1b), "an ESC survived stripping: {out:?}");
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains('a'));
+        assert!(text.contains("after"));
     }
 
     #[test]
