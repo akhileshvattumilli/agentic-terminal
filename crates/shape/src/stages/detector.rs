@@ -25,6 +25,12 @@
 //!
 //! Operates on raw bytes, never `String`: a build log with a stray invalid UTF-8 byte must
 //! classify the same as any other, not panic.
+//!
+//! **Documented limitation: English only.** A localized toolchain (`erreur:`, `Fehler:`,
+//! `エラー:`, `失败`) is not detected, and no rule attempts it. Every rule here earns its recall by
+//! being anchored to a shape a passing log does not produce; a guessed translation table has no
+//! fixture behind it and would spend precision — the one thing the bar is actually measured on —
+//! on a case P1 has never seen. Recorded here rather than closed.
 
 /// Lines of context kept immediately *before* a detected error line. One is enough to carry the
 /// "which thing was running" line that usually precedes a failure announcement.
@@ -49,7 +55,7 @@ pub fn is_error_line(line: &[u8]) -> bool {
     }
 
     severity_prefix(body)
-        || uppercase_fail_prefix(body)
+        || fail_marker(body)
         || rust_test_failure(body)
         || nonzero_failure_count(body)
         || failure_glyph(body)
@@ -60,10 +66,18 @@ pub fn is_error_line(line: &[u8]) -> bool {
         || compiler_position_prefix(body)
         || build_solve_failure(body)
         || shell_failure(body)
+        || bracketed_severity(body)
+        || prefixed_severity(body)
+        || exit_code_failure(body)
+        || linter_problem(body)
 }
 
 /// Strip the trailing line ending and leading horizontal whitespace, leaving the line's content.
-fn body_of(line: &[u8]) -> &[u8] {
+///
+/// `pub(crate)` because `stages::truncate` decides how far an error *block* extends, and that
+/// decision is made on the same trimmed body and indentation this module matches on. Sharing the
+/// two accessors keeps the two files from disagreeing about where a line starts.
+pub(crate) fn body_of(line: &[u8]) -> &[u8] {
     let mut end = line.len();
     while end > 0 && (line[end - 1] == b'\n' || line[end - 1] == b'\r') {
         end -= 1;
@@ -73,6 +87,13 @@ fn body_of(line: &[u8]) -> &[u8] {
         start += 1;
     }
     &line[start..end]
+}
+
+/// Count of leading spaces/tabs, each counted as one. See [`body_of`] for why this is shared.
+pub(crate) fn indent_of(line: &[u8]) -> usize {
+    line.iter()
+        .take_while(|&&b| b == b' ' || b == b'\t')
+        .count()
 }
 
 fn starts_with_ci(hay: &[u8], needle: &[u8]) -> bool {
@@ -88,29 +109,84 @@ fn is_word_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+/// `needle` occurs in `hay` flanked on both sides by something that is not a word byte — so
+/// `FAIL` matches in `--- FAIL: Test` but not in `MARKER_GIT_FAIL_a12f`.
+fn contains_token(hay: &[u8], needle: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(p) = memchr::memmem::find(&hay[from..], needle) {
+        let at = from + p;
+        let before_ok = at == 0 || !is_word_byte(hay[at - 1]);
+        let after_ok = !hay.get(at + needle.len()).copied().is_some_and(is_word_byte);
+        if before_ok && after_ok {
+            return true;
+        }
+        from = at + 1;
+    }
+    false
+}
+
+/// Case-insensitive [`memchr::memmem::find`]. Only used by rules whose needle is short and whose
+/// call site is already gated, so the naive scan costs nothing that matters.
+fn find_ci(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    (0..=hay.len() - needle.len()).find(|&i| hay[i..i + needle.len()].eq_ignore_ascii_case(needle))
+}
+
+/// Read a number at `at`, after skipping one optional `:`/`=` and any spaces, and report whether
+/// it is present and non-zero. `exit code: 0` is the single most common line in successful output
+/// and must never flag.
+fn nonzero_number_at(body: &[u8], at: usize) -> bool {
+    let mut i = at;
+    if matches!(body.get(i), Some(b':') | Some(b'=')) {
+        i += 1;
+    }
+    while matches!(body.get(i), Some(b' ') | Some(b'\t')) {
+        i += 1;
+    }
+    let start = i;
+    while body.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    i > start && body[start..i].iter().any(|&d| d != b'0')
+}
+
 /// R1 — a severity keyword *introducing* the line: `error:`, `error[E0308]:`, `fatal:`,
 /// `warning:`, `panic:`, `ERROR: process "…" did not complete`.
 ///
 /// The `:`/`[` requirement is what separates this from the false-positive trap: rustc's
 /// `--error-format=json` is neither at the start of a line nor followed by a colon, and
 /// `Running \`…rustc.exe … --error-format=json …\`` starts with "Running".
+///
+/// `exception` is deliberately *not* in the list: `Exception: this section is optional` is
+/// ordinary English, and every genuinely typed exception carries a qualifier and is caught by R9.
 fn severity_prefix(body: &[u8]) -> bool {
-    const KEYWORDS: [&[u8]; 6] = [b"error", b"fatal", b"panic", b"warning", b"exception", b"failure"];
+    const KEYWORDS: [&[u8]; 5] = [b"error", b"fatal", b"panic", b"warning", b"failure"];
     KEYWORDS.iter().any(|kw| {
         starts_with_ci(body, kw)
             && matches!(body.get(kw.len()), Some(b':') | Some(b'['))
     })
 }
 
-/// R2 — jest/pytest-style `FAIL <target>` / `FAILED` banner. Uppercase-only on purpose: lowercase
-/// "fail" is ordinary English that appears in commit subjects and flag names.
-fn uppercase_fail_prefix(body: &[u8]) -> bool {
-    for kw in [b"FAILED".as_slice(), b"FAIL".as_slice()] {
-        if body.starts_with(kw) && !body.get(kw.len()).copied().is_some_and(is_word_byte) {
+/// R2 — the `FAIL` family of markers.
+///
+/// Two shapes, both of which keep lowercase `fail` out entirely — that is ordinary English and
+/// appears in commit subjects (`kill-switch, fail-open`) and flag names:
+///
+/// - an all-uppercase `FAIL`/`FAILED`/`FAILURE` **token anywhere in the line**, which is what go's
+///   `--- FAIL: TestPaymentFlow (0.00s)`, MSBuild's `Build FAILED.` and Maven's
+///   `[INFO] BUILD FAILURE` need. Start-anchoring alone misses all three. The token boundary is
+///   what keeps it off identifiers like `MARKER_GIT_FAIL_a12f`.
+/// - the capitalized `Failed` at line start, for dotnet's `Failed TestMethod1 [12 ms]` and
+///   `Failed!  - Failed: 1, Passed: 12, …`.
+fn fail_marker(body: &[u8]) -> bool {
+    for kw in [b"FAILURE".as_slice(), b"FAILED".as_slice(), b"FAIL".as_slice()] {
+        if contains_token(body, kw) {
             return true;
         }
     }
-    false
+    body.starts_with(b"Failed") && !body.get(6).copied().is_some_and(is_word_byte)
 }
 
 /// R3 — libtest's per-test announcement (`test test_120_marker_mid ... FAILED`) and its trailing
@@ -128,9 +204,30 @@ fn rust_test_failure(body: &[u8]) -> bool {
 ///
 /// Requires a digit run that is not part of a longer token (so a version string like
 /// `v3.20.10-114` cannot contribute), immediately followed by one space and one of the counted
-/// words, itself ending at a word boundary.
+/// words, and then by a **clause terminator** — the tally shape (`3 failed,` / `3 failed;` /
+/// `(3 errors,` / `Found 1 error.`) rather than the prose shape.
+///
+/// That last requirement is the difference between a summary line and English that happens to
+/// count things. Without it the rule fires on `The linter found 12 errors last release, now 0.`,
+/// on the git-log subject `abc1234 fix: 3 errors in parser`, and on `1 failure tolerated by
+/// policy` — all plausible lines in a `vcs-log` or build payload, all benign. See
+/// `benign_prose_that_counts_errors_is_not_an_error`.
 fn nonzero_failure_count(body: &[u8]) -> bool {
     const COUNTED: [&[u8]; 5] = [b"failed", b"failures", b"failure", b"errors", b"error"];
+    /// The clause has to end at the counted word for it to read as a tally.
+    fn terminates_a_tally(b: Option<u8>) -> bool {
+        matches!(
+            b,
+            None | Some(b',')
+                | Some(b';')
+                | Some(b'.')
+                | Some(b')')
+                | Some(b']')
+                | Some(b'}')
+                | Some(b'!')
+                | Some(b':')
+        )
+    }
 
     let mut i = 0;
     while i < body.len() {
@@ -154,9 +251,10 @@ fn nonzero_failure_count(body: &[u8]) -> bool {
         let Some(rest) = body.get(i + 1..).filter(|_| body.get(i) == Some(&b' ')) else {
             continue;
         };
-        if COUNTED.iter().any(|w| {
-            starts_with_ci(rest, w) && !rest.get(w.len()).copied().is_some_and(is_word_byte)
-        }) {
+        if COUNTED
+            .iter()
+            .any(|w| starts_with_ci(rest, w) && terminates_a_tally(rest.get(w.len()).copied()))
+        {
             return true;
         }
     }
@@ -164,15 +262,17 @@ fn nonzero_failure_count(body: &[u8]) -> bool {
 }
 
 /// R5 — the failure glyph a test runner prints in place of a checkmark: jest's `×` summary line
-/// and `●` detail heading, and the `✗`/`✘`/`✕` other runners use. The trailing space matters:
+/// and `●` detail heading, the `✗`/`✘`/`✕` other runners use, and `❌`, which is the most common
+/// emoji failure marker in hand-rolled wrapper scripts and CI shims. The trailing space matters:
 /// it keeps this off decorative rules and box-drawing.
 fn failure_glyph(body: &[u8]) -> bool {
-    const GLYPHS: [&[u8]; 5] = [
+    const GLYPHS: [&[u8]; 6] = [
         "×".as_bytes(),
         "●".as_bytes(),
         "✗".as_bytes(),
         "✘".as_bytes(),
         "✕".as_bytes(),
+        "❌".as_bytes(),
     ];
     GLYPHS
         .iter()
@@ -204,7 +304,11 @@ fn cargo_failure_section(body: &[u8]) -> bool {
 }
 
 /// R9 — a typed exception introducing the line: `ValueError: …`, `IOException: …`. The name must
-/// be a single identifier ending in `Error`/`Exception` and be followed by `: `.
+/// be a single identifier ending in `Error`/`Exception`, carry a qualifier in front of that
+/// suffix, and be followed by `: `.
+///
+/// The qualifier requirement is the benign trap: a *bare* `Exception: this section is optional` is
+/// English, not a stack trace. `Error: …` on its own still flags, via R1.
 fn typed_exception(body: &[u8]) -> bool {
     let Some(colon) = memchr::memchr(b':', body) else {
         return false;
@@ -216,7 +320,12 @@ fn typed_exception(body: &[u8]) -> bool {
     if name.is_empty() || !name.iter().all(|&b| is_word_byte(b) || b == b'.') {
         return false;
     }
-    name.ends_with(b"Error") || name.ends_with(b"Exception")
+    for suffix in [b"Error".as_slice(), b"Exception".as_slice()] {
+        if name.ends_with(suffix) && name.len() > suffix.len() {
+            return true;
+        }
+    }
+    false
 }
 
 /// R10 — the `file:line:col: error:` / `: warning:` position prefix shared by gcc, clang, rustc's
@@ -242,6 +351,140 @@ fn build_solve_failure(body: &[u8]) -> bool {
 /// precision on the bar we are actually held to. Routed to 1.6 if a fixture ever demands it.
 fn shell_failure(body: &[u8]) -> bool {
     contains(body, b"command not found") || starts_with_ci(body, b"Permission denied")
+}
+
+/// R13 — a bracketed severity tag introducing the line: `[ERROR] Failed to execute goal …`,
+/// `[FATAL] …`. This is how Maven, Gradle and essentially every Java/CI logger marks severity, and
+/// R1 cannot see it because the keyword is not the first token.
+fn bracketed_severity(body: &[u8]) -> bool {
+    const TAGS: [&[u8]; 4] = [b"[ERROR]", b"[FATAL]", b"[SEVERE]", b"[CRITICAL]"];
+    TAGS.iter().any(|t| starts_with_ci(body, t))
+}
+
+/// R14 — a tool name prefixing the severity, which is npm's house style and the reason a
+/// zero-exit `npm` wrapper currently loses its whole error block: `npm ERR! code ELIFECYCLE`,
+/// `npm error code ELIFECYCLE` (npm 10+), `gyp ERR! stack …`.
+///
+/// `npm` is one of the four corpus command classes in the shipping hook allowlist, so this is a
+/// live gap rather than a hypothetical one.
+fn prefixed_severity(body: &[u8]) -> bool {
+    if contains_token(body, b"ERR!") {
+        return true;
+    }
+    for tool in [b"npm ".as_slice(), b"pnpm ".as_slice(), b"yarn ".as_slice()] {
+        if starts_with_ci(body, tool) && starts_with_ci(&body[tool.len()..], b"error ") {
+            return true;
+        }
+    }
+    false
+}
+
+/// R15 — an echoed non-zero exit status. A wrapper script that reports the child's exit code and
+/// then returns 0 itself is exactly the shape this stage exists for, and none of these were
+/// covered: `Exit status 1`, `Command exited with status 1`, `rc=1`,
+/// `make: *** [Makefile:12: all] Error 2`, `Segmentation fault (core dumped)`.
+///
+/// Every numeric form requires the number to be **non-zero**, because `exit code: 0` and
+/// `npm verbose exit 0` are ordinary successful output.
+fn exit_code_failure(body: &[u8]) -> bool {
+    const LEADS: [&[u8]; 4] = [
+        b"exit code",
+        b"exit status",
+        b"exited with status",
+        b"exited with code",
+    ];
+    for lead in LEADS {
+        if let Some(p) = find_ci(body, lead) {
+            if nonzero_number_at(body, p + lead.len()) {
+                return true;
+            }
+        }
+    }
+    if let Some(p) = find_ci(body, b"rc=") {
+        if (p == 0 || !is_word_byte(body[p - 1])) && nonzero_number_at(body, p + 3) {
+            return true;
+        }
+    }
+    // `make: *** [target] Error 2` and `make[1]: *** No rule to make target`. The `: *** ` shape is
+    // make's alone; nothing else in the corpus emits it.
+    contains(body, b": *** ")
+        || contains(body, b"Segmentation fault")
+        || contains(body, b"core dumped")
+}
+
+/// R16 — the per-problem lines a linter prints under its file heading. Their *summary* line is
+/// already caught by R4, but the lines that name the actual problems are what a reader needs, and
+/// eliding them leaves a count with nothing behind it.
+///
+/// Two shapes, both tightly anchored:
+/// - ESLint: `  12:5  error  'x' is assigned a value but never used  no-unused-vars` —
+///   `<line>:<col>` then whitespace then `error`/`warning`.
+/// - ruff / flake8: `src/app.py:1:1: F401 'os' imported but unused` — a `:line:col: ` position
+///   followed by an uppercase rule code.
+///
+/// mypy's `file:line: error: msg` already flags via R10.
+fn linter_problem(body: &[u8]) -> bool {
+    // ESLint.
+    let mut i = 0;
+    while body.get(i).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+    }
+    if i > 0 && body.get(i) == Some(&b':') {
+        let mut j = i + 1;
+        while body.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        let mut k = j;
+        while matches!(body.get(k), Some(b' ') | Some(b'\t')) {
+            k += 1;
+        }
+        if j > i + 1 && k > j {
+            let rest = &body[k..];
+            for kw in [b"error".as_slice(), b"warning".as_slice()] {
+                if starts_with_ci(rest, kw)
+                    && matches!(rest.get(kw.len()), Some(b' ') | Some(b'\t'))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    ruff_style_code(body)
+}
+
+/// The `:<line>:<col>: <CODE><digits> ` tail of a ruff/flake8 diagnostic. Split out only because
+/// it needs its own scan over the line's colons.
+fn ruff_style_code(body: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(p) = memchr::memchr(b':', &body[from..]) {
+        let at = from + p;
+        let mut j = at + 1;
+        while body.get(j).is_some_and(u8::is_ascii_digit) {
+            j += 1;
+        }
+        if j > at + 1 && body.get(j) == Some(&b':') {
+            let mut k = j + 1;
+            while body.get(k).is_some_and(u8::is_ascii_digit) {
+                k += 1;
+            }
+            if k > j + 1 && body.get(k) == Some(&b':') && body.get(k + 1) == Some(&b' ') {
+                let rest = &body[k + 2..];
+                let letters = rest.iter().take_while(|b| b.is_ascii_uppercase()).count();
+                let digits = rest[letters..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_digit())
+                    .count();
+                if (1..=5).contains(&letters)
+                    && (1..=5).contains(&digits)
+                    && rest.get(letters + digits) == Some(&b' ')
+                {
+                    return true;
+                }
+            }
+        }
+        from = at + 1;
+    }
+    false
 }
 
 #[cfg(test)]
@@ -299,6 +542,49 @@ mod tests {
         assert!(!is_error_line(
             b"#5 0.733 v3.20.10-114-ga410d2306e5 [https://dl-cdn.alpinelinux.org/alpine/v3.20/main]\n"
         ));
+    }
+
+    /// Prose that counts errors is not a failure tally. These five are not in any fixture — they
+    /// are lines a reviewer found the pre-tightening R4/R9 firing on, all of them plausible in a
+    /// `vcs-log` or build payload, and they are the reason R4 now requires the counted word to end
+    /// its clause and R9 requires a qualifier in front of `Error`/`Exception`.
+    #[test]
+    fn benign_prose_that_counts_errors_is_not_an_error() {
+        for line in [
+            "The linter found 12 errors last release, now 0.",
+            "abc1234 fix: 3 errors in parser",
+            "* fix: error handling improved in 2 error paths",
+            "1 failure tolerated by policy",
+            "Exception: this section is optional",
+        ] {
+            assert!(!is_error_line(line.as_bytes()), "false positive: {line}");
+        }
+    }
+
+    /// The traps the *new* rules (R2's token scan, R13-R16) open up, checked line by line so a
+    /// later widening of any of them has to break a test rather than a corpus run.
+    #[test]
+    fn the_new_rules_do_not_fire_on_their_own_traps() {
+        for line in [
+            // R2 is a whole-token scan now, so uppercase FAIL inside an identifier must not count.
+            "MARKER_GIT_FAIL_a12f is the tag this fixture greps for",
+            "[INFO] BUILD SUCCESS",
+            "[INFO] Building jar: target/app-1.0.jar",
+            // R14's `ERR!` is a token, not a substring.
+            "MYERR! is not npm",
+            "npm notice run `npm fund` for details",
+            // R15 requires a NON-ZERO status everywhere.
+            "Process exited with code 0",
+            "exit code: 0",
+            "rc=0",
+            "procrc=1 is a variable name, not a return code",
+            // R16 must not read a clock or a plain positional message as a diagnostic.
+            "2024-01-02 10:11:12 info starting build",
+            "12:34 Started build",
+            "src/app.py:1:1: hello world",
+        ] {
+            assert!(!is_error_line(line.as_bytes()), "false positive: {line}");
+        }
     }
 
     /// Whole-fixture sweep: the acceptance bar is measured at fixture granularity by
@@ -371,6 +657,46 @@ mod tests {
         }
     }
 
+    /// The recall gap a reviewer measured end-to-end: 300-line zero-exit wrappers whose real
+    /// failure block sat in the middle lost 1 of 3 lines (go), 4 of 4 (npm) and 3 of 3 (Maven)
+    /// because no rule covered these shapes. One assert per shape so a regression names itself.
+    #[test]
+    fn the_shapes_that_used_to_be_missed_are_detected() {
+        for line in [
+            // go test
+            "--- FAIL: TestPaymentFlow (0.00s)",
+            "FAIL\tgithub.com/acme/billing\t0.014s",
+            // npm, both the ERR! era and the npm 10+ wording
+            "npm ERR! code ELIFECYCLE",
+            "npm ERR! errno 1",
+            "npm ERR! payments@1.0.0 test: `jest`",
+            "npm ERR! Exit status 1",
+            "npm error code ELIFECYCLE",
+            "gyp ERR! stack Error: `gyp` failed with exit code: 1",
+            // Maven / Gradle / Java loggers
+            "[ERROR] Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin",
+            "[INFO] BUILD FAILURE",
+            "[FATAL] Non-resolvable parent POM",
+            // dotnet + MSBuild
+            "Failed TestMethod1 [12 ms]",
+            "Failed!  - Failed: 1, Passed: 12, Skipped: 0, Total: 13",
+            "Build FAILED.",
+            // exit-code echoes
+            "Command exited with status 1",
+            "make: *** [Makefile:12: all] Error 2",
+            "rc=1",
+            "Segmentation fault (core dumped)",
+            // linter per-problem lines
+            "  12:5  error  'x' is assigned a value but never used  no-unused-vars",
+            "  7:1   warning  Unexpected console statement  no-console",
+            "src/app.py:1:1: F401 'os' imported but unused",
+            // emoji failure marker
+            "❌ integration suite failed",
+        ] {
+            assert!(is_error_line(line.as_bytes()), "missed: {line}");
+        }
+    }
+
     #[test]
     fn both_long_injected_fixtures_flag_every_marker_line() {
         let cargo = read_fixture("injected-errors", "cargo-test-long");
@@ -394,6 +720,44 @@ mod tests {
                     i + 1
                 );
             }
+        }
+    }
+
+    /// The **drift guard** against `bench/injected-errors/harness.mjs`, whose rules are a manual
+    /// port of these. Line numbers, not just counts: a count can agree by coincidence when two
+    /// rules have swapped which lines they catch.
+    ///
+    /// `node bench/injected-errors/harness.mjs --dump-flagged` prints the same list from the JS
+    /// side; the two are diffed and the result recorded in `bench/injected-errors/results-1.4e.md`.
+    /// Change a rule on either side and one of the two has to be updated, which is the point.
+    #[test]
+    fn flagged_line_numbers_match_the_js_port() {
+        let expected: [(&str, &str, &[usize]); 8] = [
+            (
+                "injected-errors",
+                "cargo-test-long",
+                &[
+                    17, 127, 237, 249, 251, 253, 254, 259, 261, 262, 266, 268, 269, 274, 279, 287,
+                ],
+            ),
+            (
+                "injected-errors",
+                "jest-test-long",
+                &[1, 11, 121, 231, 243, 245, 260, 262, 277, 279, 294, 295],
+            ),
+            ("injected-errors", "docker-build-fail", &[30, 43]),
+            ("injected-errors", "git-fail", &[1]),
+            ("benign", "cargo-build-clean", &[]),
+            ("benign", "cargo-test-all-pass", &[]),
+            ("benign", "git-log-clean", &[]),
+            ("benign", "npm-install-clean", &[]),
+        ];
+        for (kind, name, want) in expected {
+            assert_eq!(
+                flagged_lines(&read_fixture(kind, name)),
+                want,
+                "{name}: Rust and the JS port no longer agree"
+            );
         }
     }
 

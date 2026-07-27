@@ -5,61 +5,151 @@ from a clean worktree; every number below came from a run, none is estimated.
 
 - Detector: `crates/shape/src/stages/detector.rs`
 - Stage: `crates/shape/src/stages/truncate.rs`
-- Harness: `bench/injected-errors/harness.mjs` (1.2's placeholder replaced)
+- Harness: `bench/injected-errors/harness.mjs`
+
+This revision is the **hardening pass** over the first 1.4e delivery. Six review findings were
+fixed; the two that changed behavior visibly are recorded in full below, because they reverse
+decisions the first delivery documented as deliberate:
+
+1. The stage was **unbounded**. "Retention beats budget" had no bound at all — measured, a
+   5,000-line build with 1,500 warnings came back byte-identical at 206,126 B. The budget is now a
+   hard cap. See *The bound*.
+2. `ShapeProfile::TestRunnerFailure` was accepted and ignored, with a test pinning that shut. It is
+   now implemented here. See *Per-profile behavior*.
 
 ## Headline
 
 | Acceptance criterion | Bar | Measured |
 |---|---|---|
-| Marker retention through the 1.4e stage | 100% | **9/9 (100%)** |
-| Detector recall on truncation-reachable markers | 100% | **6/6 (100%)** |
-| Detector precision on `bench/benign` | ≥95% | **100%** (0 false positives, 4/4 fixtures, 0/358 lines) |
-| `cargo test --workspace` | green | **59 tests in `shape`, 0 failures** (workspace all green) |
+| Marker retention through the 1.4e stage | 100% | **9/9 (100%)** — but see *What the retention number is worth* |
+| Detector recall | — | **UNMEASURED. There is no denominator.** See below. |
+| Detector false positives on `bench/benign` | 0 | **0 of 358 lines, 0 of 4 fixtures** |
+| Shaped output `<= max_shaped_bytes` (+25% single-region allowance) | always | **holds at every density swept, 1-in-1 through 1-in-100** |
+| `cargo test --workspace` | green | **146 passed, 0 failed** (71 in `shape`) |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean | **clean** |
+
+**Recall is unmeasured, and nothing here should be read as a recall figure.** There is no labelled
+corpus of error lines to divide by. The injected-errors fixtures assert that specific known markers
+survive; they do not say what fraction of all error lines the detector finds. The recall work this
+pass did was to close six *named* gaps found by probing (below) — that is a list of fixed misses,
+not a measurement.
+
+## The bound
+
+`output.len() <= max_shaped_bytes`, with one documented exception: an overrun of up to **25%** is
+allowed where cutting further would split a single error region mid-way. `output.len() <= raw.len()`
+holds structurally — `walk` emits a gap's original lines rather than its marker whenever the marker
+would be the larger of the two, so the stage cannot grow a payload. `truncated` is never `false` on
+a result that missed the budget.
+
+Swept at 5,000 lines against the default 2,048 B cap (2,560 B ceiling). Every one of these
+densities returned the **entire payload unchanged** before the fix:
+
+| Error-line density | Raw | Shaped | `truncated` |
+|---|---:|---:|---|
+| 1-in-2 | 171,390 B | 1,681 B | true |
+| 1-in-4 | 172,640 B | 1,727 B | true |
+| 1-in-8 | 173,265 B | 2,093 B | true |
+| 1-in-20 | 173,640 B | 2,101 B | true |
+| 1-in-100 | 173,840 B | 2,108 B | true |
+| all-error, 100k lines | 3,488,890 B | 1,671 B | true |
+| 5,000-line build, 1,500 warnings | 291,484 B | 1,653 B | true |
+| 5,000-line build, 200 warnings | 297,025 B | 1,624 B | true |
+
+The last two rows reconstruct the review's regression shapes rather than reusing its exact payloads,
+so the raw byte counts differ from the ones in the finding (206,126 B and 150,380 B) while the
+shapes match. The 200-warning case is the one that mattered most: on the reviewer's payload the
+stage used to emit 50,213 B, which crosses Claude Code's ~30 KB persistence threshold, so CC cut it
+content-blind to the first ~2 KB and the model saw the head of a build log with no warning in it —
+the P0 backstop would have done better. The equivalent payload now shapes to 1,624 B, all of it
+chosen.
+
+Covered by `the_cap_holds_at_every_error_density`,
+`the_cap_holds_on_a_multi_megabyte_all_error_payload`, and
+`truncated_is_never_false_on_a_result_that_missed_the_budget`.
+
+**When error content alone exceeds the budget the stage ranks and drops.** Regions nearest the end
+are funded first (a failure summary is conventionally last), earlier ones are elided, and the marker
+over them says so and counts them. It no longer gives up and returns everything.
 
 ## Retention, measured directly through the stage
 
 The harness's retention half drives the shipped `mfd shape`, which is still the P0 content-blind
-head/tail backstop — the 1.4e stage is not composed into it until task 1.6. So retention is
-measured here at stage level, by `stages::truncate::tests::every_injected_marker_survives_truncation`,
-against every marker text in `markers.json` at every position.
+head/tail backstop — the 1.4e stage is not composed into it until task 1.6. So retention is measured
+here at stage level, by `stages::truncate::tests::every_injected_marker_survives_truncation`, against
+every marker text in `markers.json` at every position.
 
 | Fixture | Lines | Raw | Detected lines | Shaped | `truncated` | Markers retained |
 |---|---:|---:|---:|---:|---|---|
-| `cargo-test-long` | 287 | 8,862 B | 16 | 2,428 B | true | 3/3 (early, mid, late) |
-| `jest-test-long` | 298 | 7,578 B | 12 | 2,039 B | true | 3/3 (early, mid, late) |
-| `docker-build-fail` | 45 | 2,231 B | 2 | 2,231 B | false (passthrough) | 2/2 |
-| `git-fail` | 1 | 105 B | 1 | 105 B | false (passthrough) | 1/1 |
+| `cargo-test-long` | 287 | 8,862 B | 16 | 2,025 B | true | 3/3 (early, mid, late) |
+| `jest-test-long` | 298 | 7,578 B | 12 | 2,036 B | true | 3/3 (early, mid, late) |
+| `docker-build-fail` | 45 | 2,231 B | 2 | 2,231 B | false (below threshold) | 2/2 |
+| `git-fail` | 1 | 105 B | 1 | 105 B | false (below threshold) | 1/1 |
 
-The **mid** markers are the ones that matter: `markers.json`'s `why_mid_is_at_risk` documents that
-the P0 backstop provably drops both, and the harness run below confirms it still does. The stage
-retains them. `stages::truncate::tests::the_mid_marker_p0_drops_is_retained` asserts the P0 drop as
-an explicit *precondition* before asserting the 1.4e retention, so the test cannot pass vacuously if
-the backstop's behavior ever changes.
+Both truncating fixtures now land **under** the 2,048 B cap; the first delivery's 2,428 B overrun on
+`cargo-test-long` is gone. Two changes paid for it, and both are improvements in their own right:
+context windows no longer reach across a blank line (`block_start`/`block_end`), which stopped the
+verdict line from hauling in cargo's 800-byte rustc invocation as "context"; and a gap whose marker
+would cost more than the lines it replaces is now emitted verbatim.
 
-Position independence is covered separately and synthetically by
-`an_error_at_any_position_survives` (error placed at lines 0, 1, 100, 250, 499 of a 500-line
-payload), because real fixtures cannot place a marker at an exact index on demand.
+### What the retention number is worth
 
-## The retention-vs-budget overrun (finding, not a defect)
+9/9 overstates the evidence and is recorded here with its limits.
 
-`cargo-test-long` shapes to **2,428 B against a `max_shaped_bytes` default of 2,048 B** — a 380 B,
-19% overrun. This is the priority order working as designed: its 16 detected lines plus context
-exceed the budget on their own, the head and tail anchors shrink to nothing, and the stage still
-refuses to drop error content. `jest-test-long`, with 12 detected lines, fits at 2,039 B.
+- **3 of the 9 are below-threshold passthroughs.** `docker-build-fail` (45 lines) and `git-fail`
+  (1 line) never reach truncation at all, so their 3 markers test the threshold check, not
+  retention.
+- **The 6 non-trivial markers come from 2 fixtures of the same 2 runners** — one `cargo test` run
+  and one `jest` run. Marker retention across *other* runners, other languages, and other output
+  shapes is not evidenced by this number.
+- Position independence is covered separately and synthetically by `an_error_at_any_position_survives`
+  (error placed at lines 0, 1, 100, 250, 499 of a 500-line payload), because real fixtures cannot
+  place a marker at an exact index on demand.
 
-This is not a corner case at the P2-derived ~2 KB cap, so **1.6 must decide what a composed
-pipeline does with an over-budget result** rather than assuming the stage always fits.
-`the_budget_overrun_is_bounded_and_only_where_expected` pins both numbers so the answer stays a
-known quantity.
+`the_mid_marker_p0_drops_is_retained` asserts the P0 drop as an explicit *precondition* before
+asserting the 1.4e retention, so it cannot pass vacuously if the backstop's behavior ever changes.
 
-Error-free payloads always fit: `cargo-build-clean` (31,625 B → 2,037 B) and `cargo-test-all-pass`
-(10,298 B → 2,037 B) both land under budget, as does the 500-line synthetic in
-`error_free_payload_is_truncated_within_budget`.
+## Detector recall — the gaps this pass closed
 
-## Precision, and why the benign fixtures are real traps
+An end-to-end probe drove 300-line zero-exit wrapper payloads (a real failure block in the middle,
+150 ordinary lines either side) through the stage at default opts. Before / after:
 
-Zero false positives, at both granularities:
+| Wrapper | Error-block lines retained, before | After | Raw | Shaped |
+|---|---|---|---:|---:|
+| `go test` (`--- FAIL: TestPaymentFlow` + detail + `FAIL\tpkg`) | 2/3 | **3/3** | 13,431 B | 2,031 B |
+| `npm ERR! code ELIFECYCLE` / `errno 1` / `Exit status 1` | 0/4 | **4/4** | 13,410 B | 2,010 B |
+| `[ERROR] Failed to execute goal …` / `[INFO] BUILD FAILURE` | 0/3 | **3/3** | 13,451 B | 2,008 B |
+
+Rules added (`the_shapes_that_used_to_be_missed_are_detected` asserts one line per shape):
+
+- **R2 widened** — an all-uppercase `FAIL`/`FAILED`/`FAILURE` **token anywhere in the line**, plus
+  the capitalized `Failed …` at line start. Catches go's `--- FAIL: TestFoo`, MSBuild's
+  `Build FAILED.`, Maven's `[INFO] BUILD FAILURE`, dotnet's `Failed TestMethod1 [12 ms]` and
+  `Failed!  - Failed: 1, …`. Lowercase `fail` still never matches, and the token boundary keeps it
+  off identifiers such as `MARKER_GIT_FAIL_a12f`.
+- **R5 widened** — `❌` (U+274C) added to the failure-glyph set.
+- **R13 bracketed severity** — `[ERROR]`, `[FATAL]`, `[SEVERE]`, `[CRITICAL]` (Maven, Gradle, most
+  Java/CI loggers). R1 could not see these because the keyword is not the first token.
+- **R14 prefixed severity** — the `ERR!` token (`npm ERR!`, `gyp ERR!`) and npm 10+'s
+  `npm error …` / `pnpm` / `yarn`. `npm` is one of the four corpus command classes in the shipping
+  hook allowlist, so this was a live gap.
+- **R15 exit-code echoes** — non-zero `exit code: N` / `exit status N` / `exited with status N` /
+  `rc=N`, make's `: *** ` line, `Segmentation fault`, `core dumped`. Every numeric form requires the
+  number to be non-zero.
+- **R16 linter per-problem lines** — ESLint's `  12:5  error  'x' is …` and ruff/flake8's
+  `src/app.py:1:1: F401 …`. Their summary lines were already caught by R4; the lines naming the
+  actual problems were not. mypy already worked via R10.
+
+### Documented limitation: English only
+
+A localized toolchain (`erreur:`, `Fehler:`, `エラー:`) is **not** detected and no rule attempts it.
+Every rule here earns its recall by matching a shape a passing log does not produce; a guessed
+translation table has no fixture behind it and would spend precision — the one thing there is a bar
+for — on a case P1 has never seen. Recorded, not closed.
+
+## Benign false positives, and what the number is
+
+Zero flagged lines across the whole benign corpus:
 
 | Benign fixture | Lines | Flagged (Rust) | Flagged (JS port) |
 |---|---:|---:|---:|
@@ -67,25 +157,124 @@ Zero false positives, at both granularities:
 | `cargo-test-all-pass` | 264 | 0 | 0 |
 | `git-log-clean` | 15 | 0 | 0 |
 | `npm-install-clean` | 20 | 0 | 0 |
+| **total** | **358** | **0** | **0** |
 
-The traps these fixtures carry, and the rule that defuses each:
+**The old "precision: 100%" figure was not precision, and the harness no longer calls it that.**
+`(fixtures − flagged fixtures) / fixtures` is *specificity*, not precision: precision is TP/(TP+FP),
+and the benign set has no error content by construction, so TP is 0 always and the ratio is
+undefined. Over four fixtures it also quantized in 25-point steps, which made "≥95%" reachable only
+at exactly 100%. The harness now reports the **line-level false-positive count** — a real
+denominator, 358, and a real bar, zero — and prints the fixture-level figure beside it under its
+own name.
 
-- **`--error-format=json`** on all 24 `Running \`rustc …\`` lines in `cargo-build-clean`. 1.2's
-  placeholder flags every one of them. R1 requires the severity keyword to *introduce* the trimmed
-  line and be followed by `:` or `[`; these lines start with "Running".
+The traps the corpus carries, and the rule that defuses each:
+
+- **`--error-format=json`** on all 24 `Running \`rustc …\`` lines in `cargo-build-clean`. R1 requires
+  the severity keyword to *introduce* the trimmed line and be followed by `:` or `[`.
 - **`test result: ok. 0 passed; 0 failed; 0 ignored`**, verbatim in `cargo-test-all-pass`. R4 counts
-  only *non-zero* digit runs before a counted word, so `0 failed` is silent and `3 failed` is not.
+  only *non-zero* digit runs.
 - **`kill-switch, fail-open`** in `git-log-clean`'s commit subject. No rule does a bare keyword
-  search for "fail"; R2's banner rule is uppercase-only and start-anchored.
-- **Version and timestamp digits** (`v3.20.10-114-ga410d2306e5`). R4's digit run must not be
-  preceded by a word character, `.` or `-`.
+  search for "fail"; R2 is uppercase-only apart from the start-anchored `Failed`.
+- **Version and timestamp digits** (`v3.20.10-114-ga410d2306e5`). R4's digit run must not be preceded
+  by a word character, `.` or `-`.
 
-**Metric caveat, stated because it limits what this number proves.** Fixture-level precision over
-four fixtures is quantized in 25-point steps — 95% is only reachable at 100%, so the bar is really
-"zero false-positive fixtures". The line-level figure (0 of 358 benign lines) is the more
-informative one and is what `detector::tests::benign_fixtures_have_zero_flagged_lines` asserts. A
-wider benign corpus would make the percentage mean more; that is a fixture-track question, not one
-1.4e can answer by itself.
+Five more traps were found by review *outside* the fixture set — plausible lines the pre-hardening
+rules fired on — and are now pinned as tests
+(`benign_prose_that_counts_errors_is_not_an_error`):
+
+| Line | Fired via | Fix |
+|---|---|---|
+| `The linter found 12 errors last release, now 0.` | R4 | R4 now requires the counted word to **end its clause** (`3 failed,` is a tally; `12 errors last release` is prose) |
+| `abc1234 fix: 3 errors in parser` (a git-log subject; `vcs-log` is a corpus class) | R4 | same |
+| `* fix: error handling improved in 2 error paths` | R4 | same |
+| `1 failure tolerated by policy` | R4 | same |
+| `Exception: this section is optional` | R1 + R9 | `exception` removed from R1's keyword list; R9 now requires a qualifier in front of `Error`/`Exception`, so `ValueError:` flags and a bare `Exception:` does not |
+
+Twelve further trap lines guard the *new* rules specifically
+(`the_new_rules_do_not_fire_on_their_own_traps`): `[INFO] BUILD SUCCESS`, `exit code: 0`, `rc=0`,
+`procrc=1`, `MYERR!`, `2024-01-02 10:11:12 info starting build`, and others.
+
+## Rust / JS detector agreement
+
+The harness's rules are a manual port of `detector.rs`. Both sides were dumped and diffed after the
+rule additions — **identical, all 8 fixtures, same line numbers, not merely the same counts**:
+
+```
+$ node bench/injected-errors/harness.mjs --dump-flagged
+cargo-test-long     16  [17, 127, 237, 249, 251, 253, 254, 259, 261, 262, 266, 268, 269, 274, 279, 287]
+jest-test-long      12  [1, 11, 121, 231, 243, 245, 260, 262, 277, 279, 294, 295]
+docker-build-fail    2  [30, 43]
+git-fail             1  [1]
+cargo-build-clean    0  []
+cargo-test-all-pass  0  []
+git-log-clean        0  []
+npm-install-clean    0  []
+
+$ diff rust-flagged.txt js-flagged.txt   # rust side from detector.rs's rules
+(no output)
+```
+
+That list is now pinned on the Rust side by
+`detector::tests::flagged_line_numbers_match_the_js_port`, so a change to either implementation
+breaks a test rather than drifting quietly. `--dump-flagged` is the reproducible other half.
+
+## Per-profile behavior — `TestRunnerFailure` (finding #2)
+
+The frozen 1.3f interface documents `ShapeProfile::TestRunnerFailure` as "the class with the
+strictest retention requirement: truncation must not cut through the failure-summary region".
+Truncation is this stage, so the behavior lives here. The first delivery left it unimplemented and
+asserted `generic.output == test_runner.output`, which pinned the feature shut; that test is gone.
+
+Under `TestRunnerFailure`, near-adjacent error spans merge across a short bridge (≤ 8 lines **and**
+≤ 400 bytes — the byte guard is what stops a single 800-byte compiler invocation being swallowed to
+keep two error lines contiguous), so a marker cannot land on the handful of unflagged lines inside a
+failure block. `the_test_runner_profile_keeps_a_failure_summary_uncut` drives a zero-exit two-suite
+wrapper whose failure block carries six lines of the failing test's own captured stdout, and asserts
+that `Generic` *does* cut through it (precondition) and `TestRunnerFailure` does not.
+
+**Merge note for the two legs.** `opts.rs` belongs to `leg/p1-mcp`, which has shipped
+`ShapeProfile::protects_failure_summary()` / `ShapeOpts::protect_failure_summary()` for exactly this
+decision. This leg cannot edit that file and the helper does not exist on its base, so
+`error_regions` matches on `opts.profile` directly. The match site carries an all-caps
+`RECONCILE THIS MATCH TO THE HELPER` comment so the merge is findable.
+
+## Error blocks are kept whole (finding #4)
+
+A region no longer stops at a fixed two lines after the flagged line. It grows over whatever
+*continues* the block — strictly deeper indentation, or the `at ` / `-->` / `|` / `= note:` /
+`= help:` diagnostic shapes — bounded at `REGION_MAX_LINES` (24) so a pathological payload cannot
+pin itself whole. Requiring *strictly* deeper indentation is what keeps this bounded in practice:
+jest prints `  × failing` and `  ✓ passing` at the same indent, so a flagged jest line stops at the
+next test instead of absorbing the suite.
+
+- `an_error_block_is_kept_past_the_fixed_two_line_window` — a real Rust panic keeps
+  `my_crate::do_thing` and `my_crate::main`, the frames the old window dropped while keeping
+  `rust_begin_unwind` and `core::panicking::panic_fmt`.
+- `a_runaway_continuation_block_is_bounded` — 1,000 indented lines under one flagged line stay
+  bounded and inside the cap.
+
+Context windows (`CONTEXT_BEFORE`/`CONTEXT_AFTER`) now stop at a blank line, since a paragraph break
+means the next line belongs to a different block.
+
+### Marker honesty
+
+The marker's claim is conditional on the gap's actual contents. `no error signal detected` over a
+gap holding flagged lines is a positive instruction not to run the recovery fetch, on the one region
+where the fetch is worth running; it is now impossible. A gap whose content was dropped for budget
+reads `… including N error lines dropped to fit the budget …` instead.
+
+`every_dropped_error_line_is_counted_by_the_marker_that_covers_it` checks this by conservation
+rather than by wording: every flagged line in the input is either present in the output or counted
+by exactly one marker. `a_gap_with_no_error_signal_still_says_so` checks the clean claim is still
+used when it is true.
+
+## Anchors (finding #6)
+
+The head and tail anchors are funded **before** anything else, one line each. Previously a
+541-line payload with 40 error lines could shape to output whose first *and* last lines were both
+elision markers, losing the command echo and the final verdict; the only anchor test used an
+error-free payload and so never saw it. `anchors_survive_an_error_bearing_payload` sweeps four
+density/budget combinations on an error-bearing payload and asserts both anchors verbatim.
 
 ## Harness run
 
@@ -104,42 +293,49 @@ wider benign corpus would make the percentage mean more; that is a fixture-track
   ok    git-fail [only]: retained
 retention: 7/9 (77.8%)
 
-=== PRECISION (placeholder naive detector over the benign set) ===
-  clean  cargo-build-clean
-  clean  cargo-test-all-pass
-  clean  git-log-clean
-  clean  npm-install-clean
-precision over benign set: 100.0% (bar: 95%, placeholder detector — not 1.4e's real one)
+=== BENIGN FALSE POSITIVES (line level, over bench/benign) ===
+  clean  cargo-build-clean (59 lines)
+  clean  cargo-test-all-pass (264 lines)
+  clean  git-log-clean (15 lines)
+  clean  npm-install-clean (20 lines)
+false positives: 0 / 358 benign lines (0 / 4 fixtures) — bar: 0
 
 === VERDICT ===
-RETENTION: FAIL (2 marker(s) dropped) — expected today: no error-biased detector exists yet (1.4e), only the content-blind mechanical backstop (0.5/1.3).
-PRECISION: PASS
+RETENTION: FAIL (2 marker(s) dropped) — EXPECTED, AND NOT A DETECTOR RESULT.
+  This half drives the shipped `mfd shape` binary, whose cmd_shape still calls shape::shape —
+  the P0 content-blind head/tail backstop. stages::truncate is not on that path until task 1.6
+  composes the pipeline (a one-line change in crates/shape/src/lib.rs, outside 1.4e's files).
+  The stage-level tests in crates/shape/src/stages/truncate.rs prove these same markers are
+  retained. PENDING 1.6 PIPELINE WIRING — do not read this as a detector or truncation failure.
+BENIGN FALSE POSITIVES: PASS (0 flagged)
+
+Harness is RED. The only red half is retention, and it stays red until 1.6.
 ```
 
-**Precision flipped from FAIL to PASS** — that half of the harness is 1.4e's and it is green.
-**Retention is still red, by construction, and stays 1.6's to close**: the harness pipes fixtures
-through the shipped `mfd shape` binary, whose `cmd_shape` calls `shape::shape` (the P0 backstop),
-not `stages::truncate`. Nothing in 1.4e's scope can change which function that binary calls —
-composing the stages is task 1.6, and the harness goes fully green the moment it does. The two
-`FAIL` lines above name exactly the two markers the stage-level tests prove are retained.
+Exit code 1, deliberately. **The retention half is red by construction and stays 1.6's to close**:
+the harness pipes fixtures through the shipped `mfd shape` binary, whose `cmd_shape` calls
+`shape::shape` (the P0 backstop), not `stages::truncate`. Nothing in 1.4e's scope can change which
+function that binary calls. The two `FAIL` lines above name exactly the two markers the stage-level
+tests prove are retained.
 
 ## Known gaps routed onward
 
 1. **Composition (1.6).** The harness's retention half stays red until `stages::truncate` replaces
    `shape::shape` on the shipped path. Nothing else is needed to close it.
-2. **Over-budget results (1.6).** See above — 2,428 B against a 2,048 B cap on a real fixture.
-3. **JS/Rust detector duplication (1.6).** The harness rules are a manual port, not a shared table.
-   Both single-source-of-truth routes were outside 1.4e's single-writer scope: an `mfd detect`
-   subcommand means editing `crates/mfd`, and one shared pattern table means adding `regex` to
-   `crates/shape`'s frozen 1.3f manifest. The guard is numeric — per-fixture flagged-line counts
-   agree exactly across both implementations (16 / 12 / 2 / 1 injected, 0 / 0 / 0 / 0 benign) and
-   are recorded above, so drift shows up as disagreeing numbers.
+2. **Marker spoofing (1.6).** A payload containing its own `[manifold: …]` line is indistinguishable
+   from one this stage wrote. A marker convention that cannot be forged is a crate-wide decision,
+   not one stage's. Noted in `truncate.rs`'s module docs.
+3. **JS/Rust detector duplication (1.6).** Still a manual port; both single-source-of-truth routes
+   remain outside this leg's single-writer scope (an `mfd detect` subcommand means editing
+   `crates/mfd`; one shared pattern table means adding `regex` to `crates/shape`'s frozen 1.3f
+   manifest). The guard is now a pinned line-number list on both sides rather than a recorded count.
 4. **Sub-line truncation is out of scope and unclosed.** The stage is line-granular, so a payload
    that is one enormous line passes through unshaped (`one_enormous_line_is_passthrough`). No stage
-   in the pipeline can currently shrink it.
-5. **Per-profile behavior is not wired (1.5).** `ShapeOpts::profile` is accepted and ignored;
-   `profile_does_not_yet_change_behavior` records that as the current, deliberate answer.
-   `TestRunnerFailure`'s failure-summary protection is 1.5's to add.
-6. **`No such file or directory` is deliberately not a detector rule.** A real error signal, but
-   also ordinary output from tooling probing for optional files, and no fixture forces the call.
+   in the pipeline can currently shrink it. This is also the one place the cap yields: the floor is
+   head anchor + marker + tail anchor, so a single line larger than `max_shaped_bytes` overruns it.
+5. **Non-English error text.** See *Documented limitation* above.
+6. **`No such file or directory` is deliberately not a detector rule.** A real error signal, but also
+   ordinary output from tooling probing for optional files, and no fixture forces the call.
    Deny-by-default: documented in R12 rather than guessed at.
+7. **Recall has no denominator.** Closing that needs a labelled error-line corpus, which is a
+   fixture-track question, not one this leg can answer.
