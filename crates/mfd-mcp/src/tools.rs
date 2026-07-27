@@ -70,7 +70,12 @@ pub struct FetchFullArgs {
     /// Reserved. Claude Code folds stderr into stdout, so a buffer has exactly one stream on this
     /// version; naming anything other than `out`/`combined` returns a note rather than data.
     pub stream: Option<String>,
-    /// Byte offset into the stored buffer. Use `next_offset` from the previous page.
+    /// Byte offset to resume from. Use `next_offset` from the previous page.
+    ///
+    /// Offsets index the **redacted view** of the buffer, not the raw stored bytes: redaction is
+    /// applied to the whole buffer before any of it is sliced, so that a credential can never be
+    /// cut in half and reassembled across two pages. That makes redacted coordinates the only ones
+    /// a caller can observe, and paging over them is self-consistent.
     pub offset: Option<u64>,
     /// Per-response byte cap for this call. Clamped to the server's configured maximum.
     pub limit_bytes: Option<usize>,
@@ -189,22 +194,24 @@ impl ManifoldServer {
         };
 
         let cap = a.limit_bytes.unwrap_or_else(max_response_bytes).min(max_response_bytes());
-        let offset = a.offset.unwrap_or(0);
-        let raw = match std::fs::read(dir.join(buf::RAW_OUT)) {
-            Ok(bytes) => bytes,
+        // REDACT FIRST, then slice. Offsets below are therefore positions in the redacted view,
+        // not in the stored bytes — which is the honest coordinate system for a caller that can
+        // only ever see redacted text, and it keeps paging self-consistent across calls.
+        let view = match redacted_view(&dir) {
+            Ok(v) => v,
             Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
         };
 
-        let total = raw.len() as u64;
+        let total = view.len() as u64;
+        let offset = floor_boundary(&view, a.offset.unwrap_or(0) as usize) as u64;
         if offset >= total {
             return page_result(&a.id, String::new(), offset, total, None, &envelope);
         }
 
-        let (window, consumed) = page_window(&raw[offset as usize..], cap);
-        let body = redact::read_time_pass(&String::from_utf8_lossy(window));
-        let next = offset + consumed as u64;
+        let window = page_window(&view[offset as usize..], cap);
+        let next = offset + window.len() as u64;
         let next_offset = if next < total { Some(next) } else { None };
-        page_result(&a.id, body, offset, total, next_offset, &envelope)
+        page_result(&a.id, window.to_string(), offset, total, next_offset, &envelope)
     }
 
     /// Search a stored buffer, returning matches with context instead of the whole thing.
@@ -237,11 +244,13 @@ impl ManifoldServer {
             }), format!("Invalid search pattern: {e}")),
         };
 
-        let raw = match std::fs::read(dir.join(buf::RAW_OUT)) {
-            Ok(bytes) => bytes,
+        // Redact the whole buffer before searching it. Two things follow, both wanted: a context
+        // window can never expose the body of a multi-line key whose header sits outside it, and
+        // a pattern aimed at a credential simply finds nothing rather than confirming it.
+        let text = match redacted_view(&dir) {
+            Ok(v) => v,
             Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
         };
-        let text = String::from_utf8_lossy(&raw);
         let lines: Vec<&str> = text.lines().collect();
         let ctx = a.context_lines.unwrap_or(2);
         let max_matches = a.max_matches.unwrap_or(20).min(200);
@@ -314,29 +323,30 @@ impl ManifoldServer {
             Resolved::NotFound(why) => return not_found(&a.id, &why),
             Resolved::MetaOnly(e) => return meta_only_result(&e),
         };
-        let raw = match std::fs::read(dir.join(buf::RAW_OUT)) {
-            Ok(bytes) => bytes,
+        // Redacted before any of the slicing below. The front-cut in particular used to strand a
+        // credential's body after dropping its anchoring prefix, which matched nothing and went
+        // straight to the model.
+        let text = match redacted_view(&dir) {
+            Ok(v) => v,
             Err(e) => return not_found(&a.id, &format!("buffer content unreadable: {e}")),
         };
-        let text = String::from_utf8_lossy(&raw);
         let want = a.lines.unwrap_or(50).min(5_000);
         let all: Vec<&str> = text.lines().collect();
         let start = all.len().saturating_sub(want);
         let mut body = all[start..].join("\n");
 
-        // Cap from the FRONT here: the point of a tail is the end, so if it does not all fit, the
+        // Cap from the FRONT: the point of a tail is the end, so if it does not all fit, the
         // beginning is what should go.
         let cap = max_response_bytes();
         let mut capped = false;
         if body.len() > cap {
             let cut = body.len() - cap;
-            let cut = (cut..body.len())
+            let cut = (cut..=body.len())
                 .find(|i| body.is_char_boundary(*i))
                 .unwrap_or(body.len());
             body = body[cut..].to_string();
             capped = true;
         }
-        let body = redact::read_time_pass(&body);
         structured_note(
             json!({
                 "id": a.id,
@@ -403,27 +413,74 @@ impl ManifoldServer {
 // response helpers
 // -------------------------------------------------------------------------------------------
 
-/// Choose how many raw bytes this page covers, ending on a line boundary where possible.
+/// Read a buffer and apply the read-time pass to **the whole of it**, before anything is sliced.
 ///
-/// Line-aligned paging is a **redaction correctness** measure, not a cosmetic one. If a page could
-/// end mid-line it could end mid-secret, and the leading half of a split credential matches none
-/// of the patterns — so it would pass through unredacted. Every curated pattern except the
-/// multi-line private-key block is single-line, so cutting only at newlines means a secret is
-/// always wholly inside exactly one page.
+/// This ordering is the security invariant of this module, and it is worth stating plainly because
+/// an earlier version got it wrong in a way that looked safe.
 ///
-/// Returns the window and how many raw bytes it consumed.
-fn page_window(rest: &[u8], cap: usize) -> (&[u8], usize) {
+/// Every curated pattern is prefix-anchored — `ghp_`, `AKIA`, `-----BEGIN`. So a cut landing
+/// inside a credential produces two halves that match *nothing*: the leading half has the anchor
+/// but is too short, the trailing half is unanchored. Redacting after such a cut therefore
+/// redacts neither, and a model that receives both pages can rejoin them trivially.
+///
+/// The previous design tried to avoid this by aligning pages to line boundaries. That is a
+/// mitigation standing in for an invariant, and it failed in three reachable places: a line longer
+/// than one page (routine for `kubectl -o json`, `docker inspect`, or a one-line `.env`), `tail`'s
+/// cut from the front, and a multi-line key block extending past a search context window.
+///
+/// Redacting the entire buffer first makes all of that structurally impossible: every subsequent
+/// slice operates on text where the secrets are already `[manifold:redacted]`, so the worst a cut
+/// can do is split a placeholder.
+///
+/// Cost: the whole buffer (bounded at 8 MiB by the store's per-buffer cap) is read and scanned per
+/// call. For a server started once per session that is not a trade worth agonizing over against a
+/// credential leak.
+fn redacted_view(dir: &std::path::Path) -> std::io::Result<String> {
+    let raw = std::fs::read(dir.join(buf::RAW_OUT))?;
+    Ok(redact::read_time_pass(&String::from_utf8_lossy(&raw)))
+}
+
+/// Largest index `<= i` that is a UTF-8 character boundary. (`str::floor_char_boundary` is still
+/// unstable.)
+fn floor_boundary(s: &str, i: usize) -> usize {
+    let mut i = i.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+/// The slice of `rest` this page covers, preferring to end on a line boundary.
+///
+/// **Operates on already-redacted text** — see [`redacted_view`]. Line alignment survives here
+/// purely because whole lines are easier to read and to resume from, not because anything about
+/// redaction depends on it any more.
+fn page_window(rest: &str, cap: usize) -> &str {
     if rest.len() <= cap {
-        return (rest, rest.len());
+        return rest;
     }
-    let head = &rest[..cap];
-    match head.iter().rposition(|&b| b == b'\n') {
-        // +1 so the newline itself belongs to this page and the next starts cleanly.
-        Some(nl) => (&rest[..=nl], nl + 1),
-        // A single line longer than the cap: there is no safe boundary, so cut at the cap and say
-        // so. Rare, and preferable to returning nothing forever.
-        None => (head, cap),
+    let head = &rest[..floor_boundary(rest, cap)];
+    let window = match head.rfind('\n') {
+        // +1 so the newline belongs to this page and the next one starts cleanly.
+        Some(nl) => &rest[..=nl],
+        // A single line longer than the cap. Safe now: the text is already redacted, so this cuts
+        // through ordinary characters or at worst a placeholder, never a live credential.
+        None => head,
+    };
+    trim_partial_placeholder(window)
+}
+
+/// Avoid ending a page part-way through a `[manifold:redacted]` marker.
+///
+/// Purely cosmetic — a split placeholder is not a leak — but half a marker reads like output
+/// corruption, and a reader who distrusts the tool's output will stop using the tool.
+fn trim_partial_placeholder(window: &str) -> &str {
+    for cut in 1..redact::PLACEHOLDER.len() {
+        if window.len() >= cut && window.ends_with(&redact::PLACEHOLDER[..cut]) {
+            return &window[..window.len() - cut];
+        }
     }
+    window
 }
 
 fn page_result(
@@ -437,7 +494,10 @@ fn page_result(
     let mut meta = json!({
         "id": id,
         "offset": offset,
+        // The redacted view's length, which is what `offset`/`next_offset` index. It can differ
+        // from the stored buffer's size, since redaction replaces credentials with a placeholder.
         "bytes_total": total,
+        "bytes_stored": envelope.bytes_raw,
         "returned_bytes": body.len(),
         "truncated": next_offset.is_some(),
         "source_truncated_upstream": envelope.source_truncated_upstream,
@@ -1048,4 +1108,145 @@ mod tests {
         assert!(small.len() <= 4096, "override ignored: {} bytes", small.len());
         assert!(small.len() > 3_000, "override made pages uselessly small");
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Regressions for the slice-then-redact leak (review CRITICAL)
+    // ---------------------------------------------------------------------------------------
+    //
+    // Every curated pattern is prefix-anchored: `ghp_`, `AKIA`, `-----BEGIN`. So a cut that lands
+    // inside a credential leaves two halves that match nothing, and the model receives them both
+    // and can trivially rejoin them. Line-aligned paging was a mitigation, not the invariant --
+    // it fails wherever a single line is longer than a page, which is routine for `kubectl -o
+    // json`, `docker inspect`, or a one-line `.env`.
+    //
+    // The invariant is: redact the WHOLE buffer before anything is sliced.
+
+    /// One enormous line containing a secret, so the page cut has no newline to land on.
+    #[tokio::test]
+    async fn a_secret_inside_an_over_long_line_is_not_split_across_pages() {
+        const SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+        let fx = Fixture::new("longline");
+        let cap = max_response_bytes();
+        // A single line with no newline anywhere near the cut, secret straddling it.
+        let mut line = "x".repeat(cap - 12);
+        line.push_str(&format!("token={SECRET}"));
+        line.push_str(&"y".repeat(4_000));
+        fx.store_success("toolu_longline", &line);
+
+        let server = fx.server();
+        let mut all = String::new();
+        let mut offset = Some(0u64);
+        let mut pages = 0;
+        while let Some(o) = offset {
+            let r = server
+                .manifold_fetch_full(Parameters(FetchFullArgs {
+                    id: "toolu_longline".into(),
+                    stream: None,
+                    offset: Some(o),
+                    limit_bytes: None,
+                }))
+                .await;
+            all.push_str(&body_of(&r));
+            offset = meta_of(&r)["next_offset"].as_u64();
+            pages += 1;
+            assert!(pages < 50, "paging did not terminate");
+        }
+
+        assert!(pages > 1, "the fixture must actually span pages");
+        assert!(
+            !all.contains(SECRET),
+            "the credential reassembled from the concatenated pages"
+        );
+        // Not just the whole secret: neither half may appear either, or the model can rejoin them.
+        assert!(!all.contains("ghp_0123456789"), "the head half of the secret leaked");
+        assert!(
+            !all.contains("qrstuvwxyzAB"),
+            "the tail half of the secret leaked"
+        );
+    }
+
+    /// `tail` cuts from the FRONT, which drops the anchoring prefix and leaves the body.
+    #[tokio::test]
+    async fn tails_front_cut_does_not_strand_an_unmatched_secret_body() {
+        const SECRET: &str = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+        let fx = Fixture::new("tailcut");
+        let cap = max_response_bytes();
+        // Put the secret so the front-cut lands inside it: everything after it must exceed the
+        // cap, so the cut point falls partway through the secret's own line.
+        let mut content = String::from("head\n");
+        content.push_str(&format!("token={SECRET}"));
+        content.push_str(&"z".repeat(cap - 20));
+        content.push('\n');
+        fx.store_success("toolu_tailcut", &content);
+
+        let body = body_of(
+            &fx.server()
+                .manifold_tail(Parameters(TailArgs {
+                    id: "toolu_tailcut".into(),
+                    stream: None,
+                    lines: Some(5_000),
+                }))
+                .await,
+        );
+        assert!(!body.contains(SECRET), "tail returned the whole credential");
+        assert!(
+            !body.contains("qrstuvwxyzAB"),
+            "tail's front-cut stranded the secret's body without its prefix"
+        );
+    }
+
+    /// A multi-line private key whose BEGIN line falls outside the context window must not have
+    /// its body returned bare.
+    #[tokio::test]
+    async fn search_context_never_returns_key_material_without_its_header() {
+        let fx = Fixture::new("keyblock");
+        let mut content = String::from("preamble\n");
+        content.push_str("-----BEGIN OPENSSH PRIVATE KEY-----\n");
+        for i in 0..40 {
+            content.push_str(&format!("MIIEowIBAAKCAQEAsecretkeymaterialline{i:03}\n"));
+        }
+        content.push_str("-----END OPENSSH PRIVATE KEY-----\n");
+        content.push_str("interesting: the thing being searched for\n");
+        fx.store_success("toolu_keyblock", &content);
+
+        let body = body_of(
+            &fx.server()
+                .manifold_search_output(Parameters(SearchArgs {
+                    id: "toolu_keyblock".into(),
+                    // Matches a line in the MIDDLE of the key body, so the context window sits
+                    // entirely inside the block and never sees the BEGIN line.
+                    pattern: "secretkeymaterialline020".into(),
+                    context_lines: Some(2),
+                    max_matches: None,
+                }))
+                .await,
+        );
+        // The response echoes the pattern back in its no-match message, so assert on the KEY
+        // MATERIAL itself rather than on the search term — otherwise the echo fails the test and
+        // hides the fact that the fix worked.
+        assert!(
+            !body.contains("MIIEow"),
+            "search returned private-key material with no anchoring header: {body}"
+        );
+        // And confirm it is a genuine no-match rather than a lucky formatting accident: with the
+        // whole buffer redacted first, the key block collapsed to a placeholder before the search
+        // ever ran.
+        let meta = meta_of(
+            &fx.server()
+                .manifold_search_output(Parameters(SearchArgs {
+                    id: "toolu_keyblock".into(),
+                    pattern: "secretkeymaterialline020".into(),
+                    context_lines: Some(2),
+                    max_matches: None,
+                }))
+                .await,
+        );
+        assert_eq!(meta["matches_returned"], 0);
+
+        // The store itself must still hold the key, unredacted — it is a forensic record.
+        let stored =
+            std::fs::read_to_string(fx.buf().join("toolu_keyblock").join("raw.out")).unwrap();
+        assert!(stored.contains("MIIEow"), "the store was redacted; it must stay raw");
+    }
+
 }
