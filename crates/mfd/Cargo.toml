@@ -15,4 +15,14 @@ path = "src/main.rs"
 [dependencies]
 shape = { path = "../shape" }
 protocol = { path = "../protocol" }
-serde_json = "1"
+
+# `preserve_order` is for `mfd init`/`mfd uninstall`, which read the user's `settings.json`, change
+# one part of it, and write it back. Without the feature `serde_json::Map` is a `BTreeMap`, so that
+# round-trip silently alphabetizes every key in the file — a large, confusing diff in someone's
+# dotfiles caused entirely by a tool that was asked to add four hook entries. With it, uninstall
+# can return a populated settings file byte-for-byte, which is what "reverts diff-clean" means.
+#
+# It is a workspace-unified feature, so `protocol` and `mfd-mcp` get it too. Neither is affected:
+# `Envelope` serializes in struct-declaration order either way, and the MCP server builds its
+# responses rather than round-tripping them.
+serde_json = { version = "1", features = ["preserve_order"] }
