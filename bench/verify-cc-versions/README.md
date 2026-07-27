@@ -84,9 +84,13 @@ Exit code is non-zero if any check FAILs, so a scheduled run is noticeable witho
 ### Cost
 
 One `claude -p` invocation **per scenario per version**. Nine non-optional scenarios × the default
-two-version set = **18 real runs**. Measured on the one scenario actually run: **~22–24 s**. So a
-full default run is roughly **7 minutes of wall clock** plus model cost. `--all-cached` (7 versions
-here) would be 63 invocations.
+two-version set = **18 real runs**.
+
+The only measurement is `small-misc`: **~22–24 s**, and it is one of the cheaper scenarios (three
+trivial commands). Multiplying that out gives ~7 minutes for a full default run, but that is
+**arithmetic on a single cheap datapoint, not a measurement** — `large-output` alone moves 104 KB
+through a turn. Expect longer; nobody has measured it. `--all-cached` (7 versions here) would be
+63 invocations.
 
 ### Versions available
 

@@ -360,6 +360,27 @@ function main() {
   } else if (targets.length < 2) {
     console.log(`\nnote: this run verifies ${targets.length} version by request; ${cached.length} are cached, so the >=2-version criterion is satisfiable — run without --versions/--scenarios for the policy set.`);
   }
+  // Validate EVERY planned scenario's settings shape now, for free. Without this the first
+  // structural mistake surfaces mid-run, after quota has already been spent on the scenarios ahead
+  // of it — which is exactly how the `small-misc` backslash exemption was found, one invocation
+  // into a run.
+  const ctx = { nodePath: NODE, hookPath: HOOK, out: toForwardSlashes(join(tmpdir(), "mfdv-dry")), mfdPath: toForwardSlashes(opts.mfd) };
+  const built = buildScenarios(ctx);
+  const shapeErrors = [];
+  for (const s of plan) {
+    try {
+      assertScenarioSettings(s, built.find((b) => b.id === s.id).settings());
+    } catch (e) {
+      shapeErrors.push(e.message);
+    }
+  }
+  if (shapeErrors.length) {
+    console.error(`\nSETTINGS SHAPE ERRORS — nothing was invoked:`);
+    for (const m of shapeErrors) console.error(`  ${m}`);
+    return 2;
+  }
+  console.log(`settings shape:   ${plan.length}/${plan.length} scenarios validated`);
+
   if (opts.dryRun) {
     console.log("\n--dry-run: nothing invoked.");
     return 0;
