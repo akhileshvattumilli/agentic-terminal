@@ -1,0 +1,38 @@
+[
+  {
+    "v": 0,
+    "id": "toolu_018idFgj5wSV1WxTGGYBt14p",
+    "cmd": "cargo build 2>&1 | head -30",
+    "cwd": "C:\\Users\\AUser\\AppData\\Local\\Temp\\mfd-task-task3-compile-error-8TIqm3",
+    "exit": 0,
+    "exit_source": "observed",
+    "duration_ms": 2802,
+    "bytes_raw": 681,
+    "bytes_shaped": 681,
+    "truncated": false,
+    "shaped_output": "",
+    "full_ref": "mfd://buf/toolu_018idFgj5wSV1WxTGGYBt14p",
+    "persisted_source": "hook_payload",
+    "source_truncated_upstream": false,
+    "buffer_truncated": false,
+    "__dir": "C:\\Users\\AUser\\agentic-terminal-p1-bench\\bench\\harness\\results\\smoke-2026-07-27\\homes\\task3-compile-error__shaped__t1\\buf\\toolu_018idFgj5wSV1WxTGGYBt14p"
+  },
+  {
+    "v": 0,
+    "id": "toolu_01JkxQMAyJmH4MRgLqgbd5N9",
+    "cmd": "cargo build 2>&1 | tail -20 && echo \"---TESTS---\" && cargo test 2>&1 | tail -20",
+    "cwd": "C:\\Users\\AUser\\AppData\\Local\\Temp\\mfd-task-task3-compile-error-8TIqm3",
+    "exit": 0,
+    "exit_source": "observed",
+    "duration_ms": 1297,
+    "bytes_raw": 737,
+    "bytes_shaped": 737,
+    "truncated": false,
+    "shaped_output": "",
+    "full_ref": "mfd://buf/toolu_01JkxQMAyJmH4MRgLqgbd5N9",
+    "persisted_source": "hook_payload",
+    "source_truncated_upstream": false,
+    "buffer_truncated": false,
+    "__dir": "C:\\Users\\AUser\\agentic-terminal-p1-bench\\bench\\harness\\results\\smoke-2026-07-27\\homes\\task3-compile-error__shaped__t1\\buf\\toolu_01JkxQMAyJmH4MRgLqgbd5N9"
+  }
+]

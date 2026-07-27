@@ -1,0 +1,108 @@
+{
+  "cc_version": "2.1.220 (Claude Code)",
+  "token_backend": "@anthropic-ai/tokenizer local (pinned 0.0.4) — PROVISIONAL, rerun with ANTHROPIC_API_KEY for the gate",
+  "gate": {
+    "per_task": [
+      {
+        "task": "task3-compile-error",
+        "shaped_pass": 1,
+        "shaped_n": 1,
+        "raw_pass": 0,
+        "raw_n": 0,
+        "shaped_rate": 1,
+        "raw_rate": null,
+        "regression": false
+      }
+    ],
+    "shaped_pass": 1,
+    "shaped_n": 1,
+    "raw_pass": 0,
+    "raw_n": 0,
+    "shaped_rate": 1,
+    "raw_rate": null,
+    "comparable": false,
+    "verdict": "UNEVALUATED (both arms required)",
+    "task_regressions": []
+  },
+  "per_class": [
+    {
+      "class": "compiler-build-verbose",
+      "n_commands": 2,
+      "n_truncated": 0,
+      "median_byte_reduction": 0,
+      "median_token_reduction": 0,
+      "n_token_measured": 2,
+      "median_bytes_raw": 709
+    }
+  ],
+  "per_class_commands": [
+    {
+      "trial_id": "task3-compile-error__shaped__t1",
+      "id": "toolu_018idFgj5wSV1WxTGGYBt14p",
+      "cmd": "cargo build 2>&1 | head -30",
+      "class": "compiler-build-verbose",
+      "bytes_raw": 681,
+      "bytes_shaped": 681,
+      "truncated": false,
+      "byte_reduction": 0,
+      "tokens_raw": 0,
+      "tokens_shaped": 0,
+      "token_reduction": 0
+    },
+    {
+      "trial_id": "task3-compile-error__shaped__t1",
+      "id": "toolu_01JkxQMAyJmH4MRgLqgbd5N9",
+      "cmd": "cargo build 2>&1 | tail -20 && echo \"---TESTS---\" && cargo test 2>&1 | tail -20",
+      "class": "compiler-build-verbose",
+      "bytes_raw": 737,
+      "bytes_shaped": 737,
+      "truncated": false,
+      "byte_reduction": 0,
+      "tokens_raw": 0,
+      "tokens_shaped": 0,
+      "token_reduction": 0
+    }
+  ],
+  "net": [
+    {
+      "task": "task3-compile-error",
+      "n_shaped": 1,
+      "n_raw": 0,
+      "median_shaped_net_tokens": 482,
+      "median_raw_net_tokens": null,
+      "median_shaped_net_bytes": 1418,
+      "median_raw_net_bytes": null,
+      "median_recovery_calls_shaped": 0,
+      "median_recovery_calls_raw": null,
+      "median_recovery_tokens_shaped": 0,
+      "token_delta": null,
+      "byte_delta": null,
+      "net_loss": null
+    }
+  ],
+  "overhead": {
+    "mean_ms": 170.5,
+    "median_ms": 168.1,
+    "arm": "as-is (unsigned dev build, no Defender exclusion), n=50, warmup 5",
+    "source": "bench/overhead/postonly-baseline.md",
+    "note": "One `mfd hook post` spawn per matched Bash command. v2 dropped the PreToolUse hook, so this IS the whole per-command budget. Unmatched commands cost ~0 (CC's matcher decides before mfd is spawned), which is why the `if` allowlist is load-bearing for latency and not just for noise.",
+    "drift": null
+  },
+  "injected": {
+    "available": true,
+    "exit_code": 1,
+    "green": false,
+    "retention_retained": 7,
+    "retention_total": 9,
+    "detector_specificity_pct": 25,
+    "raw_output": "=== RETENTION (against the real, currently-shipped mfd shape backstop) ===\n  ok    cargo-test-long [early]: retained\n  ok    cargo-test-long [late]: retained\n  ok    jest-test-long [early]: retained\n  ok    jest-test-long [late]: retained\n  ok    docker-build-fail [early]: retained\n  ok    docker-build-fail [fail-point]: retained\n  ok    git-fail [only]: retained\nretention: 7/9 (77.8%)\n\n=== PRECISION (placeholder naive detector over the benign set) ===\n  FLAGGED (false positive)  cargo-build-clean\n  FLAGGED (false positive)  cargo-test-all-pass\n  FLAGGED (false positive)  git-log-clean\n  clean  npm-install-clean\nprecision over benign set: 25.0% (bar: 95%, placeholder detector — not 1.4e's real one)\n\n=== VERDICT ===\n\n  FAIL  cargo-test-long [mid]: marker dropped by shaping — \"test test_120_marker_mid ... FAILED\"\n  FAIL  jest-test-long [mid]: marker dropped by shaping — \"  × t120_marker_mid\"\nRETENTION: FAIL (2 marker(s) dropped) — expected today: no error-biased detector exists yet (1.4e), only the content-blind mechanical backstop (0.5/1.3).\nPRECISION: FAIL (25.0% < 95%) — expected today: detectSuspectedErrors() is a placeholder, not 1.4e's real detector.\n\nHarness is RED, as required by task 1.2 (no detector present yet). 1.4e turns this green."
+  },
+  "skipped": [],
+  "unshaped_tasks": [],
+  "allowlist": [
+    "Bash(cargo *)",
+    "Bash(git *)",
+    "Bash(docker *)",
+    "Bash(npm *)"
+  ]
+}

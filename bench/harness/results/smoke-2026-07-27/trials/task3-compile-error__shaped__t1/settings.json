@@ -1,0 +1,47 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "if": "Bash(cargo *)",
+            "command": "\"C:/Users/AUser/agentic-terminal-p1-bench/target/release/mfd.exe\" hook post",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(git *)",
+            "command": "\"C:/Users/AUser/agentic-terminal-p1-bench/target/release/mfd.exe\" hook post",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(docker *)",
+            "command": "\"C:/Users/AUser/agentic-terminal-p1-bench/target/release/mfd.exe\" hook post",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "if": "Bash(npm *)",
+            "command": "\"C:/Users/AUser/agentic-terminal-p1-bench/target/release/mfd.exe\" hook post",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"C:/Users/AUser/agentic-terminal-p1-bench/target/release/mfd.exe\" hook post",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

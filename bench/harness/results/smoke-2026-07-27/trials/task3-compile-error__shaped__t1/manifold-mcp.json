@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "manifold": {
+      "command": "C:/Users/AUser/agentic-terminal-p1-bench/target/release/mfd-mcp.exe",
+      "args": [],
+      "env": {
+        "MANIFOLD_HOME": "C:\\Users\\AUser\\agentic-terminal-p1-bench\\bench\\harness\\results\\smoke-2026-07-27\\homes\\task3-compile-error__shaped__t1"
+      }
+    }
+  }
+}

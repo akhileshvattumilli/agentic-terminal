@@ -1,0 +1,96 @@
+{
+  "cc_version": "2.1.220 (Claude Code)",
+  "started": "2026-07-27T04:33:49.064Z",
+  "shaping_stage_note": "Whether `mfd shape` is the 1.6 composed pipeline or the P0 head/tail backstop is a property of the commit these binaries were built from — record it with the run (see README).",
+  "options": {
+    "trials": 1,
+    "conditions": [
+      "shaped"
+    ],
+    "timeout_sec": 600,
+    "model": null
+  },
+  "binaries": {
+    "mfd": "C:\\Users\\AUser\\agentic-terminal-p1-bench\\target\\release\\mfd.exe",
+    "mfd_mcp": "C:\\Users\\AUser\\agentic-terminal-p1-bench\\target\\release\\mfd-mcp.exe"
+  },
+  "allowlist": [
+    "Bash(cargo *)",
+    "Bash(git *)",
+    "Bash(docker *)",
+    "Bash(npm *)"
+  ],
+  "preflight_unmatched": [],
+  "skipped": [],
+  "trials": [
+    {
+      "trial_id": "task3-compile-error__shaped__t1",
+      "task": "task3-compile-error",
+      "task_class": "compiler-build-verbose",
+      "requires_mcp_recovery": false,
+      "condition": "shaped",
+      "index": 1,
+      "cc_version": "2.1.220 (Claude Code)",
+      "session_id": "e820bb49-b288-46f6-8bbb-4cc267b317d6",
+      "started": "2026-07-27T04:33:49.438Z",
+      "registration_prefixes": [
+        "Bash(cargo *)",
+        "Bash(git *)",
+        "Bash(docker *)",
+        "Bash(npm *)"
+      ],
+      "claude_ms": 32444,
+      "claude_status": 0,
+      "claude_timed_out": false,
+      "cc_reported": {
+        "is_error": false,
+        "num_turns": 7,
+        "total_cost_usd": 0.428379,
+        "usage": {
+          "input_tokens": 12,
+          "cache_creation_input_tokens": 32044,
+          "cache_read_input_tokens": 153256,
+          "output_tokens": 1225,
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 32044,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "not_available",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 255,
+              "cache_read_input_tokens": 31543,
+              "cache_creation_input_tokens": 501,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 501
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard"
+        },
+        "duration_ms": 30919
+      },
+      "verify_ms": 249,
+      "verify_exit": 0,
+      "passed": true,
+      "transcript_found": true,
+      "transcript_malformed_lines": 0,
+      "bash_calls": 2,
+      "recovery_calls": 0,
+      "store_envelopes": 2,
+      "store_uncommitted": [],
+      "raw_out_copied": 0,
+      "raw_out_storage_capped": [],
+      "finished": "2026-07-27T04:34:22.269Z"
+    }
+  ],
+  "finished": "2026-07-27T04:34:22.272Z"
+}

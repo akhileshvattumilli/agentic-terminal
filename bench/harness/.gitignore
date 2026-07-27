@@ -1,0 +1,5 @@
+# Per-trial MANIFOLD_HOME scratch stores. Regenerable, and every fact the report needs was already
+# copied into the trial directory (envelopes.json, and raw.out only where shaping changed bytes).
+# Committing a second copy of every buffer would make a 60-trial run enormous for no evidentiary
+# gain — the committed trial dirs ARE the evidence.
+results/*/homes/
