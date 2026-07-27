@@ -78,13 +78,109 @@ console.log(`retention: ${retentionChecked - retentionFailures}/${retentionCheck
 
 // --- Assertion 2: precision (placeholder detector) ------------------------------------
 
-// PLACEHOLDER — 1.4e replaces this wholesale with the real error-biased detector.
-// Naive on purpose: substring/regex matching on words a real build/test log legitimately
-// uses in non-error contexts (flag names, comments, doc text) is exactly the false-positive
-// failure mode 1.4e has to beat >=95% precision against.
+// 1.4e — the real detector. This replaces 1.2's naive placeholder.
+//
+// SOURCE OF TRUTH: crates/shape/src/stages/detector.rs. The rules below are a MANUAL PORT of
+// its twelve rules (R1-R12, same numbering and order), not a shared table, and that is a
+// deliberate compromise rather than an oversight. Two routes to a single source of truth were
+// available and both were out of 1.4e's single-writer scope: exposing the detector through an
+// `mfd detect` subcommand means editing crates/mfd (owned elsewhere), and driving both sides
+// off one pattern table means adding the `regex` crate to crates/shape's frozen 1.3f manifest.
+// The drift guard is numeric instead of structural: detector.rs's tests assert the same
+// verdicts over the same fixtures, and both sides' flagged-line counts are recorded in
+// bench/injected-errors/results-1.4e.md, so a divergence shows up as disagreeing numbers.
+// 1.6 should collapse this to one implementation once it owns the composed path.
+//
+// The design rule the port has to carry across is deny-by-default: every match is anchored to a
+// position (start of the trimmed line, or a specific shape like a non-zero digit run before a
+// counted word), never a bare keyword. The benign set is what forces this — a clean cargo build
+// puts "--error-format=json" on every rustc line, and the git-log fixture's commit subject reads
+// "kill-switch, fail-open". Both flag under 1.2's placeholder and neither flags here.
+
+const WORD_CHAR = /[A-Za-z0-9_]/;
+const bodyOf = (line) => line.replace(/[\r\n]+$/, "").replace(/^[ \t]+/, "");
+const notWordAt = (s, i) => i >= s.length || !WORD_CHAR.test(s[i]);
+
+const COUNT_RE = /(?<![A-Za-z0-9_.-])(\d+) (failed|failures|failure|errors|error)(?![A-Za-z0-9_])/gi;
+
+function isErrorLine(line) {
+  const b = bodyOf(line);
+  if (b === "") return false;
+
+  // R1 — a severity keyword introducing the line: `error:`, `error[E0308]:`, `fatal:`, `ERROR:`.
+  if (/^(error|fatal|panic|warning|exception|failure)[:[]/i.test(b)) return true;
+
+  // R2 — uppercase-only FAIL/FAILED banner (jest's `FAIL ./x.test.js`). Lowercase "fail" is
+  // ordinary English and is deliberately not matched here.
+  if (/^FAIL(ED)?/.test(b) && notWordAt(b, b.startsWith("FAILED") ? 6 : 4)) return true;
+
+  // R3 — libtest's per-test announcement and its trailing verdict.
+  if (/^test /i.test(b) || /^test result:/i.test(b)) {
+    if (b.includes("... FAILED") || b.includes("result: FAILED")) return true;
+  }
+
+  // R4 — a NON-ZERO count of failures. This is what separates the benign
+  // "test result: ok. 0 passed; 0 failed" from "Tests: 3 failed, 237 passed".
+  COUNT_RE.lastIndex = 0;
+  for (const m of b.matchAll(COUNT_RE)) {
+    if (/[1-9]/.test(m[1])) return true;
+  }
+
+  // R5 — a test runner's failure glyph where a checkmark would otherwise be.
+  if (/^[×●✗✘✕] /.test(b)) return true;
+
+  // R6 — panics and tracebacks.
+  if (
+    b.includes("panicked at") ||
+    /^Traceback \(most recent call last\)/i.test(b) ||
+    /^Exception in thread/i.test(b) ||
+    /^Caused by:/i.test(b) ||
+    /^stack backtrace:/i.test(b)
+  ) {
+    return true;
+  }
+
+  // R7 — assertion failures.
+  if (
+    (b.includes("assertion") && b.includes("failed")) ||
+    /^AssertionError/i.test(b) ||
+    b.includes("expect(received)")
+  ) {
+    return true;
+  }
+
+  // R8 — libtest's failure-detail scaffolding.
+  if (b.toLowerCase() === "failures:" || (b.startsWith("---- ") && b.endsWith(" ----"))) return true;
+
+  // R9 — a typed exception introducing the line: `ValueError: ...`, `IOException: ...`.
+  const colon = b.indexOf(":");
+  if (colon > 0 && b[colon + 1] === " ") {
+    const name = b.slice(0, colon);
+    if (/^[A-Za-z0-9_.]+$/.test(name) && /(Error|Exception)$/.test(name)) return true;
+  }
+
+  // R10 — the `file:line:col: error:` position prefix shared by gcc/clang/rustc/linters, and
+  // MSVC's `error C2065:` form.
+  if (
+    b.includes(": error:") ||
+    b.includes(": warning:") ||
+    b.includes(": error C") ||
+    b.includes(": fatal error")
+  ) {
+    return true;
+  }
+
+  // R11 — BuildKit failure text that is not introduced by `ERROR:`.
+  if (b.includes("failed to solve") || b.includes("did not complete successfully")) return true;
+
+  // R12 — shell-level failures common inside zero-exit wrapper scripts.
+  if (b.includes("command not found") || /^Permission denied/i.test(b)) return true;
+
+  return false;
+}
+
 function detectSuspectedErrors(text) {
-  const pattern = /\b(error|fail(ed|ure)?|panic(ked)?|exception)\b/i;
-  return text.split("\n").some((line) => pattern.test(line));
+  return text.split("\n").some(isErrorLine);
 }
 
 const PRECISION_BAR = 0.95; // 1.4e's acceptance bar, checked here only to report distance, not to gate 1.2.
