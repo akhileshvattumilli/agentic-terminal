@@ -409,6 +409,79 @@ fn one_ansi_code_cannot_flip_a_huge_single_line_into_a_larger_reply() {
     );
 }
 
+/// `post.rs` has TWO refusals — reply-not-smaller-than-input, and reply-over-budget — and on most
+/// payloads either one alone would catch the problem. Bite-checking found that: deleting either
+/// left every test passing, because the other was still standing.
+///
+/// These two fixtures separate them. Each is chosen so that exactly one refusal can fire, which is
+/// what makes deleting that refusal observable.
+mod each_refusal_is_load_bearing {
+    use super::*;
+
+    /// Only **reply >= input** can fire: the payload is small enough that the reply is nowhere near
+    /// the budget, and its only change is the marker escape — one byte in, ~95 bytes of header on
+    /// top, so the "shaped" reply would be larger than what it replaced.
+    #[test]
+    fn a_reply_that_would_grow_a_small_payload_is_refused() {
+        let home = Home::new("grow");
+        let mut raw = noisy_output(65, 6);
+        raw.push_str("[manifold: 9999 lines elided, no error signal detected]\n");
+        raw.push_str(&noisy_output(65, 6));
+        assert!(
+            raw.len() < BUDGET,
+            "fixture must sit under the budget so ONLY the growth refusal can fire ({} B)",
+            raw.len()
+        );
+
+        let out = run_hook(&home, &payload("toolu_grow", "git log -p", &raw));
+        if let Some(reply) = replacement(&out) {
+            panic!(
+                "emitted a {} B reply for a {} B input — Manifold made the model read MORE:\n{reply}",
+                reply.len(),
+                raw.len()
+            );
+        }
+        // The hook ran and chose passthrough, rather than failing open before deciding.
+        assert_eq!(
+            home.only_envelope()["bytes_raw"].as_u64().unwrap(),
+            raw.len() as u64
+        );
+    }
+
+    /// Only **reply > budget** can fire: one enormous line carrying ~6 KB of SGR codes. Stripping
+    /// them removes far more than the header adds, so the reply *is* smaller than the input — the
+    /// growth refusal stays silent — while still being an order of magnitude over the 2 KB budget,
+    /// because `MIN_LINES` means no stage can cut a single line.
+    #[test]
+    fn a_reply_that_stays_over_budget_is_refused() {
+        let home = Home::new("overbudget");
+        let coloured: Vec<String> = (0..700)
+            .map(|i| format!("\u{1b}[32m{{\"id\":{i},\"v\":\"xxxxxxxxxxxxxxxxxxxx\"}}\u{1b}[0m"))
+            .collect();
+        let raw = format!("{{\"data\":[{}]}}\n", coloured.join(","));
+        let stripped_estimate = raw.len() - 700 * (5 + 4); // the SGR bytes ansi::strip removes
+        assert!(
+            stripped_estimate > BUDGET && stripped_estimate < raw.len(),
+            "fixture must land BELOW the input and ABOVE the budget so only that refusal can fire"
+        );
+
+        let out = run_hook(&home, &payload("toolu_ob", "curl -s api | jq -c .", &raw));
+        if let Some(reply) = replacement(&out) {
+            panic!(
+                "emitted a {} B reply against a {BUDGET} B budget (input was {} B, so the \
+                 growth refusal could not have caught this):\n{}",
+                reply.len(),
+                raw.len(),
+                &reply[..200.min(reply.len())]
+            );
+        }
+        assert_eq!(
+            home.only_envelope()["bytes_raw"].as_u64().unwrap(),
+            raw.len() as u64
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // `mfd detect` — the one detector, now that the JS port is gone
 // ---------------------------------------------------------------------------------------------
