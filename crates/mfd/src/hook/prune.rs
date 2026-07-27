@@ -98,10 +98,49 @@ pub fn note_session_buffer(session_id: &str, id: &str) {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
+    let index = dir.join(session_id);
+
+    // The FIRST write is temp-file-plus-rename; later ones append.
+    //
+    // Without that, there is a window in which the file exists and is empty — between `create`
+    // and the first `write` — and `prune_session_index` running concurrently in another session
+    // would read it as naming nothing, conclude it protects nothing, and unlink it. The session
+    // that was mid-write then has no protection for the rest of its life.
+    //
+    // Rename is atomic, so the file is never observable in the empty state: a concurrent reader
+    // sees either no file (and `read_dir` does not list it, so it is not a deletion candidate) or
+    // a file with at least one id in it. Same temp-then-rename discipline `protocol::buf::commit`
+    // uses on `meta.json`, and for the same reason.
+    //
+    // Two narrower races remain, both bounded to a SINGLE session (nothing else can collide on
+    // this filename) and both costing at most one buffer its explicit protection, which the
+    // most-recent floor still covers. Stated rather than implied:
+    //
+    // - Two hook processes in one session appending at once. `O_APPEND` writes of one short line
+    //   do not interleave in practice.
+    // - Two processes creating the index at once. On Unix `rename` REPLACES, so the loser's line
+    //   is dropped; on Windows it fails and the fallback below appends instead. Closing this
+    //   properly means file locking, which is not a dependency worth taking to protect one id in
+    //   a store that already has a 100-buffer floor.
+    if index.exists() {
+        append_id(&index, id);
+        return;
+    }
+    // Unique temp name: two processes racing to create the same session's index must not write
+    // through each other's temp file and rename a half-formed one into place.
+    let tmp = dir.join(format!(".{session_id}.{}.tmp", std::process::id()));
+    if fs::write(&tmp, format!("{id}\n")).is_ok() && fs::rename(&tmp, &index).is_err() {
+        // Lost the create race (Windows; on Unix the rename would have succeeded by replacing).
+        // Ours is redundant now, so append instead and leave theirs alone.
+        let _ = fs::remove_file(&tmp);
+        append_id(&index, id);
+    }
+}
+
+fn append_id(index: &Path, id: &str) {
     let _ = fs::OpenOptions::new()
-        .create(true)
         .append(true)
-        .open(dir.join(session_id))
+        .open(index)
         .and_then(|mut f| {
             use std::io::Write;
             writeln!(f, "{id}")
@@ -233,10 +272,30 @@ fn prune_session_index(current: &str) {
     let Ok(files) = fs::read_dir(&dir) else { return };
     for file in files.flatten() {
         let path = file.path();
-        if path.file_name().and_then(|n| n.to_str()) == Some(current) {
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name == current {
+            continue;
+        }
+        // A `.<session>.<pid>.tmp` belongs to another process mid-write, between its `fs::write`
+        // and its `fs::rename`. Deleting one would make that session's index vanish at the moment
+        // it was being created — the very race the atomic first write exists to close, reopened
+        // from the other side. Session ids are `is_safe_id`, so they never start with a dot.
+        if name.starts_with('.') {
             continue;
         }
         let Ok(text) = fs::read_to_string(&path) else { continue };
+        // An EMPTY index is never a collectable one. The writer's temp-file-plus-rename means a
+        // well-formed index is never observable empty — but that is a claim about the writer, and
+        // this is the reader that would act on being wrong about it. Deleting a zero-byte index
+        // costs a live session its protection; keeping one costs a few bytes until the session
+        // that owns it writes a line. The race is closed from both ends because only this end can
+        // be tested: the writer's window is microseconds wide and not deterministically
+        // observable, while this branch is a plain condition.
+        if text.trim().is_empty() {
+            continue;
+        }
         if !text.lines().any(|id| buf::dir_for(&root, id).exists()) {
             let _ = fs::remove_file(&path);
         }

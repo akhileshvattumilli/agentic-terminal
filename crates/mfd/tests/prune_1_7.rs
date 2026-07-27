@@ -213,6 +213,82 @@ fn the_session_index_sits_outside_the_frozen_buffer_layout() {
     );
 }
 
+/// The index is complete after every write and the atomic write leaves no temp file behind.
+///
+/// **This does not cover the atomicity itself, and says so rather than implying otherwise.** A
+/// `create`-then-`write` implementation produces exactly the same residue — a complete index and
+/// no debris — so this test stays green against it. Verified by substituting one and watching it
+/// pass. The writer's empty-file window is microseconds wide and not deterministically observable
+/// without instrumentation this repo does not have, which is why the same race is also closed
+/// from the reader's end (see the test below), where it *is* a plain condition that can be
+/// tested.
+#[test]
+fn the_session_index_is_written_atomically_and_leaves_no_temp_file() {
+    let home = Home::new("atomicindex");
+    let quota = Quota("500", "100");
+    write_seq(&home, &quota, "sessatomic", "toolu_at", 3);
+
+    let sessions = home.0.join("sessions");
+    let index = sessions.join("sessatomic");
+    assert_eq!(
+        fs::read_to_string(&index).expect("index").lines().collect::<Vec<_>>(),
+        vec!["toolu_at0", "toolu_at1", "toolu_at2"],
+        "the index is incomplete"
+    );
+
+    let strays: Vec<String> = fs::read_dir(&sessions)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| n.starts_with('.') || n.ends_with(".tmp"))
+        .collect();
+    assert!(strays.is_empty(), "the atomic write left debris: {strays:?}");
+}
+
+/// The other side of the same race: the index sweeper must not delete another process's in-flight
+/// temp file.
+///
+/// A `.<session>.<pid>.tmp` exists only between a `fs::write` and its `fs::rename`. Removing one
+/// makes that session's index vanish exactly as it is being created — the race the atomic write
+/// closes, reopened from the reader's end.
+#[test]
+fn the_index_sweeper_removes_a_dead_session_but_not_an_in_flight_temp_file() {
+    let home = Home::new("sweeper");
+    // Small cap so a full pass — and therefore the index sweep — actually runs.
+    let quota = Quota("2", "0");
+    let sessions = home.0.join("sessions");
+    fs::create_dir_all(&sessions).unwrap();
+
+    // A dead session: its index names buffers that are not on disk, so it protects nothing.
+    fs::write(sessions.join("sessdead"), "toolu_longgone\ntoolu_alsogone\n").unwrap();
+    // Another process, mid-write, in the two states that window can be observed in.
+    let in_flight = sessions.join(".sessbusy.4242.tmp");
+    fs::write(&in_flight, "toolu_beingwritten\n").unwrap();
+    // A zero-byte index. This is the reader half of the atomicity race: an index that names
+    // nothing YET is indistinguishable from one that will never name anything, and the safe
+    // reading is that a session is mid-write. Deleting it costs a live session its protection.
+    let empty = sessions.join("sessjuststarted");
+    fs::write(&empty, "").unwrap();
+
+    write_seq(&home, &quota, "sesslive", "toolu_s", 3);
+
+    assert!(
+        !sessions.join("sessdead").exists(),
+        "the sweeper did not collect an index protecting nothing — so the assertions below that \
+         things SURVIVED prove nothing, since the sweeper may simply not have run"
+    );
+    assert!(
+        in_flight.is_file(),
+        "the sweeper deleted another process's in-flight temp file"
+    );
+    assert!(
+        empty.is_file(),
+        "the sweeper deleted an empty index — a session that had just started would lose its \
+         protection for the rest of its life"
+    );
+    assert!(sessions.join("sesslive").is_file(), "the live index was collected");
+}
+
 /// A payload with no usable `session_id` must disable pruning rather than prune without knowing
 /// what to protect.
 ///
