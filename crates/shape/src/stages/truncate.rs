@@ -661,7 +661,11 @@ mod tests {
         raw
     }
 
-    const PYTEST_BLOCK_RENDERED: [&str; 12] = [
+    /// The `E` run is eight lines because that is what a real assertion diff looks like, and
+    /// because a two-line `E` run is shorter than one marker: the per-gap honesty gate emits it
+    /// verbatim, and `continues_block`'s `E ` shape stops being load-bearing. Bite-check found
+    /// that; a fixture that cannot fail without the rule is not testing the rule.
+    const PYTEST_BLOCK_RENDERED: [&str; 18] = [
         "=================================== FAILURES ===================================",
         "________________________________ test_subtract _________________________________",
         "",
@@ -669,6 +673,12 @@ mod tests {
         ">       assert subtract(3, 1) == 2",
         "E       assert 1 == 2",
         "E        +  where 1 = subtract(3, 1)",
+        "E        +    where subtract = module_under_test.subtract",
+        "E        +  and   2 = expected_difference(3, 1)",
+        "E        +    where expected_difference = module_under_test.expected_difference",
+        "E        assert left == right",
+        "E        E   left  = 1",
+        "E        E   right = 2",
         "",
         "tests/test_a.py:7: AssertionError",
         "=========================== short test summary info ============================",
@@ -925,13 +935,15 @@ mod tests {
     /// the ceiling and `bounded_tail_fallback` catches it anyway — the test was exercising the
     /// safety net, not the rule. 2,400 bytes sits in the band where an unconditional anchor still
     /// *fits* the 2,560-byte ceiling, which is exactly where the old code returned an over-cap
-    /// result instead of falling back. The error-free row (`None`) is what makes the *tail* side
-    /// discriminating: with error regions competing for the budget the result lands past the
-    /// ceiling and the fallback rescues it regardless of the rule.
+    /// result instead of falling back — 2,300 rather than 2,400 because at 2,400 the anchor plus a
+    /// marker plus the other anchor comes to 2,567, seven bytes past the ceiling, and the fallback
+    /// takes over again. The error-free row (`None`) is what makes the *tail* side discriminating:
+    /// with error regions competing for the budget the result lands past the ceiling and the
+    /// fallback rescues it regardless of the rule.
     #[test]
     fn unaffordable_anchors_are_elided_and_marked_at_both_ends() {
         let cap = 2048;
-        for (head_pad, tail_pad) in [(2_400, 0), (0, 2_400), (4_000, 4_000)] {
+        for (head_pad, tail_pad) in [(2_300, 0), (0, 2_300), (4_000, 4_000)] {
             for density in [Some(4), Some(13), None] {
                 let raw = suite_payload(density, "$ ./run-suite.sh --all", head_pad, tail_pad);
                 let shaped = truncate(&raw, &opts(cap));
