@@ -295,11 +295,11 @@ fn read_doc(path: &Path) -> io::Result<Value> {
 fn write_if_changed(path: &Path, doc: &Value) -> io::Result<bool> {
     let rendered = format!("{}\n", serde_json::to_string_pretty(doc)?);
     if let Ok(existing) = fs::read_to_string(path) {
-        if existing == rendered {
-            return Ok(false);
-        }
-        // Semantically identical but differently formatted: still a no-op, because rewriting it
-        // would show up as a diff in the user's dotfiles for no change in behaviour.
+        // Compared semantically, not byte-wise. A byte comparison is strictly weaker — anything it
+        // catches this catches too — and it would miss the case that matters most: a settings file
+        // indented differently from our renderer, holding no Manifold entries, which `uninstall`
+        // must leave alone rather than silently reformat. An earlier revision had both, and the
+        // byte check was unreachable in every scenario a test could construct.
         if serde_json::from_str::<Value>(&existing).map(|v| &v == doc).unwrap_or(false) {
             return Ok(false);
         }

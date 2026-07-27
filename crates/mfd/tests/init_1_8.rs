@@ -338,6 +338,29 @@ fn uninstall_without_an_install_touches_nothing() {
     assert!(out.contains("no Manifold hooks"), "{out}");
 }
 
+/// The sibling of the test above, and the one that proves the SECOND no-op guard.
+///
+/// `write_if_changed` short-circuits twice: on a byte comparison and, failing that, on a semantic
+/// one. `uninstall_without_an_install_touches_nothing` uses a file whose formatting already
+/// matches what we would render, so the byte comparison catches it and the semantic one is never
+/// consulted — removing either guard alone left that test green. This file uses four-space
+/// indentation, which only the semantic guard can recognize as unchanged. Without it, uninstall
+/// reformats every settings file it is pointed at, whether or not Manifold was ever installed.
+#[test]
+fn uninstall_does_not_reformat_a_differently_indented_file() {
+    let s = Scratch::new("indent");
+    let original = "{\n    \"model\": \"opus\",\n    \"env\": {\n        \"FOO\": \"bar\"\n    }\n}\n";
+    fs::write(s.settings(), original).unwrap();
+
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        fs::read_to_string(s.settings()).unwrap(),
+        original,
+        "uninstall reformatted a file it had nothing to remove from: {out}"
+    );
+}
+
 /// A settings file that `init` created, and that holds nothing else, is removed rather than left
 /// behind as an empty `{}`.
 #[test]
