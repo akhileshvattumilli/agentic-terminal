@@ -168,6 +168,13 @@ console.log(`retention: ${retentionChecked - retentionFailures}/${retentionCheck
 //
 // Markers in a fixture that IS shaped are asserted exactly as in assertion 1 — a drop there is a
 // genuine retention failure under the shipping configuration and fails the harness.
+//
+// ONE THING THIS MODE STILL OVERSTATES, and cannot fix from here. It invokes `mfd hook post`
+// directly, which bypasses Claude Code's hook-matcher predicate. The shipped registration matches
+// Bash(cargo *), Bash(docker *), Bash(git *) and Bash(npm *) — and Bash(npm *) does NOT match
+// `npx jest`. So for the jest fixture the real shipping path fires no hook at all, and even a
+// PASSTHROUGH line here is more generous than production. That gap is an open decision in the §12
+// gate memo, not something this harness or crates/mfd/src/hook/profile.rs can close.
 
 function runHookPost(command, stdoutText) {
   if (!existsSync(MFD)) {

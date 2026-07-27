@@ -42,6 +42,13 @@ pub fn profile_of(command: &str) -> ShapeProfile {
     ShapeProfile::Generic
 }
 
+/// How many launcher hops `classify_words` will follow before giving up.
+///
+/// Termination does not depend on this — every hop advances the word slice by at least one — but a
+/// stated bound is cheaper to verify than an argument about it, and nothing real nests deeper than
+/// `npx -y pnpm exec jest`.
+const MAX_LAUNCHER_DEPTH: usize = 4;
+
 /// Classify one segment that contains no shell control operators.
 fn profile_of_simple(segment: &str) -> ShapeProfile {
     // The archived tokenizer, used only for its tokenizing half. It bails on anything it does not
@@ -49,10 +56,77 @@ fn profile_of_simple(segment: &str) -> ShapeProfile {
     let Ok(words) = tokenize(segment) else {
         return ShapeProfile::Generic;
     };
-    let rest = skip_assignments(&words);
+    classify_words(skip_assignments(&words), 0)
+}
+
+/// The index of the program a launcher invocation actually runs, if `words` starts with one.
+///
+/// `npx jest` is a jest run; classifying it as `npx` — a program no rule knows — sent it to
+/// `Generic`, which is how the corpus's only test-runner fixture came to be shaped under the wrong
+/// profile. `npx`, `bunx` and the two-token `pnpm exec` / `yarn dlx` family are all launchers: the
+/// interesting output belongs to what they launch.
+///
+/// **Flags are skipped rather than parsed, and a flag's value can therefore be misread as the
+/// program** — `npx -p foo bar` reads `foo`. That is deliberate, not overlooked. Resolving it needs
+/// a per-flag table of which options take a value, which is exactly what the subcommand scan below
+/// was designed to avoid. The misread is safe because [`classify_program`] matches against a known
+/// set: an unrecognized guess lands on `Generic`, the same answer as not chasing the launcher at
+/// all, while the forms that actually occur (`npx jest`, `npx -y vitest`, `npx playwright test`)
+/// come out right. And in the one case where a value IS a known name — `npx --package jest …` —
+/// reading it as jest is correct anyway.
+///
+/// Known gap, recorded rather than guessed at: `bun x jest` (a space, not `bunx`) is not handled;
+/// no fixture uses it and `bun`'s own subcommand rules would need reworking to tell `x` apart from
+/// a script name.
+///
+/// # This fix does not make `npx jest` work end to end — the hook never sees it
+///
+/// **Not this module's defect, and deliberately not fixed here.** The shipped hook registration
+/// matches `Bash(cargo *)`, `Bash(docker *)`, `Bash(git *)` and `Bash(npm *)`. `Bash(npm *)` does
+/// **not** match `npx jest`, so on the shipping path that command never fires the hook at all and
+/// the profile below is never consulted. The harness's hook mode only observes the improvement
+/// because it invokes `mfd hook post` directly, bypassing the predicate.
+///
+/// So there are two independent defects and this is only the second one. The first — that the
+/// allowlist predicate cannot see the commands the detector exists for — is an open decision
+/// carried in the §12 gate memo, and `npx jest` / `npx vitest` / `npx playwright test` are its most
+/// concrete instance. Fixing the classification is still right on its own: the allowlist will
+/// eventually be widened or replaced, and when it is, this must already be correct.
+fn launched_program_at(words: &[Word]) -> Option<usize> {
+    let program = leaf_name(&words.first()?.value);
+    match program {
+        "npx" | "bunx" => next_non_flag(words, 1),
+        // Two-token launchers. `run`/`run-script` are deliberately NOT here: `npm run test` names
+        // a SCRIPT, not a program, and the existing rule already reads it correctly.
+        "npm" | "pnpm" | "yarn" | "bun" => {
+            let sub = next_non_flag(words, 1)?;
+            if matches!(words[sub].value.as_str(), "exec" | "dlx") {
+                next_non_flag(words, sub + 1)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// The first word at or after `from` that is not an unquoted flag. A quoted word is never a flag —
+/// same reasoning as the subcommand scan, where quoting marks something as data.
+fn next_non_flag(words: &[Word], from: usize) -> Option<usize> {
+    (from..words.len())
+        .find(|&i| !(words[i].first_quoted.is_none() && words[i].value.starts_with('-')))
+}
+
+/// Classify a tokenized command, following launchers up to [`MAX_LAUNCHER_DEPTH`].
+fn classify_words(rest: &[Word], depth: usize) -> ShapeProfile {
     let Some(head) = rest.first() else {
         return ShapeProfile::Generic;
     };
+    if depth < MAX_LAUNCHER_DEPTH {
+        if let Some(i) = launched_program_at(rest) {
+            return classify_words(&rest[i..], depth + 1);
+        }
+    }
     // A quoted program name is fine here, unlike in the archived classifier. That module refused
     // one because it was deciding whether to REWRITE the command, where a quoted name is a real
     // hazard. This module only picks thresholds, and on Windows the quoted form is how you
