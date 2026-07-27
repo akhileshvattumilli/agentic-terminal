@@ -76,12 +76,15 @@
 //! what the budget can afford at the first. The line index is offsets into the caller's buffer,
 //! not copies, so the cost is one `Vec<(usize, usize)>`, not a second copy of the payload.
 //!
-//! **Known gap routed to 1.6: marker spoofing.** A payload that contains its own `[manifold: …]`
-//! line is indistinguishable from one this stage wrote. Deciding on a crate-wide marker convention
-//! that cannot be forged is 1.6's call, not one stage's.
+//! **Marker spoofing — closed by 1.6, not here.** A payload that contains its own `[manifold: …]`
+//! line was indistinguishable from one this stage wrote. The convention now lives in
+//! `crates/shape/src/lib.rs`: a line beginning with the marker prefix, in output Manifold replaced,
+//! was emitted by Manifold, and the orchestrator quotes payload lines that would begin with it
+//! before this stage ever runs. Nothing in this file needs to know about it, which is why the fix
+//! is there and not here.
 
 use crate::stages::detector::{self, CONTEXT_AFTER, CONTEXT_BEFORE};
-use crate::{ShapeOpts, ShapeProfile, ShapedResult};
+use crate::{ShapeOpts, ShapedResult};
 
 /// Lines the head anchor keeps at most, carried over from the P0 backstop. A cap, not a promise:
 /// the budget decides how many are actually affordable, and error regions are funded first.
@@ -95,7 +98,11 @@ const TAIL_LINES: usize = 80;
 /// what keeps the single-enormous-line case as passthrough: **sub-line truncation is out of scope
 /// for this stage** (it is line-granular, and tearing a line in half produces output no reader or
 /// parser can trust). A payload that is one 40 KB line therefore passes through unshaped, which
-/// is a real and currently-unclosed gap — no stage in the pipeline can shrink it. Routed to 1.6.
+/// is a real and currently-unclosed gap — no stage in the pipeline can shrink it. 1.6 examined it
+/// and left it: bounding it needs sub-line truncation, and the composed pipeline has no cheaper
+/// way to do it than this stage would. Pinned by
+/// `shape::tests::a_single_enormous_line_still_passes_through_unshaped` so it stays a known gap
+/// rather than becoming a surprise.
 const MIN_LINES: usize = 3;
 
 /// Numerator of the single permitted budget overrun: 5/4 of `max_shaped_bytes`.
@@ -238,14 +245,10 @@ fn error_regions(
     flagged: &[bool],
     opts: &ShapeOpts,
 ) -> Vec<(usize, usize)> {
-    // 1.4e reads `opts.profile` directly. The parallel 1.5 leg has already shipped
-    // `ShapeProfile::protects_failure_summary()` / `ShapeOpts::protect_failure_summary()` in
-    // `opts.rs` for exactly this decision, but `opts.rs` is not this leg's file to edit and the
-    // helper does not exist on this branch's base. RECONCILE THIS MATCH TO THE HELPER WHEN
-    // leg/p1-mcp AND leg/p1-truncate MERGE.
-    let (bridge_lines, bridge_bytes) = match opts.profile {
-        ShapeProfile::TestRunnerFailure => (SUMMARY_BRIDGE_LINES, SUMMARY_BRIDGE_BYTES),
-        _ => (0, 0),
+    let (bridge_lines, bridge_bytes) = if opts.protect_failure_summary() {
+        (SUMMARY_BRIDGE_LINES, SUMMARY_BRIDGE_BYTES)
+    } else {
+        (0, 0)
     };
 
     let mut spans: Vec<(usize, usize)> = Vec::new();
@@ -806,13 +809,27 @@ mod tests {
     /// The mid-position marker is the one the content-blind P0 backstop provably drops (see
     /// markers.json's `why_mid_is_at_risk`). Asserted on its own so a regression here cannot hide
     /// behind the early/late markers passing.
+    ///
+    /// The precondition used to be "`crate::shape` drops this", which was a live check while
+    /// `crate::shape` *was* the backstop. Task 1.6 composed the pipeline, so that call now routes
+    /// through this very stage and the check would assert the opposite of what 1.6 delivers. It is
+    /// replaced by the property it was standing in for: the marker sits in the region a fixed
+    /// 80-line head and 80-line tail cannot reach, so retaining it cannot be an accident of
+    /// position.
     #[test]
     fn the_mid_marker_p0_drops_is_retained() {
         let raw = read_fixture("injected-errors", "cargo-test-long");
+        const P0_HEAD_TAIL_LINES: usize = 80;
+        let all: Vec<&[u8]> = raw.split_inclusive(|&b| b == b'\n').collect();
+        let at = all
+            .iter()
+            .position(|l| detector::body_of(l).starts_with(b"test test_120_marker_mid ... FAILED"))
+            .expect("fixture must contain the mid marker");
         assert!(
-            !String::from_utf8_lossy(&crate::shape(&raw).output)
-                .contains("test test_120_marker_mid ... FAILED"),
-            "precondition: the P0 backstop is supposed to drop this marker"
+            at >= P0_HEAD_TAIL_LINES && at < all.len() - P0_HEAD_TAIL_LINES,
+            "precondition: the marker must sit where a content-blind head/tail cut drops it \
+             (line {at} of {})",
+            all.len()
         );
         let shaped = truncate(&raw, &ShapeOpts::default());
         assert!(shaped.truncated);

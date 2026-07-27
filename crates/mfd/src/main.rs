@@ -1,8 +1,8 @@
 //! `mfd` — Manifold's single user-facing binary (P0 spike, tasks 0.1 + 0.4).
 //!
 //! Subcommands: `exec` (pipe-spawn passthrough, `--env K=V` per-command scoping),
-//! `shape` (mechanical head/tail truncation), `hook pre` (classify + L1 rewrite) /
-//! `hook post` (L2 head/tail backstop), `--version`.
+//! `shape` (the composed 1.4a-e pipeline), `detect` (the 1.4e error classifier, line numbers only),
+//! `hook pre` (classify + L1 rewrite) / `hook post` (L2 store + shape + pointer), `--version`.
 //!
 //! Safety contract (the reason this file exists before anything clever):
 //! - Kill-switch: `MANIFOLD_DISABLE=1` → the hook never modifies anything.
@@ -21,6 +21,7 @@ fn main() {
         Some("--version") | Some("-V") => println!("mfd {}", env!("CARGO_PKG_VERSION")),
         Some("exec") => cmd_exec(&args[1..]),
         Some("shape") => cmd_shape(),
+        Some("detect") => cmd_detect(),
         Some("hook") => cmd_hook(args.get(1).map(String::as_str)),
         // Test-only argv oracle: prints each remaining arg on its own line. Used by
         // `tests/rewrite_quoting.rs` to prove bash reconstructs argv byte-for-byte from the
@@ -34,7 +35,7 @@ fn main() {
             print!("{out}");
         }
         _ => {
-            eprintln!("usage: mfd <exec [--env K=V]… -- <cmd> [args…] | shape | hook <pre|post> | --version>");
+            eprintln!("usage: mfd <exec [--env K=V]… -- <cmd> [args…] | shape | detect | hook <pre|post> | --version>");
             exit(2);
         }
     }
@@ -125,15 +126,61 @@ fn cmd_exec(rest: &[String]) {
     exit(127);
 }
 
-/// stdin → shape() → stdout. Mechanical head/tail truncation (task 0.5); the real
-/// pipeline (stages a-e) arrives in Phase 1.
+/// stdin → the composed 1.4a-e pipeline → stdout.
+///
+/// Runs under [`shape::ShapeProfile::Generic`], and must: this entry point is a pipe with no
+/// `tool_input` behind it, so there is no command to classify. Deny-by-default carries over —
+/// an unprofiled caller gets the most conservative thresholds rather than a guess. `hook post` is
+/// the path that has a command and routes a real profile through.
+///
+/// No pointer header is emitted here. The header advertises a buffer id from the store, and
+/// `mfd shape` writes no buffer; a pointer to nothing is worse than none.
 fn cmd_shape() {
     let mut raw = Vec::new();
     if io::stdin().read_to_end(&mut raw).is_err() {
         exit(1);
     }
-    let shaped = shape::shape(&raw);
+    let opts = shape::ShapeOpts::for_profile(shape::ShapeProfile::Generic);
+    let shaped = shape::shape(&raw, &opts);
     if io::stdout().write_all(&shaped.output).is_err() {
+        exit(1);
+    }
+}
+
+/// stdin → the 1-based line numbers the 1.4e detector flags, one per line, on stdout.
+///
+/// # Why this subcommand exists
+///
+/// `bench/injected-errors/harness.mjs` needs the same error/failure classification the shaping
+/// pipeline uses, and it is a Node script. Until now it carried a **hand-written JS port** of
+/// `detector.rs`'s sixteen rules — 165 lines duplicating logic that is already hard to get right,
+/// kept honest only by a numeric drift guard (both sides' flagged-line counts recorded in
+/// `bench/injected-errors/results-1.4e.md`, diffable via `--dump-flagged`). That guard detected
+/// drift; it did not prevent it, and every rule change had to be made twice.
+///
+/// 1.4e recorded two routes to one implementation and could take neither: an `mfd detect`
+/// subcommand meant editing `crates/mfd`, and a shared pattern table meant adding `regex` to
+/// `crates/shape`'s frozen 1.3f manifest. 1.6 owns the composed path and `crates/mfd`, so it takes
+/// the first — the manifest is untouched, and there is now exactly one detector.
+///
+/// Line numbering matches the harness's own (`split("\n")` with a trailing empty dropped) so the
+/// two are directly comparable: `split_inclusive` yields no empty final element, and
+/// `is_error_line` strips the trailing `\r\n` itself.
+///
+/// Read-only and side-effect free. It classifies; it never shapes, stores or emits a marker.
+fn cmd_detect() {
+    let mut raw = Vec::new();
+    if io::stdin().read_to_end(&mut raw).is_err() {
+        exit(1);
+    }
+    let mut out = String::new();
+    for (i, line) in raw.split_inclusive(|&b| b == b'\n').enumerate() {
+        if shape::stages::detector::is_error_line(line) {
+            out.push_str(&(i + 1).to_string());
+            out.push('\n');
+        }
+    }
+    if io::stdout().write_all(out.as_bytes()).is_err() {
         exit(1);
     }
 }

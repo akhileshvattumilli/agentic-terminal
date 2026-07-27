@@ -21,9 +21,12 @@ use crate::ShapedResult;
 /// barely pays for itself, and below that there's nothing meaningful to recover.
 const MIN_RUN: usize = 3;
 
-// TODO(1.6): this line-splitting iterator is duplicated in stages::dedup (with a different Item
-// type — plain slices there, offsets here). Ruled: keep the duplicate for now; the orchestrator
-// session consolidates when it lands, since neither of these two files owns a shared module.
+// Ruled by 1.6, which the previous note deferred to: KEEP THE DUPLICATE. The two iterators differ
+// in Item type (plain slices in `dedup`, offsets here), so sharing one means every caller in
+// the cheaper of the two pays for a tuple it discards, and the shared module would live in
+// `crates/shape` where neither stage owns it. Twenty lines of obvious iterator against a
+// cross-file refactor of two stages the orchestrator was told not to retune is not a trade worth
+// making; the orchestrator's own line splitting uses `split_inclusive` and needs neither.
 /// Iterate `raw` as `(start_offset, newline-inclusive line slice)` pairs via `memchr`. `Copy` so
 /// it can be wrapped in `Peekable`. The offset is what lets a non-qualifying run be re-emitted as
 /// one contiguous slice instead of a buffered list of its lines.
@@ -122,8 +125,8 @@ fn fmt_value(value: u64, pad_width: Option<usize>) -> String {
 /// constant-step lines — when doing so actually shrinks the output — to first line + marker +
 /// last line. Byte-identical passthrough otherwise.
 ///
-/// See `stages::dedup`'s doc comment for the marker-spoofing note: it applies here too and is
-/// routed to 1.6 rather than solved per-stage.
+/// See `stages::dedup`'s doc comment for the marker-spoofing note: it applied here too, and 1.6
+/// closed it upstream of both stages rather than in either of them.
 pub fn compress_monotonic(raw: &[u8]) -> ShapedResult {
     let mut output = Vec::with_capacity(raw.len());
     let mut truncated = false;

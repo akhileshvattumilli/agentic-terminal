@@ -331,3 +331,115 @@ fn commands_the_tokenizer_refuses_degrade_to_generic() {
     assert_eq!(profile_of("pytest tests/"), TestRunnerFailure);
     assert_eq!(profile_of("docker build -t app ."), ContainerBuild);
 }
+
+// ---------------------------------------------------------------------------------------------
+// launchers (added in 1.6 — see `launched_program_at` in src/hook/profile.rs)
+// ---------------------------------------------------------------------------------------------
+
+/// `npx <program>` is a run of `<program>`, not of `npx`.
+///
+/// Found by 1.6's shipping-path harness mode: `npx jest` classified as `Generic`, so the corpus's
+/// only test-runner fixture was being shaped under the wrong profile — and `TestRunnerFailure`,
+/// the class with the strictest retention requirement, had no retention evidence at all.
+#[test]
+fn launchers_classify_the_program_they_launch() {
+    let cases: &[(&str, ShapeProfile)] = &[
+        // The plain forms.
+        ("npx jest", TestRunnerFailure),
+        ("npx vitest run", TestRunnerFailure),
+        ("bunx vitest", TestRunnerFailure),
+        ("npx tsc --noEmit", CompilerBuildVerbose),
+        // Boolean flags before the program.
+        ("npx -y jest", TestRunnerFailure),
+        ("npx --yes jest", TestRunnerFailure),
+        ("npx -q --no-install vitest", TestRunnerFailure),
+        // `=`-joined long flags, which the subcommand scan would otherwise stop at.
+        ("npx --package=jest jest", TestRunnerFailure),
+        // The launched program keeps its own subcommand rules.
+        ("npx --yes jest --verbose --no-coverage --colors=false", TestRunnerFailure),
+        // Two-token launchers.
+        ("pnpm exec jest", TestRunnerFailure),
+        ("yarn dlx vitest", TestRunnerFailure),
+        ("pnpm dlx vitest run", TestRunnerFailure),
+        ("npm exec tsc", CompilerBuildVerbose),
+        // A launcher chain still resolves.
+        ("npx -y pnpm exec jest", TestRunnerFailure),
+        // Path- and extension-qualified, same as any other program.
+        ("./node_modules/.bin/npx jest", TestRunnerFailure),
+        ("npx.cmd jest", TestRunnerFailure),
+    ];
+    for (cmd, expected) in cases {
+        assert_eq!(
+            profile_of(cmd),
+            *expected,
+            "{cmd:?} should classify as the program it launches"
+        );
+    }
+}
+
+/// A launcher with nothing to launch must land on `Generic` — not panic, and not read a flag as a
+/// program name. Deny-by-default is the whole point of the fallback.
+#[test]
+fn a_launcher_with_no_program_denies_by_default() {
+    for cmd in ["npx", "npx -y", "npx --yes --no-install", "bunx"] {
+        assert_eq!(
+            profile_of(cmd),
+            Generic,
+            "{cmd:?} launches nothing and must deny by default"
+        );
+    }
+    // The two-token launchers keep their pre-existing answer when nothing follows: `pnpm exec` on
+    // its own is still a pnpm invocation, and 1.5 already classified it. The launcher rule only
+    // ever REDIRECTS the classification; it never makes an existing one worse.
+    for cmd in ["pnpm exec", "yarn dlx", "pnpm exec -y"] {
+        assert_eq!(
+            profile_of(cmd),
+            GenericNoisyOther,
+            "{cmd:?} launches nothing, so the package-manager rule stands"
+        );
+    }
+}
+
+/// Launcher resolution and the program TABLE are two different things, and this pins the seam.
+///
+/// `npx playwright test` resolves correctly to `playwright` — and `playwright` is not in
+/// `classify_program`'s known set, so it lands on `Generic`. That is a gap in 1.5's table, not in
+/// the launcher rule, and closing it is a table edit with its own subcommand question
+/// (`playwright test` vs `playwright install`). Recorded here rather than silently widened, so the
+/// next person sees that the launcher half already works.
+#[test]
+fn a_launched_program_missing_from_the_table_is_a_table_gap_not_a_launcher_gap() {
+    assert_eq!(profile_of("npx playwright test"), Generic);
+    assert_eq!(profile_of("playwright test"), Generic);
+}
+
+/// The launcher rules must not disturb the non-launcher forms of the same tools. `npm run test`
+/// names a SCRIPT, not a program, which is why `run`/`run-script` are excluded from the two-token
+/// launcher set.
+#[test]
+fn launcher_handling_does_not_disturb_ordinary_package_manager_commands() {
+    let cases: &[(&str, ShapeProfile)] = &[
+        ("npm install", PackageManagerInstall),
+        ("npm test", TestRunnerFailure),
+        ("npm run test", TestRunnerFailure),
+        ("npm run build", GenericNoisyOther),
+        ("pnpm install", PackageManagerInstall),
+        ("yarn add react", PackageManagerInstall),
+        ("bun install", PackageManagerInstall),
+        ("npm exec", GenericNoisyOther),
+    ];
+    for (cmd, expected) in cases {
+        assert_eq!(profile_of(cmd), *expected, "{cmd:?} regressed");
+    }
+}
+
+/// A launcher launching something no rule knows is `Generic`, and a misread flag value lands there
+/// too — which is what makes skipping flags rather than parsing them safe. Recorded as a test so
+/// the tolerance is visible rather than merely argued in a comment.
+#[test]
+fn an_unknown_launched_program_and_a_misread_flag_value_both_deny_by_default() {
+    assert_eq!(profile_of("npx some-unknown-cli --flag"), Generic);
+    // `-p foo` is `--package foo`; `foo` is misread as the program and is unknown, so this lands
+    // on the same answer as not chasing the launcher at all.
+    assert_eq!(profile_of("npx -p some-unknown-pkg some-unknown-cli"), Generic);
+}

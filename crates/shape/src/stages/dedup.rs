@@ -17,10 +17,12 @@ use crate::ShapedResult;
 /// byte marker for any line short enough to matter.
 const MIN_RUN: usize = 3;
 
-// TODO(1.6): this line-splitting iterator is duplicated in stages::monotonic (with a different
-// Item type — offsets there, plain slices here). Ruled: keep the duplicate for now; the
-// orchestrator session consolidates when it lands, since neither of these two files owns a
-// shared module.
+// Ruled by 1.6, which the previous note deferred to: KEEP THE DUPLICATE. The two iterators differ
+// in Item type (offsets in `monotonic`, plain slices here), so sharing one means every caller in
+// the cheaper of the two pays for a tuple it discards, and the shared module would live in
+// `crates/shape` where neither stage owns it. Twenty lines of obvious iterator against a
+// cross-file refactor of two stages the orchestrator was told not to retune is not a trade worth
+// making; the orchestrator's own line splitting uses `split_inclusive` and needs neither.
 /// Iterate `raw` as newline-inclusive line slices, using `memchr` to find each boundary. `Copy`
 /// so it can be wrapped in `Peekable` without ever materializing a list of all lines — the run
 /// in front of the cursor is a single "current line + count" pair, not a buffer.
@@ -62,10 +64,11 @@ fn lines(raw: &[u8]) -> Lines<'_> {
 ///
 /// Note on the marker text itself: it is plain text indistinguishable from a real log line that
 /// happens to carry the same words, so a coincidental or crafted `[manifold: ...]` line already
-/// in the input would read as if this stage produced it. That spoofing/collision question is a
-/// crate-wide marker-format concern (shared with `stages::monotonic`, and eventually
-/// `stages::truncate`), not something one stage can resolve alone — routed to the 1.6
-/// orchestrator, which owns the single marker convention across all stages.
+/// in the input would read as if this stage produced it. That spoofing/collision question was a
+/// crate-wide marker-format concern, not something one stage could resolve alone — **closed by
+/// 1.6**, which quotes payload lines that would begin with the marker prefix before any
+/// marker-emitting stage runs. See `crate::neutralize_foreign_markers`. This stage is free to keep
+/// emitting a plain marker precisely because that guarantee is made upstream of it.
 pub fn dedup(raw: &[u8]) -> ShapedResult {
     let mut output = Vec::with_capacity(raw.len());
     let mut truncated = false;

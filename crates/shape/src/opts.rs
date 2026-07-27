@@ -31,6 +31,16 @@
 /// the raw original is still persisted, so there is something real to be gained by shaping there.
 pub const CC_PERSISTENCE_FLOOR_BYTES: usize = 20_833;
 
+/// How much of our replacement the model actually sees once Claude Code has persisted the original
+/// (probe P2, `docs/l2-payload-contract.md`): the first ~2 KB of a `<persisted-output>` wrapper.
+///
+/// Above [`CC_PERSISTENCE_FLOOR_BYTES`] this is a hard ceiling imposed by the platform, not a
+/// preference of ours, so [`ShapeOpts::effective_max_shaped_bytes`] clamps the profile's budget to
+/// it. Measured, not chosen: the live `git log -p` run in `probes/results/e2e-1-3-live-validation.
+/// json` emitted `bytes_shaped = 9,642` while the model received ~2 KB — about 79% of what the
+/// shaper produced was discarded downstream, and the shaper did not know it.
+pub const CC_PREVIEW_BYTES: usize = 2 * 1024;
+
 /// The command class a payload belongs to, from the task-1.1 corpus taxonomy.
 ///
 /// Selected in `mfd`'s hook by task 1.5 and passed in, so the shaping pipeline can vary
@@ -147,6 +157,31 @@ impl ShapeOpts {
     pub fn protect_failure_summary(&self) -> bool {
         self.profile.protects_failure_summary()
     }
+
+    /// The budget genuinely available for a payload of `raw_len` bytes.
+    ///
+    /// Two bands, and the difference between them is the platform's, not ours. Below
+    /// [`CC_PERSISTENCE_FLOOR_BYTES`] the model receives whatever we return, so the budget is
+    /// simply [`ShapeOpts::max_shaped_bytes`]. At or above it Claude Code has already persisted the
+    /// original and re-cuts our reply to a [`CC_PREVIEW_BYTES`] head preview — so a budget larger
+    /// than that describes bytes the model never receives, and shaping to it produces exactly the
+    /// discrepancy probe P2 measured. Clamping here makes the budget mean the same thing in both
+    /// bands: *what the model gets*.
+    ///
+    /// A no-op for every profile shipped today, since all seven default to a 2 KiB
+    /// `max_shaped_bytes` — which is the point. 1.9b tunes these numbers against the corpus, and
+    /// this is what keeps a tuned-upward budget from silently re-opening the gap.
+    ///
+    /// Expressed as a method rather than a field for the reason given on
+    /// [`ShapeOpts::for_profile`]: the struct was frozen at task 1.3f and methods cannot break a
+    /// struct literal built without `..Default::default()`.
+    pub fn effective_max_shaped_bytes(&self, raw_len: usize) -> usize {
+        if raw_len >= CC_PERSISTENCE_FLOOR_BYTES {
+            self.max_shaped_bytes.min(CC_PREVIEW_BYTES)
+        } else {
+            self.max_shaped_bytes
+        }
+    }
 }
 
 impl Default for ShapeOpts {
@@ -174,39 +209,107 @@ pub struct ShapedResult {
 mod tests {
     use super::*;
 
-    /// Every profile. The exhaustive match in `every_profile_is_listed` is what keeps this
-    /// complete: adding a variant breaks that match, which is the prompt to extend this list so
-    /// the threshold guard below covers the new class too.
-    const ALL_PROFILES: &[ShapeProfile] = &[
-        ShapeProfile::PackageManagerInstall,
-        ShapeProfile::ContainerBuild,
-        ShapeProfile::TestRunnerFailure,
-        ShapeProfile::VcsLog,
-        ShapeProfile::CompilerBuildVerbose,
-        ShapeProfile::GenericNoisyOther,
-        ShapeProfile::Generic,
-    ];
+    /// Every profile — **generated** from [`next_profile`] rather than maintained beside it.
+    ///
+    /// The previous revision was a hand-written array guarded by `assert_eq!(ALL_PROFILES.len(),
+    /// 7)`, which compared two hardcoded 7s and therefore enforced nothing: a new variant added to
+    /// the exhaustive match and given its own `for_profile` arm, but forgotten here, escaped the
+    /// byte-threshold guard below in silence. Deriving the list from the chain removes the second
+    /// place a variant has to be remembered.
+    fn all_profiles() -> Vec<ShapeProfile> {
+        let mut v = vec![FIRST_PROFILE];
+        while let Some(next) = next_profile(*v.last().unwrap()) {
+            assert!(
+                !v.contains(&next),
+                "next_profile() cycles at {}; the chain must be a line, not a loop",
+                next.as_str()
+            );
+            v.push(next);
+        }
+        v
+    }
+
+    /// Head of the chain [`all_profiles`] walks.
+    const FIRST_PROFILE: ShapeProfile = ShapeProfile::PackageManagerInstall;
+
+    /// The successor of `p` in canonical order, or `None` at the end of the chain.
+    ///
+    /// Exhaustive on purpose: a new `ShapeProfile` variant fails to compile here, and the arm the
+    /// author is forced to write is the same edit that splices it into [`all_profiles`]. That is
+    /// strictly stronger than the old array-plus-length-assert, though not airtight — Rust has no
+    /// variant enumeration without a macro or a `strum`-class dependency, and `crates/shape`'s
+    /// manifest was frozen at 1.3f. The residual hole is an author who writes `NewVariant => None`
+    /// without pointing anything *at* `NewVariant`, leaving it unreachable; `no_profile_is_
+    /// unreachable_from_the_chain` below is what makes even that loud.
+    fn next_profile(p: ShapeProfile) -> Option<ShapeProfile> {
+        use ShapeProfile::*;
+        match p {
+            PackageManagerInstall => Some(ContainerBuild),
+            ContainerBuild => Some(TestRunnerFailure),
+            TestRunnerFailure => Some(VcsLog),
+            VcsLog => Some(CompilerBuildVerbose),
+            CompilerBuildVerbose => Some(GenericNoisyOther),
+            GenericNoisyOther => Some(Generic),
+            Generic => None,
+        }
+    }
 
     #[test]
     fn every_profile_is_listed() {
-        for p in ALL_PROFILES {
-            // Deliberately exhaustive and deliberately empty: this match exists only so that a new
-            // variant stops compiling here rather than quietly escaping the guard below.
-            match p {
-                ShapeProfile::PackageManagerInstall
-                | ShapeProfile::ContainerBuild
-                | ShapeProfile::TestRunnerFailure
-                | ShapeProfile::VcsLog
-                | ShapeProfile::CompilerBuildVerbose
-                | ShapeProfile::GenericNoisyOther
-                | ShapeProfile::Generic => {}
-            }
+        let all = all_profiles();
+        // Each entry must round-trip through `for_profile`, which is what catches a copy-paste in
+        // that match ("ContainerBuild => ShapeOpts { profile: VcsLog, .. }") — a bug the old
+        // length-only assertion could not see either.
+        for &p in &all {
+            assert_eq!(
+                ShapeOpts::for_profile(p).profile,
+                p,
+                "for_profile({}) returned a different profile than it was asked for",
+                p.as_str()
+            );
         }
-        assert_eq!(
-            ALL_PROFILES.len(),
-            7,
-            "a ShapeProfile variant was added without extending ALL_PROFILES"
-        );
+        // Every profile must also name itself distinctly, since `as_str` is what the corpus
+        // manifest and every report key off. Two variants sharing a name is the other way a new
+        // class can hide inside an existing one's numbers.
+        let mut names: Vec<&str> = all.iter().map(|p| p.as_str()).collect();
+        names.sort_unstable();
+        let before = names.len();
+        names.dedup();
+        assert_eq!(before, names.len(), "two profiles share an as_str() name");
+    }
+
+    /// The residual hole in [`next_profile`], made loud — the test its doc comment promises.
+    ///
+    /// It was described there and never written, which is the worse of the two failure modes: a
+    /// doc naming a guard that does not exist stops the next reader looking for one. The hole is
+    /// real. Give a new variant the arm `NewVariant => None` without pointing anything at it and
+    /// the compiler is satisfied, `all_profiles()` never yields it, and
+    /// `no_profile_byte_threshold_reaches_the_persistence_floor` passes over a `byte_threshold` of
+    /// 32 KiB — silently reopening the exact 31 KB dead band that guard exists to close.
+    ///
+    /// The literal list below is deliberate duplication, and it is the only mechanism available:
+    /// Rust cannot enumerate an enum's variants without a macro or a `strum`-class dependency, and
+    /// `crates/shape`'s manifest was frozen at 1.3f. Naming each variant once here is what turns
+    /// "unreachable from the chain" from silent into a failure.
+    #[test]
+    fn no_profile_is_unreachable_from_the_chain() {
+        let all = all_profiles();
+        for p in [
+            ShapeProfile::PackageManagerInstall,
+            ShapeProfile::ContainerBuild,
+            ShapeProfile::TestRunnerFailure,
+            ShapeProfile::VcsLog,
+            ShapeProfile::CompilerBuildVerbose,
+            ShapeProfile::GenericNoisyOther,
+            ShapeProfile::Generic,
+        ] {
+            assert!(
+                all.contains(&p),
+                "{} is not reachable from FIRST_PROFILE by walking next_profile(), so every guard \
+                 in this file steps over it — including the persistence-floor check",
+                p.as_str()
+            );
+        }
     }
 
     /// No profile may decline to shape a payload Claude Code is about to persist.
@@ -216,7 +319,7 @@ mod tests {
     /// preview and Manifold, which exists to do better than that, does nothing at all.
     #[test]
     fn no_profile_byte_threshold_reaches_the_persistence_floor() {
-        for &p in ALL_PROFILES {
+        for &p in &all_profiles() {
             let opts = ShapeOpts::for_profile(p);
             assert!(
                 opts.byte_threshold < CC_PERSISTENCE_FLOOR_BYTES,
@@ -255,12 +358,42 @@ mod tests {
         }
     }
 
+    /// The two budget bands, on a profile whose budget is deliberately larger than CC's preview so
+    /// the clamp has something to do.
+    ///
+    /// Every shipped profile sits at 2 KiB, where the clamp is a no-op — a test built only on those
+    /// would pass with `effective_max_shaped_bytes` returning `self.max_shaped_bytes` unconditionally
+    /// and would therefore be testing nothing.
+    #[test]
+    fn the_budget_is_clamped_only_above_the_persistence_floor() {
+        let generous = ShapeOpts {
+            max_shaped_bytes: 8 * 1024,
+            ..ShapeOpts::default()
+        };
+        assert_eq!(
+            generous.effective_max_shaped_bytes(CC_PERSISTENCE_FLOOR_BYTES - 1),
+            8 * 1024,
+            "below the floor the model receives what we return, so the budget stands"
+        );
+        assert_eq!(
+            generous.effective_max_shaped_bytes(CC_PERSISTENCE_FLOOR_BYTES),
+            CC_PREVIEW_BYTES,
+            "at the floor CC re-cuts to a preview, so a larger budget is bytes nobody receives"
+        );
+        // A budget already under the preview width is never raised to it.
+        let tight = ShapeOpts {
+            max_shaped_bytes: 512,
+            ..ShapeOpts::default()
+        };
+        assert_eq!(tight.effective_max_shaped_bytes(1_000_000), 512);
+    }
+
     /// Closing the band must not be done by making the strictest-retention class the most eager to
     /// truncate. It stays the highest bar of the seven; it just sits under the floor now.
     #[test]
     fn test_runner_failure_keeps_the_highest_bar() {
         let strictest = ShapeOpts::for_profile(ShapeProfile::TestRunnerFailure);
-        for &p in ALL_PROFILES {
+        for &p in &all_profiles() {
             if p == ShapeProfile::TestRunnerFailure {
                 continue;
             }
