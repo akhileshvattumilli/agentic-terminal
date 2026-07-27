@@ -31,7 +31,7 @@ something an earlier revision documented as deliberate:
 | Detector recall | — | **UNMEASURED. There is no denominator.** See below. |
 | Detector false positives on `bench/benign` | 0 | **0 of 407 lines, 0 of 5 fixtures** |
 | Shaped output `<= max_shaped_bytes` (+25% single-region allowance) | always | **holds at every density swept, and at every first-line width up to 5 MB** |
-| `cargo test --workspace` | green | **152 passed, 0 failed** (77 in `shape`) |
+| `cargo test --workspace` | green | **153 passed, 0 failed** (78 in `shape`) |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean | **clean** |
 
 **Recall is unmeasured, and nothing here should be read as a recall figure.** There is no labelled
@@ -123,18 +123,32 @@ line; it is elided into a marker like any other line, at both ends.** Line-granu
 truncation stays out of scope. Measured on the `java -cp` shape:
 
 ```
-raw=14414 shaped=2035 truncated=true
-  first line: [manifold: 334 lines / 12481 bytes elided, no error signal detected — recove…
+raw=13469 shaped=2035 truncated=true
+  first line: [manifold: 334 lines / 11536 bytes elided, no error signal detected — recove…
   last  line: [ERROR] Failed to execute goal: 1 module did not compile
 ```
 
 The head is elided *and marked*; the tail — the only error line in the payload — survives.
 
 `anchors_survive_an_error_bearing_payload` still sweeps 4 densities × 4 caps with narrow lines and
-asserts both anchors verbatim. `unaffordable_anchors_are_elided_and_marked_at_both_ends` sweeps the
-same grid with 4 KB anchors at both ends and asserts the cap holds and both ends carry a marker.
+asserts both anchors verbatim. `unaffordable_anchors_are_elided_and_marked_at_both_ends` pads the
+ends independently and asserts the cap holds and the padded end carries a marker.
 `a_wide_first_line_cannot_escape_the_cap` is the width sweep above;
-`a_wide_head_anchor_does_not_cost_the_tail_its_place` is the `java -cp` case.
+`a_wide_head_anchor_does_not_cost_the_tail_its_place` is the `java -cp` case;
+`the_last_resort_fallback_does_not_fund_an_unaffordable_head` covers `bounded_tail_fallback`
+directly.
+
+**The widths in those tests were chosen by bite-check, not by eye, and that mattered.** A first
+version padded both ends to 4 KB and passed *with the width rule reverted*: at that width an
+unconditional anchor overshoots the 2,560 B ceiling, `bounded_tail_fallback` takes over, and the
+test was measuring the safety net rather than the rule. The discriminating band is ~2,300 B, where
+an unconditional anchor still fits the ceiling — the exact band in which the old code returned an
+over-cap result. Same class of problem in three other places: the width sweep asserted `<= ceiling`
+when its payload (no error content) has no claim on the 25% allowance and should assert `<= cap`;
+the `java -cp` classpath was 3.2 KB and needed to be ~2.3 KB; and the pytest fixture's `E` run was
+two lines, shorter than one marker, so the per-gap honesty gate emitted it verbatim and
+`continues_block`'s `E ` shape was never load-bearing. All four are fixed and all now fail when the
+fix behind them is reverted.
 
 **When error content alone exceeds the budget the stage ranks and drops.** Regions nearest the end
 are funded first (a failure summary is conventionally last), earlier ones are elided, and the marker
