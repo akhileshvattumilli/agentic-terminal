@@ -651,6 +651,14 @@ fn init_refuses_a_settings_file_whose_hook_keys_are_the_wrong_type() {
         let (code, out) = s.run("init");
         assert_eq!(code, Some(1), "{tag}: init should have refused; output was {out}");
         assert!(out.contains("refusing to replace it"), "{tag}: unhelpful message: {out}");
+        // The refusal names a path the user is expected to go and look at, so it goes through
+        // `show()` like every other path this binary prints. `Path::display()` joins with the OS
+        // separator and produced `C:/Users/me/scratch\settings.json` — mixed separators, which
+        // read as corruption in the one message whose whole job is to point somewhere.
+        assert!(
+            !out.contains('\\'),
+            "{tag}: the refusal printed a mixed-separator path: {out}"
+        );
         assert_eq!(
             fs::read_to_string(s.settings()).unwrap(),
             body,
