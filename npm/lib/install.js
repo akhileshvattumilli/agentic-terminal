@@ -74,8 +74,19 @@ function findFile(root, name) {
  * Extract using the platform's own `tar`.
  *
  * It ships with Windows 10 1803+ and with every macOS and Linux this targets, so shelling out
- * avoids an extraction dependency on a path that runs rarely. `-C dest` into a freshly created
- * empty directory bounds where entries can land, and the digest was verified before this ran.
+ * avoids an extraction dependency on a path that runs rarely.
+ *
+ * # What actually contains the extraction, stated precisely
+ *
+ * **`-C dest` is only a chdir. It is not a sandbox** — a member named `../../evil` would still
+ * escape it. What contains the extraction is `tar`'s own refusal to write members containing
+ * `..`, which both GNU tar and bsdtar do by default (GNU strips leading `/` and refuses `..`
+ * unless `-P`; bsdtar the same unless `-P`). The digest check above is the other half: the
+ * archive is the one the release manifest names, or nothing is extracted at all.
+ *
+ * Do not read `-C` as the safety property and swap in a JavaScript extractor on its strength. A
+ * hand-rolled unpacker gets no such refusal for free, and this runs on bytes fetched over the
+ * network and then marked executable.
  *
  * # The archive name is passed RELATIVE, via `cwd`, and that is not stylistic
  *

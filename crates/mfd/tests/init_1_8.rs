@@ -516,6 +516,128 @@ fn uninstall_removes_only_the_matcher_group_it_emptied() {
     assert_eq!(groups[0]["matcher"], "Read");
 }
 
+// ---------------------------------------------------------------------------------------------
+// the empty-Bash-GROUP residual: the third state "emptied by us" cannot see
+// ---------------------------------------------------------------------------------------------
+//
+// `merge_hooks` used to adopt any existing `matcher: "Bash"` group as the carrier for our entries.
+// When that group arrived EMPTY, the round trip destroyed it: it arrived empty, we filled it, and
+// on uninstall `took > 0 && entries.is_empty()` was true — so we deleted a group we did not
+// create, then the event key, then the file. The same data-loss shape as the empty-ARRAY bug,
+// reached through a narrower door, and invisible to the "emptied by us" rule because we really
+// had emptied it.
+//
+// Both reproduced against the release binary before the fix.
+
+/// A user's empty `Bash` group must survive an init/uninstall round trip, byte for byte.
+#[test]
+fn a_users_empty_bash_group_survives_a_round_trip() {
+    let s = Scratch::new("emptybash");
+    let original = concat!(
+        "{\n",
+        "  \"hooks\": {\n",
+        "    \"PostToolUse\": [\n",
+        "      {\n",
+        "        \"matcher\": \"Read\",\n",
+        "        \"hooks\": []\n",
+        "      },\n",
+        "      {\n",
+        "        \"matcher\": \"Bash\",\n",
+        "        \"hooks\": []\n",
+        "      }\n",
+        "    ]\n",
+        "  },\n",
+        "  \"model\": \"o\"\n",
+        "}\n",
+    );
+    fs::write(s.settings(), original).unwrap();
+
+    s.run("init");
+    // Control: init did register, so the round-trip assertion is not about init doing nothing.
+    let installed = s.settings_json();
+    assert_eq!(manifold_entries(&installed, "PostToolUse").len(), 4);
+    // Our entries went into a group of OUR own, leaving the user's empty one untouched.
+    let groups = installed["hooks"]["PostToolUse"].as_array().unwrap();
+    let user_bash = groups.iter().find(|g| {
+        g["matcher"] == "Bash" && g["hooks"].as_array().map(Vec::is_empty).unwrap_or(false)
+    });
+    assert!(
+        user_bash.is_some(),
+        "init consumed the user's empty Bash group instead of adding its own: {groups:#?}"
+    );
+
+    s.run("uninstall");
+    assert_eq!(
+        fs::read_to_string(s.settings()).unwrap(),
+        original,
+        "the round trip lost the user's empty Bash group"
+    );
+}
+
+/// The file-deletion shape of the same bug: a settings file whose only content is an empty `Bash`
+/// group was DELETED by the round trip.
+#[test]
+fn a_file_holding_only_an_empty_bash_group_survives_a_round_trip() {
+    let s = Scratch::new("onlyemptybash");
+    let original = concat!(
+        "{\n",
+        "  \"hooks\": {\n",
+        "    \"PostToolUse\": [\n",
+        "      {\n",
+        "        \"matcher\": \"Bash\",\n",
+        "        \"hooks\": []\n",
+        "      }\n",
+        "    ]\n",
+        "  }\n",
+        "}\n",
+    );
+    fs::write(s.settings(), original).unwrap();
+
+    s.run("init");
+    let (code, out) = s.run("uninstall");
+    assert_eq!(code, Some(0));
+    assert!(
+        s.settings().exists(),
+        "the round trip DELETED a file whose only content was the user's own empty group: {out}"
+    );
+    assert_eq!(fs::read_to_string(s.settings()).unwrap(), original);
+}
+
+/// The other half of the asymmetry, and the reason adoption is kept at all: a NON-empty `Bash`
+/// group is still adopted, so a user's own Bash hook keeps firing from the same group rather than
+/// being split across two.
+///
+/// Without this, "never adopt" would be indistinguishable from "never adopt anything", and the
+/// behaviour that keeps their-logger in place would be untested.
+#[test]
+fn a_users_non_empty_bash_group_is_still_adopted() {
+    let s = Scratch::new("adoptnonempty");
+    fs::write(
+        s.settings(),
+        serde_json::json!({
+            "hooks": { "PostToolUse": [
+                { "matcher": "Bash", "hooks": [
+                    { "type": "command", "command": "/usr/local/bin/their-logger" }
+                ]}
+            ]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    s.run("init");
+    let doc = s.settings_json();
+    let groups = doc["hooks"]["PostToolUse"].as_array().unwrap();
+    assert_eq!(
+        groups.len(),
+        1,
+        "a non-empty Bash group should have been adopted, not duplicated: {groups:#?}"
+    );
+    let entries = groups[0]["hooks"].as_array().unwrap();
+    assert_eq!(entries.len(), 1 + 4, "expected their hook plus our four");
+    assert_eq!(entries[0]["command"], "/usr/local/bin/their-logger");
+}
+
 /// Shape we do not understand is refused, not replaced — the same posture as an unparseable file.
 #[test]
 fn init_refuses_a_settings_file_whose_hook_keys_are_the_wrong_type() {

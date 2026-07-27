@@ -231,16 +231,46 @@ fn merge_hooks(doc: &mut Value, command: &str) -> Result<(), String> {
                 kind_of(list)
             ));
         };
-        // Reuse the user's existing `Bash` matcher group if there is one, so their other Bash
-        // hooks keep firing from the same group rather than being split across two.
+        // Adopt the user's existing `Bash` group — but only if it is NOT empty.
+        //
+        // # The asymmetry is the fix, and it is not arbitrary
+        //
+        // Adopting a NON-EMPTY group is what keeps a user's own Bash hook firing from the same
+        // group as ours instead of being split across two, and uninstall gives it back untouched:
+        // `strip_hooks` removes our entries, the group is left non-empty, and nothing else
+        // happens to it.
+        //
+        // Adopting an EMPTY one is a trap, because it creates a third state that "emptied by us"
+        // cannot see: the group *arrived* empty, we filled it, and on uninstall we empty it again
+        // — at which point `took > 0 && entries.is_empty()` is true and we delete a group we did
+        // not create. Reproduced: a settings file holding a `Read` group and an empty `Bash` group
+        // lost the `Bash` group across an init/uninstall round trip, and a file whose only content
+        // was an empty `Bash` group was DELETED. Same data-loss shape as the empty-array bug
+        // `strip_hooks` was rewritten for, reached through a narrower door.
+        //
+        // So an empty group is left exactly as found and our entries go in a group of our own,
+        // which uninstall then removes because it genuinely created it.
+        //
+        // **Cost, stated because it is an unprobed shape:** in that one case the file ends up with
+        // two `matcher: "Bash"` groups under the event. The settings schema is a LIST of groups
+        // and nothing documents matchers as unique — merging settings from several sources would
+        // produce this naturally — but it was not exercised by any task-1.0 probe. The failure
+        // direction if CC dislikes it is that hooks do not fire, i.e. Manifold looks uninstalled,
+        // which is the fail-open direction. That is strictly better than the alternative on offer,
+        // which is deleting the user's configuration. The user's group is empty and therefore
+        // inert either way, so nothing of theirs stops working.
         let ours_group = ours.as_array().unwrap()[0].clone();
         let ours_hooks = ours_group["hooks"].as_array().unwrap().clone();
-        match list.iter_mut().find(|g| g.get("matcher").and_then(Value::as_str) == Some("Bash")) {
+        let adoptable = list.iter_mut().find(|g| {
+            g.get("matcher").and_then(Value::as_str) == Some("Bash")
+                && g.get("hooks")
+                    .and_then(Value::as_array)
+                    .map(|h| !h.is_empty())
+                    .unwrap_or(false)
+        });
+        match adoptable {
             Some(group) => {
-                let entries = group
-                    .as_object_mut()
-                    .and_then(|g| g.entry("hooks").or_insert_with(|| Value::Array(Vec::new())).as_array_mut());
-                if let Some(entries) = entries {
+                if let Some(entries) = group.get_mut("hooks").and_then(Value::as_array_mut) {
                     entries.extend(ours_hooks);
                 }
             }
@@ -439,13 +469,13 @@ pub fn init(exe: &Path) -> io::Result<Report> {
     if !doc.is_object() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("{} is not a JSON object; refusing to overwrite it", settings.display()),
+            format!("{} is not a JSON object; refusing to overwrite it", show(&settings)),
         ));
     }
     merge_hooks(&mut doc, &command).map_err(|why| {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("{}: {why}", settings.display()),
+            format!("{}: {why}", show(&settings)),
         )
     })?;
     let wrote = write_if_changed(&settings, &doc)?;
