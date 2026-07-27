@@ -41,6 +41,45 @@ Several pre-P0 "verified" facts were falsified live. The corrected list (evidenc
 - **Windows gotcha:** bare `npm`/`npx`/`tsc` don't resolve under CreateProcess (PATHEXT) — `mfd exec` retries with extensions.
 - **Phase gates are hard:** §0.8 returned NO-GO for L1 → per the roadmap this is a hard stop, no iterating in place. Nothing from Phase 1 starts until P1 is re-scoped around L2-only + MCP and the owner signs off.
 
+## Installing
+
+Manifold ships **two** binaries and needs both. `mfd` is the PostToolUse hook, spawned per Bash
+call; `mfd-mcp` is the MCP server that gives back what shaping elided. An install with only the
+first shapes output down and cannot recover any of it.
+
+```bash
+mfd init        # registers the hooks (user scope), and prints the one `claude mcp add` line
+mfd uninstall   # removes them again; never touches your stored output
+```
+
+`mfd init` is idempotent — run it as often as you like. It writes to `~/.claude/settings.json` (or
+`$CLAUDE_CONFIG_DIR/settings.json`) and to nothing else.
+
+Distribution channels and the release process are in [`dist/README.md`](dist/README.md). The
+cargo-dist config there has **not yet been executed**; `dist plan` is the outstanding check.
+
+### Before you install a hook layer: what hooks can do
+
+> [!WARNING]
+> **A project-local `.claude/settings.json` executes its hooks without waiting for the trust
+> dialog.** Live-verified on Claude Code 2.1.220, across every probe in `docs/l2-payload-contract.md`:
+> opening an untrusted workspace causes Claude Code to ignore that file's `permissions.allow` — and
+> to run its hooks anyway. The permission half of the file is gated on trust; the code-execution
+> half is not.
+>
+> So cloning a repository and opening it is enough for a hook it ships to run on your machine. This
+> is a property of the platform, not of Manifold, and it is true whether or not Manifold is
+> installed — but you deserve to hear it from the project asking you to install a hook layer.
+>
+> **What Manifold does about it:** `mfd init` registers at **user scope only**. It never writes a
+> project-local settings file and never adds a `.mcp.json` to a repository you are working in —
+> both because Manifold should not add another such file to the world, and because a terminal
+> *layer* has no business editing the projects it observes or showing up in your diffs.
+> `init_never_writes_project_local_config` asserts it.
+>
+> **What you should do about it:** treat `.claude/settings.json` in a cloned repository the way you
+> would treat a `Makefile` you are about to run — read it before you open the project.
+
 ## Local data: what Manifold keeps on your machine
 
 Manifold's PostToolUse hook writes the **raw, unredacted** output of every Bash command it sees to
@@ -58,9 +97,13 @@ stating plainly rather than burying:
   ~30 KB CC writes the complete output to its own `tool-results/` file. Manifold is duplicating an
   existing local record, not creating the first one. That is a reason to be unsurprised, not a
   reason to be careless — so it is disclosed here rather than implied.
-- **Bounds.** 8 MiB per buffer, tail-truncated with a marker when exceeded. Directory quota and
-  pruning arrive in task 1.7. On Unix the store is created `0700`; on Windows the default
-  `%USERPROFILE%` ACLs already restrict it to your account.
+- **Bounds.** 8 MiB per buffer, tail-truncated with a marker when exceeded. The store as a whole is
+  bounded too (task 1.7): oldest-first eviction above 500 buffers or 512 MiB, behind a floor of the
+  100 most recent, and **never evicting a buffer written during the session doing the pruning** —
+  a pointer header the model has been handed must not stop resolving while it is still on screen.
+  Tune with `MANIFOLD_MAX_BUFFERS`, `MANIFOLD_KEEP_RECENT`, `MANIFOLD_MAX_STORE_BYTES`. On Unix the
+  store is created `0700`; on Windows the default `%USERPROFILE%` ACLs already restrict it to your
+  account.
 - **Controls.** `MANIFOLD_DISABLE=1` turns the hook into a no-op and writes no buffer at all.
   `MANIFOLD_NO_REDACT=1` disables redaction of the model-facing text. `MANIFOLD_HOME` relocates
   the store.

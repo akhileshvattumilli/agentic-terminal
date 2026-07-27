@@ -109,6 +109,16 @@ pub fn claude_json_path() -> Option<PathBuf> {
     home_dir().map(|h| h.join(".claude.json"))
 }
 
+/// A path as a user should read it: forward slashes, whatever the platform.
+///
+/// `Path::display()` joins with the OS separator, so a `CLAUDE_CONFIG_DIR` written with forward
+/// slashes prints as `C:/Users/me/config\settings.json` — which reads as corruption, and lands in
+/// a `rm -rf` line this file tells the user to paste. Both binaries already normalize the hook
+/// `command` for the same reason.
+fn show(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// Render a filesystem path for a hook `command` string.
 ///
 /// Two rules, both from probe P4's write-up:
@@ -384,7 +394,7 @@ pub fn init(exe: &Path) -> io::Result<Report> {
     report.say(format!(
         "{} {}",
         if wrote { "registered hooks in" } else { "hooks already registered in" },
-        settings.display()
+        show(&settings)
     ));
     report.say(format!(
         "  PostToolUse: {} single-rule entries ({})",
@@ -438,12 +448,12 @@ pub fn uninstall() -> io::Result<Report> {
     let wrote = write_if_changed(&settings, &doc)?;
 
     if removed == 0 {
-        report.say(format!("no Manifold hooks were registered in {}", settings.display()));
+        report.say(format!("no Manifold hooks were registered in {}", show(&settings)));
     } else {
         report.say(format!(
             "removed {removed} hook {} from {}",
             if removed == 1 { "entry" } else { "entries" },
-            settings.display()
+            show(&settings)
         ));
     }
     // A settings file that now holds nothing at all is one this install created. Leaving an empty
@@ -451,7 +461,7 @@ pub fn uninstall() -> io::Result<Report> {
     // configures nothing, so removing it changes no behaviour.
     if wrote && doc.as_object().map(Map::is_empty).unwrap_or(false) {
         fs::remove_file(&settings)?;
-        report.say(format!("removed {} (it held nothing else)", settings.display()));
+        report.say(format!("removed {} (it held nothing else)", show(&settings)));
     }
 
     report.say(format!(
@@ -461,8 +471,8 @@ pub fn uninstall() -> io::Result<Report> {
         Some(root) => report.say(format!(
             "your stored command output is LEFT IN PLACE at {}\n  \
              remove it yourself if you want it gone: rm -rf {}",
-            root.display(),
-            root.display()
+            show(&root),
+            show(&root)
         )),
         None => report.say("no buffer store directory could be resolved"),
     }
