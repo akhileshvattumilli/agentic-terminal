@@ -239,6 +239,22 @@ fn fit_to_budget(buf: &[u8], opts: &ShapeOpts, raw_len: usize) -> Vec<u8> {
 /// not begin a rendered line, so it cannot be read as Manifold's framing, and rewriting it would
 /// edit more of the user's text than the property needs.
 ///
+/// # The guarantee covers ASCII indentation, and that is a real limit
+///
+/// `detector::indent_of` counts space and tab only, so a **non-ASCII** prefix walks straight
+/// through: NBSP (U+00A0), ideographic space (U+3000), LRM (U+200E) and — the one that matters —
+/// **zero-width space (U+200B)**, all measured. U+200B and U+200E render as nothing, so the model
+/// sees a forged marker at what looks like column 0. Widening `indent_of` to a Unicode whitespace
+/// table is the wrong trade for a local-only tool: the table is large, it drifts with the standard,
+/// and it would still miss the next invisible codepoint.
+///
+/// **The durable fix is routed to 1.7: bind the marker to the buffer id** (`[manifold:<id>: 572
+/// lines …]`). The pointer header already carries that id, so the model has read it before it
+/// reaches any marker, and a forged marker becomes detectable by comparison rather than by
+/// escaping — no whitespace question at all. That also closes a hole this stage cannot reach:
+/// `mfd-mcp` returns stored raw bytes through `redact::read_time_pass` and never through this
+/// function, while `protocol::buf` can add a genuine marker to the same response.
+///
 /// **Why this does not apply below the threshold gate.** Passthrough is byte-identical, so a
 /// below-threshold payload containing a marker reaches the model unquoted. That is correct: on
 /// passthrough Manifold emits no replacement and no header, so there is no Manifold framing for the

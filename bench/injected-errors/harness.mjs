@@ -27,7 +27,7 @@
 //      here and reported a fixture-level ratio it called "precision"; 1.4e replaced the detector,
 //      and the hardening pass replaced the metric — see the long note above that section for why
 //      the old number was neither precision nor usefully quantized.
-import { readFileSync, readdirSync, existsSync, mkdtempSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
@@ -176,6 +176,28 @@ console.log(`retention: ${retentionChecked - retentionFailures}/${retentionCheck
 // PASSTHROUGH line here is more generous than production. That gap is an open decision in the §12
 // gate memo, not something this harness or crates/mfd/src/hook/profile.rs can close.
 
+// The committed envelope for a run, or null if the hook wrote none.
+//
+// This is the ONLY way to tell passthrough from fail-open. Both produce empty stdout and exit 0
+// (`main.rs` fail-open is a silent no-op by design, and execFileSync does not throw on 0), so a run
+// where the hook errored on every fixture printed exactly the same PASSTHROUGH lines and the same
+// NO EVIDENCE verdict as a run where it worked. Confirmed by forcing MFD_TEST_ERROR=1. That number
+// goes into the gate memo, so it has to be earned rather than inferred from silence.
+//
+// `post.rs` commits the envelope BEFORE it decides whether to emit a replacement, so a committed
+// envelope with a matching bytes_raw proves the hook read this payload and reached a decision.
+function committedEnvelope(home) {
+  const buf = join(home, "buf");
+  if (!existsSync(buf)) return null;
+  for (const entry of readdirSync(buf, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const meta = join(buf, entry.name, "meta.json");
+    if (existsSync(meta)) return JSON.parse(readFileSync(meta, "utf8"));
+  }
+  return null;
+}
+
+// -> { status: "shaped", reply } | { status: "passthrough" } | { status: "error", detail }
 function runHookPost(command, stdoutText) {
   if (!existsSync(MFD)) {
     throw new Error(`mfd not built at ${MFD} - run: cargo build --release -p mfd`);
@@ -198,45 +220,85 @@ function runHookPost(command, stdoutText) {
     duration_ms: 1234,
   };
   const home = mkdtempSync(join(tmpdir(), "mfd-harness-"));
-  const out = execFileSync(MFD, ["hook", "post"], {
-    input: JSON.stringify(payload),
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, MANIFOLD_HOME: home },
-  }).toString();
-  // Empty stdout is passthrough: the original tool output stands, unmodified.
-  if (out.trim() === "") return null;
-  return JSON.parse(out).hookSpecificOutput.updatedToolOutput.stdout;
+  try {
+    const out = execFileSync(MFD, ["hook", "post"], {
+      input: JSON.stringify(payload),
+      maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, MANIFOLD_HOME: home },
+    }).toString();
+
+    const env = committedEnvelope(home);
+    const expected = Buffer.byteLength(stdoutText, "utf8");
+    if (env === null) {
+      return { status: "error", detail: "the hook committed no envelope - it failed open" };
+    }
+    if (env.bytes_raw !== expected) {
+      return {
+        status: "error",
+        detail: `envelope bytes_raw=${env.bytes_raw}, expected ${expected} - the hook did not read this payload`,
+      };
+    }
+    if (out.trim() === "") return { status: "passthrough" };
+    return {
+      status: "shaped",
+      reply: JSON.parse(out).hookSpecificOutput.updatedToolOutput.stdout,
+    };
+  } finally {
+    // One temp home per fixture per run, and nothing else removes them.
+    rmSync(home, { recursive: true, force: true });
+  }
 }
 
 console.log("\n=== RETENTION THROUGH THE SHIPPING PATH (mfd hook post, real profile) ===");
+// Printed, not just commented: the gate memo quotes this block, and driving the hook directly
+// bypasses Claude Code's own matcher. The shipped registration matches Bash(cargo *),
+// Bash(docker *), Bash(git *) and Bash(npm *) - and Bash(npm *) does NOT match `npx jest`, so for
+// that fixture the real path fires no hook at all. Even a PASSTHROUGH line below is therefore more
+// generous than production.
+console.log(
+  "  CAVEAT: this drives `mfd hook post` directly and BYPASSES the hook-matcher predicate.",
+);
+console.log(
+  "  The shipped registration does not match every command below (e.g. Bash(npm *) misses `npx`),",
+);
+console.log(
+  "  so these results are an UPPER BOUND on what ships. Open decision in the §12 gate memo.",
+);
 let hookChecked = 0;
 let hookFailures = 0;
+let hookErrors = 0;
 let hookPassthroughFixtures = 0;
 let hookPassthroughMarkers = 0;
 for (const fx of markersManifest.fixtures) {
   const raw = readFixtureText(join(INJECTED_DIR, fx.name));
   const command = fx["source-command"];
-  const reply = runHookPost(command, raw);
+  const result = runHookPost(command, raw);
 
-  if (reply === null) {
+  if (result.status === "error") {
+    hookErrors++;
+    console.error(`  ERROR        ${fx.name}: ${result.detail}`);
+    console.error(`               command: ${command}`);
+    continue;
+  }
+  if (result.status === "passthrough") {
     hookPassthroughFixtures++;
     hookPassthroughMarkers += fx.markers.length;
     console.log(
-      `  PASSTHROUGH  ${fx.name} (${fx.markers.length} marker(s) NOT SCORED) — under its profile's` +
+      `  PASSTHROUGH  ${fx.name} (${fx.markers.length} marker(s) NOT SCORED) - under its profile's` +
         ` threshold, nothing was shaped`,
     );
     console.log(`               command: ${command}`);
     continue;
   }
-  console.log(`  shaped       ${fx.name}: ${raw.length} -> ${reply.length} B`);
+  console.log(`  shaped       ${fx.name}: ${raw.length} -> ${result.reply.length} B`);
   console.log(`               command: ${command}`);
   for (const m of fx.markers) {
     hookChecked++;
-    if (reply.includes(m.text)) {
+    if (result.reply.includes(m.text)) {
       console.log(`    ok    [${m.position}]: retained`);
     } else {
       hookFailures++;
-      console.error(`    FAIL  [${m.position}]: marker dropped by shaping — "${m.text}"`);
+      console.error(`    FAIL  [${m.position}]: marker dropped by shaping - "${m.text}"`);
     }
   }
 }
@@ -244,7 +306,9 @@ const hookTotal = markersManifest.fixtures.reduce((n, f) => n + f.markers.length
 console.log(
   `shipping-path retention: ${hookChecked - hookFailures}/${hookChecked} scored` +
     ` (${hookPassthroughMarkers}/${hookTotal} markers in ${hookPassthroughFixtures} passthrough` +
-    ` fixture(s) not scored — passthrough is not retention evidence)`,
+    ` fixture(s) not scored - passthrough is not retention evidence` +
+    (hookErrors > 0 ? `; ${hookErrors} fixture(s) ERRORED` : "") +
+    `)`,
 );
 
 // --- Assertion 2: benign false positives ----------------------------------------------
@@ -312,7 +376,15 @@ if (retentionFailures > 0) {
 } else {
   console.log("RETENTION: PASS");
 }
-if (hookFailures > 0) {
+if (hookErrors > 0) {
+  console.error(
+    `SHIPPING-PATH RETENTION: INVALID (${hookErrors} fixture(s) errored) — the hook failed open, so`,
+  );
+  console.error(
+    "  every PASSTHROUGH above is unproven. A measurement from a broken run is not a result.",
+  );
+  failed = true;
+} else if (hookFailures > 0) {
   console.error(
     `SHIPPING-PATH RETENTION: FAIL (${hookFailures} marker(s) dropped under the real profile)`,
   );
@@ -341,4 +413,12 @@ if (failed) {
   console.error("\nHarness is RED.");
   process.exit(1);
 }
-console.log("\nHarness is GREEN.");
+// The last line is what a skim or a CI badge reads, so it carries the qualifier rather than
+// letting "GREEN" stand for three assertions when one of them measured nothing.
+const shippingNote =
+  hookErrors > 0
+    ? " (shipping-path retention: INVALID)"
+    : hookChecked === 0
+      ? " (shipping-path retention: NO EVIDENCE)"
+      : "";
+console.log(`\nHarness is GREEN${shippingNote}.`);

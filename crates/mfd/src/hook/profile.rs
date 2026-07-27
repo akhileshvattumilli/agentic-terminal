@@ -67,13 +67,32 @@ fn profile_of_simple(segment: &str) -> ShapeProfile {
 /// interesting output belongs to what they launch.
 ///
 /// **Flags are skipped rather than parsed, and a flag's value can therefore be misread as the
-/// program** — `npx -p foo bar` reads `foo`. That is deliberate, not overlooked. Resolving it needs
+/// program** — `npx -p foo bar` reads `foo`. That is deliberate, not overlooked: resolving it needs
 /// a per-flag table of which options take a value, which is exactly what the subcommand scan below
-/// was designed to avoid. The misread is safe because [`classify_program`] matches against a known
-/// set: an unrecognized guess lands on `Generic`, the same answer as not chasing the launcher at
-/// all, while the forms that actually occur (`npx jest`, `npx -y vitest`, `npx playwright test`)
-/// come out right. And in the one case where a value IS a known name — `npx --package jest …` —
-/// reading it as jest is correct anyway.
+/// was designed to avoid.
+///
+/// The misread is *usually* harmless, because [`classify_program`] matches against a known set and
+/// an unrecognized guess lands on `Generic` — the same answer as not chasing the launcher at all
+/// (`npx -p some-unknown-pkg some-cli` → `generic`, measured). **But "usually" is the honest word,
+/// and an earlier revision of this comment claimed "always".** When the flag's value is itself a
+/// known program AND a recognized subcommand follows it, the misread produces a wrong
+/// *non-`Generic`* class. Measured:
+///
+/// ```text
+/// npx -p git log jest          -> vcs-log          (should be test-runner-failure)
+/// npx -p docker build jest     -> container-build  (should be test-runner-failure)
+/// pnpm exec -p git log jest    -> vcs-log          (should be test-runner-failure)
+/// ```
+///
+/// That is the harmful direction: `vcs-log`'s 120-line / 8 KiB thresholds applied to a test run,
+/// with `protect_failure_summary()` off. The benign direction is fine — `npx -p jest git` reads
+/// `jest` and yields `test-runner-failure`, which is the conservative class.
+///
+/// Left as-is by ruling, and it is the right call: nobody writes
+/// `-p <known-tool> <known-subcommand> <real-program>`, 1.4e's detector still funds the failure
+/// lines whatever the profile, and a three-entry table for `-p`/`--package`/`-c` would half-close
+/// the class while *looking* closed — `--node-arg`, `--userconfig`, `--registry` and `--shell` all
+/// take values too. A partial table is worse than a documented limit.
 ///
 /// Known gap, recorded rather than guessed at: `bun x jest` (a space, not `bunx`) is not handled;
 /// no fixture uses it and `bun`'s own subcommand rules would need reworking to tell `x` apart from
