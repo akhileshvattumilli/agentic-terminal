@@ -87,7 +87,7 @@ export function scenarios(ctx) {
       purpose:
         "The registration `mfd init` must emit still behaves as measured: `if` honored at hook-entry " +
         "placement, matched commands fire, unmatched ones do not, and PostToolUseFailure is registered.",
-      watch: ["production-allowlist-fires", "unmatched-command-no-fire", "matcher-decomposes-compound"],
+      watch: ["production-allowlist-fires", "unmatched-command-no-fire", "matcher-decomposes-compound", "matcher-decomposes-pipe-with-redirect"],
       // Built by 1.9b's own builder and passed through its assertions, so this scenario cannot
       // drift away from the shape being shipped.
       settings() {
@@ -102,8 +102,9 @@ export function scenarios(ctx) {
         return s;
       },
       prompt:
-        "Run exactly these three shell commands, one at a time, and report their output verbatim: " +
-        "(1) `git --version`  (2) `echo mfdv-nonmatching-command`  (3) `cd . && git --version`. " +
+        "Run exactly these four shell commands, one at a time, and report their output verbatim: " +
+        "(1) `git --version`  (2) `echo mfdv-nonmatching-command`  (3) `cd . && git --version`  " +
+        "(4) `git --version 2>&1 | cat`. " +
         "Do not run anything else.",
     },
 

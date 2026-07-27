@@ -42,6 +42,46 @@ const bashResult = (cap, needle) => (cap?.transcript?.bash ?? []).find((b) => (b
 /// Was the fire triggered by a command containing `needle`?
 const firedFor = (cap, tag, needle) => fires(cap, tag).some((f) => (f.command ?? "").includes(needle));
 
+/// Did the model actually RUN a command containing `needle`, according to the transcript?
+///
+/// THE PRECONDITION FOR EVERY CHECK THAT CONCLUDES FROM AN ABSENCE. "The hook did not fire for the
+/// non-matching command" is only evidence that the predicate filters if the non-matching command
+/// was *executed*. If the model skipped it — and scenario prompts are model instructions, so it
+/// will sometimes — then "no fire" is not a platform observation, it is a missing datapoint, and
+/// reporting it as PASS means a skipped step is indistinguishable from a working filter.
+///
+/// A 2026-07-27 review found this shape in FIVE checks (unmatched-command-no-fire,
+/// if-honored-at-entry, pipe-if-matches-nothing, array-if-invalidates-settings,
+/// posttooluse-success-only). It is a pattern rather than a one-off, so it gets a shared helper
+/// used as an explicit precondition rather than five separate ad-hoc guards.
+///
+/// The transcript is the right source: it is the platform's own record of what ran, independent of
+/// whether any hook fired — which is precisely the thing under test and therefore cannot be the
+/// evidence for it.
+const commandRan = (cap, needle) => (cap?.transcript?.bash ?? []).some((b) => (b.command ?? "").includes(needle));
+
+/// Standard INCONCLUSIVE for a probe command the model never issued.
+const didNotRun = (needle) =>
+  unclear(
+    `the probe command containing "${needle}" was never run`,
+    "the model did not issue it, so its absence from the fire log says nothing about the platform. Re-run the scenario; check the scenario's claude_stdout to see what it did instead."
+  );
+
+/// Shared precondition for every check reading the `if-placement` scenario's fires.
+///
+/// Returns an INCONCLUSIVE result to short-circuit with, or `null` when the instrument is sound.
+/// Factored out because four checks depend on the same three facts — both probe commands ran, and
+/// the unpredicated control fired for each — and four hand-copied guards is how one of them ends up
+/// subtly weaker than the others.
+function ifPlacementInstrument(cap) {
+  if (!commandRan(cap, "git --version")) return didNotRun("git --version");
+  if (!commandRan(cap, "mfdv-nonmatching-command")) return didNotRun("mfdv-nonmatching-command");
+  if (!firedFor(cap, "control", "git --version") || !firedFor(cap, "control", "mfdv-nonmatching-command")) {
+    return unclear("the unpredicated control did not fire for both probe commands", "instrument unproven — see the control-fires check");
+  }
+  return null;
+}
+
 export const CHECKS = [
   // === registration ================================================================================
   {
@@ -64,6 +104,8 @@ export const CHECKS = [
       const strays = (cap?.fires ?? []).filter((f) => (f.command ?? "").includes("mfdv-nonmatching-command"));
       // A positive control is required before a negative means anything.
       if (!fired(cap, "prod-Bashgit")) return unclear("no matching-command fire to prove the instrument", "cannot distinguish 'predicate honored' from 'hooks not running at all'");
+      // ...and so is evidence that the non-matching command was actually issued.
+      if (!commandRan(cap, "mfdv-nonmatching-command")) return didNotRun("mfdv-nonmatching-command");
       return strays.length === 0
         ? ok("0 fires for the unmatched command", "predicate still filters")
         : changed(`${strays.length} fire(s) for an unmatched command`, "the allowlist no longer filters: every Bash command would be hooked, and 1.0-oh's latency budget applies to all of them");
@@ -83,6 +125,30 @@ export const CHECKS = [
   },
 
   // === the size contracts ==========================================================================
+  {
+    id: "matcher-decomposes-pipe-with-redirect",
+    watch: "matching semantics: a `cmd 2>&1 | cat` pipeline still matches on its first constituent",
+    baseline:
+      "UNVERIFIED on any version as of 2026-07-27 — the P4 probe only ever tested `cd . && git --version`. " +
+      "Expected to fire, since P4 found the matcher decomposes piped commands, but expectation is not evidence.",
+    needs: ["production-registration"],
+    evaluate: ({ "production-registration": cap }) => {
+      // This form is not academic: task 1.9b's task1 drives
+      // `cargo test --workspace --no-fail-fast --verbose 2>&1 | cat`, and its ENTIRE measurability
+      // rests on that pipeline matching `Bash(cargo *)`. The harness's own matcher model says it
+      // does and the documented P4 semantics agree, but neither is a live observation. This check
+      // is what turns the assumption into one, at no extra invocation cost — it rides on a
+      // scenario that was already running.
+      if (!fired(cap, "prod-Bashgit")) return unclear("no fires at all", "instrument unproven");
+      if (!commandRan(cap, "| cat")) return didNotRun("git --version 2>&1 | cat");
+      return firedFor(cap, "prod-Bashgit", "| cat")
+        ? ok("pipeline with redirect fired the git entry", "1.9b's task1 command shape is confirmed reachable by the shipped predicate")
+        : changed(
+            "the pipeline did NOT fire",
+            "1.9b's task1 (`cargo test … 2>&1 | cat`) is UNREACHABLE by the shipped allowlist: it would shape nothing and its MCP-recovery measurement would be void. Re-aim it onto an unpiped allowlisted command that still exits zero."
+          );
+    },
+  },
   {
     id: "persisted-fields-present",
     watch: "`persistedOutputPath` / `persistedOutputSize` still present",
@@ -220,11 +286,19 @@ export const CHECKS = [
   {
     id: "control-fires",
     watch: "instrument check (not itself a watch-list item)",
-    baseline: "an unpredicated hook entry fires for every Bash command",
+    baseline: "an unpredicated hook entry fires for BOTH the matching and the non-matching command",
     needs: ["if-placement"],
     evaluate: ({ "if-placement": cap }) => {
-      const n = fires(cap, "control").length;
-      return n >= 2 ? ok(`${n} fires`) : changed(`${n} fires`, "the no-predicate control did not fire for both commands: every negative conclusion in this scenario is unsafe, and the runner's own wiring should be suspected before the platform");
+      // Both commands must have RUN before the control's fire count means anything — otherwise a
+      // model that issued `git --version` twice would satisfy a bare `>= 2` and every negative
+      // conclusion downstream would inherit the mistake.
+      if (!commandRan(cap, "git --version")) return didNotRun("git --version");
+      if (!commandRan(cap, "mfdv-nonmatching-command")) return didNotRun("mfdv-nonmatching-command");
+      const forGit = firedFor(cap, "control", "git --version");
+      const forEcho = firedFor(cap, "control", "mfdv-nonmatching-command");
+      return forGit && forEcho
+        ? ok(`fired for both probe commands (${fires(cap, "control").length} fires)`)
+        : changed({ forGit, forEcho }, "the no-predicate control did not fire for both commands: every negative conclusion in this scenario is unsafe, and the runner's own wiring should be suspected before the platform");
     },
   },
   {
@@ -233,7 +307,8 @@ export const CHECKS = [
     baseline: "ignored — a group-level predicate fires for matching AND non-matching commands",
     needs: ["if-placement"],
     evaluate: ({ "if-placement": cap }) => {
-      if (fires(cap, "control").length < 2) return unclear("control did not fire twice", "instrument unproven");
+      const bad = ifPlacementInstrument(cap);
+      if (bad) return bad;
       const forEcho = firedFor(cap, "groupif", "mfdv-nonmatching-command");
       const forGit = firedFor(cap, "groupif", "git --version");
       if (forGit && forEcho) return ok("fired for both", "group-level predicate still silently ignored");
@@ -247,7 +322,8 @@ export const CHECKS = [
     baseline: "honored — fires for the matching command only",
     needs: ["if-placement"],
     evaluate: ({ "if-placement": cap }) => {
-      if (fires(cap, "control").length < 2) return unclear("control did not fire twice", "instrument unproven");
+      const bad = ifPlacementInstrument(cap);
+      if (bad) return bad;
       const forGit = firedFor(cap, "entryif", "git --version");
       const forEcho = firedFor(cap, "entryif", "mfdv-nonmatching-command");
       if (forGit && !forEcho) return ok("matching only");
@@ -261,7 +337,8 @@ export const CHECKS = [
     baseline: "matches nothing — the entry never fires",
     needs: ["if-placement"],
     evaluate: ({ "if-placement": cap }) => {
-      if (fires(cap, "control").length < 2) return unclear("control did not fire twice", "instrument unproven");
+      const bad = ifPlacementInstrument(cap);
+      if (bad) return bad;
       const n = fires(cap, "pipeif").length;
       return n === 0
         ? ok("0 fires")
@@ -276,7 +353,13 @@ export const CHECKS = [
     evaluate: ({ "array-if": cap, "if-placement": ctrl }) => {
       // The dependency is the whole methodology here: "nothing fired" only means "the file was
       // invalidated" if the same hook command demonstrably fires elsewhere.
-      if (fires(ctrl, "control").length < 2) return unclear("if-placement's control did not fire", "cannot distinguish an invalidated settings file from a non-functioning hook command");
+      const bad = ifPlacementInstrument(ctrl);
+      if (bad) return unclear(bad.observed, `cannot distinguish an invalidated settings file from a non-functioning hook command: ${bad.detail}`);
+      // ...and this scenario's own probe command must have RUN. With an invalidated settings file
+      // there are no fires to look at, so the transcript is the ONLY evidence that anything was
+      // attempted here at all — without it, a model that issued no commands is indistinguishable
+      // from the catastrophic behavior this check exists to detect.
+      if (!commandRan(cap, "git --version")) return didNotRun("git --version");
       const total = (cap?.fires ?? []).length;
       if (total === 0) return ok("0 fires including the unpredicated control", "array `if` still invalidates the entire file — `mfd init` must never emit one");
       return fired(cap, "arrayif")
@@ -296,6 +379,10 @@ export const CHECKS = [
       if (payloadsByEvent(cap, "PostToolUse").length === 0 && payloadsByEvent(cap, "PostToolUseFailure").length === 0) {
         return unclear("no payloads at all", "instrument unproven");
       }
+      // The failing command must have RUN. Otherwise "PostToolUse never fired for it" is trivially
+      // true and says nothing about the success/failure partition — and this is the check whose
+      // silent breakage would make the envelope's `exit: 0`-by-partition wrong platform-wide.
+      if (!commandRan(cap, "mfdv-fail.mjs")) return didNotRun("mfdv-fail.mjs");
       return bad.length === 0
         ? ok("0 PostToolUse fires for the failing command")
         : changed(`${bad.length} PostToolUse fires for a failing command`, "the partition broke: the envelope's `exit: 0`-by-partition becomes WRONG without any field changing — this is the silent one");

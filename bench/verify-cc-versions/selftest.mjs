@@ -50,9 +50,27 @@ function baseline() {
       fires: [
         fire("prod-Bashgit", "PostToolUse", "git --version"),
         fire("prod-Bashgit", "PostToolUse", "cd . && git --version"),
+        // NOTE: this one is the EXPECTED behavior, not an observed one — the pipe-with-redirect
+        // form has never been live-probed on any CC version. The scenario now issues it, so the
+        // next funded run replaces this expectation with evidence. Until then, a PASS from the
+        // replay suite means "the checker works", not "the platform does this".
+        fire("prod-Bashgit", "PostToolUse", "git --version 2>&1 | cat"),
       ],
       payloads: [wrap("prod-Bashgit", sample)],
-      transcript: { bash: [{ command: "git --version", result_text: "git version 2.51.0", result_bytes: 18 }], recovery: [], otherTools: [] },
+      // The non-matching command MUST appear here. A 2026-07-27 review found this baseline omitted
+      // it, which meant the suite validated the checkers against a capture in which the negative
+      // half of the probe had never run — baking the very gap the checkers were supposed to catch
+      // into the thing that was supposed to catch it.
+      transcript: {
+        bash: [
+          { command: "git --version", result_text: "git version 2.51.0", result_bytes: 18 },
+          { command: "cd . && git --version", result_text: "git version 2.51.0", result_bytes: 18 },
+          { command: "git --version 2>&1 | cat", result_text: "git version 2.51.0", result_bytes: 18 },
+          { command: "echo mfdv-nonmatching-command", result_text: "mfdv-nonmatching-command", result_bytes: 24 },
+        ],
+        recovery: [],
+        otherTools: [],
+      },
     },
     "large-output": {
       fires: [fire("large", "PostToolUse", "node mfdv-emit.mjs 104000")],
@@ -99,9 +117,24 @@ function baseline() {
         fire("entryif", "PostToolUse", "git --version"),
       ],
       payloads: [],
-      transcript: { bash: [], recovery: [], otherTools: [] },
+      // Both probe commands must be present, for the same reason as production-registration above:
+      // every negative conclusion in this scenario is conditioned on them having actually run.
+      transcript: {
+        bash: [
+          { command: "git --version", result_text: "git version 2.51.0", result_bytes: 18 },
+          { command: "echo mfdv-nonmatching-command", result_text: "mfdv-nonmatching-command", result_bytes: 24 },
+        ],
+        recovery: [],
+        otherTools: [],
+      },
     },
-    "array-if": { fires: [], payloads: [], transcript: { bash: [], recovery: [], otherTools: [] } },
+    // Zero fires is the BASELINE here (the array `if` invalidates the whole file), so the transcript
+    // is the only evidence the scenario ran at all.
+    "array-if": {
+      fires: [],
+      payloads: [],
+      transcript: { bash: [{ command: "git --version", result_text: "git version 2.51.0", result_bytes: 18 }], recovery: [], otherTools: [] },
+    },
     failure: {
       fires: [fire("failure", "PostToolUseFailure", "node mfdv-fail.mjs"), fire("success", "PostToolUse", "node mfdv-stderr-only.mjs")],
       payloads: [wrap("failure", failSmall), wrap("success", stderrOnly)],
@@ -353,6 +386,63 @@ console.log("\n=== 3. a broken instrument yields INCONCLUSIVE, never PASS ===");
   const r = evaluateAll(c, { statics: STATICS });
   assert("true-exec-form is INCONCLUSIVE when neither entry fires", verdictOf(r, "true-exec-form") === "INCONCLUSIVE", `got ${verdictOf(r, "true-exec-form")}`);
 }
+
+// --- 3b. a SKIPPED PROBE COMMAND must not read as a passing observation -------------------------------
+
+// The second species of broken instrument, and the subtler one: the hooks work fine, but the model
+// never issued the command whose absence-of-fire the check reads as evidence. Scenario prompts are
+// model instructions, and models skip steps. A 2026-07-27 review found this shape in FIVE checks;
+// each one is pinned here so a future edit cannot quietly restore any of them.
+console.log("\n=== 3b. a probe command the model never ran yields INCONCLUSIVE, never PASS ===");
+
+const skipCases = [
+  {
+    name: "unmatched-command-no-fire",
+    mutate: (c) => {
+      c["production-registration"].transcript.bash = c["production-registration"].transcript.bash.filter((b) => !b.command.includes("mfdv-nonmatching-command"));
+    },
+  },
+  {
+    name: "if-honored-at-entry",
+    mutate: (c) => {
+      c["if-placement"].transcript.bash = c["if-placement"].transcript.bash.filter((b) => !b.command.includes("mfdv-nonmatching-command"));
+      c["if-placement"].fires = c["if-placement"].fires.filter((f) => !f.command.includes("mfdv-nonmatching-command"));
+    },
+  },
+  {
+    name: "pipe-if-matches-nothing",
+    mutate: (c) => {
+      c["if-placement"].transcript.bash = c["if-placement"].transcript.bash.filter((b) => !b.command.includes("mfdv-nonmatching-command"));
+      c["if-placement"].fires = c["if-placement"].fires.filter((f) => !f.command.includes("mfdv-nonmatching-command"));
+    },
+  },
+  {
+    name: "array-if-invalidates-settings",
+    mutate: (c) => {
+      c["array-if"].transcript.bash = [];
+    },
+  },
+  {
+    name: "posttooluse-success-only",
+    mutate: (c) => {
+      c.failure.transcript.bash = c.failure.transcript.bash.filter((b) => !b.command.includes("mfdv-fail.mjs"));
+    },
+  },
+];
+
+for (const s of skipCases) {
+  const c = clone(base);
+  s.mutate(c);
+  const v = verdictOf(evaluateAll(c, { statics: STATICS }), s.name);
+  assert(`${s.name}: skipped probe command -> INCONCLUSIVE`, v === "INCONCLUSIVE", `got ${v} — an unrun probe is being reported as an observation`);
+}
+
+assert("control-fires FAILs if the control fired twice for the SAME command", (() => {
+  const c = clone(base);
+  c["if-placement"].fires = c["if-placement"].fires.filter((f) => f.tag !== "control");
+  c["if-placement"].fires.push(fire("control", "PostToolUse", "git --version"), fire("control", "PostToolUse", "git --version"));
+  return verdictOf(evaluateAll(c, { statics: STATICS }), "control-fires") === "FAIL";
+})(), "a bare `>= 2 fires` count would have accepted this");
 
 // --- 4. a shortened run must read as shortened ------------------------------------------------------
 

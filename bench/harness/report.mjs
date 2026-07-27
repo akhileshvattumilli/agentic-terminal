@@ -399,8 +399,23 @@ export function renderReport(model) {
   } else {
     L.push(`| figure | value | status |`);
     L.push(`|---|---|---|`);
-    L.push(`| injected-error retention | ${num(injected.retention_retained)}/${num(injected.retention_total)} | ${injected.retention_retained === injected.retention_total ? "GREEN" : "**RED**"} |`);
-    L.push(`| detector, benign fixtures not flagged | ${num(injected.detector_specificity_pct)}% | see label below |`);
+    // Both operands must be FINITE before GREEN. `null === null` is true, so an unparsed figure —
+    // which happens if bench/injected-errors/harness.mjs changes its wording or dies before
+    // printing — used to render as `—/— | GREEN`. A §12 criterion-3 figure that reports a pass
+    // because it could not be read is the exact failure mode this whole track exists to prevent.
+    const retentionParsed = Number.isFinite(injected.retention_retained) && Number.isFinite(injected.retention_total);
+    const retentionStatus = !retentionParsed
+      ? "**UNREADABLE — not a pass**"
+      : injected.retention_retained === injected.retention_total
+        ? "GREEN"
+        : "**RED**";
+    L.push(`| injected-error retention | ${retentionParsed ? `${injected.retention_retained}/${injected.retention_total}` : "could not parse"} | ${retentionStatus} |`);
+    const specParsed = Number.isFinite(injected.detector_specificity_pct);
+    L.push(`| detector, benign fixtures not flagged | ${specParsed ? `${injected.detector_specificity_pct}%` : "**could not parse**"} | ${specParsed ? "see label below" : "**UNREADABLE — not a pass**"} |`);
+    if (!retentionParsed || !specParsed) {
+      L.push("");
+      L.push(`> [!warning] A carried-through figure could not be read out of \`bench/injected-errors/harness.mjs\`. Its output format has changed, or it failed before printing. **Do not read a missing figure as a passing one** — the harness's raw output is in \`report.json\` under \`injected.raw_output\`.`);
+    }
     L.push(`| harness exit code | ${injected.exit_code} | ${injected.green ? "GREEN" : "RED"} |`);
     L.push("");
     // The label is the point. This number has been described as "precision 100%" elsewhere; it is

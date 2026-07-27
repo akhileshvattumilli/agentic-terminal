@@ -42,6 +42,14 @@
       "detail": "scenario(s) not run: production-registration"
     },
     {
+      "id": "matcher-decomposes-pipe-with-redirect",
+      "watch": "matching semantics: a `cmd 2>&1 | cat` pipeline still matches on its first constituent",
+      "baseline": "UNVERIFIED on any version as of 2026-07-27 — the P4 probe only ever tested `cd . && git --version`. Expected to fire, since P4 found the matcher decomposes piped commands, but expectation is not evidence.",
+      "verdict": "SKIPPED",
+      "observed": null,
+      "detail": "scenario(s) not run: production-registration"
+    },
+    {
       "id": "persisted-fields-present",
       "watch": "`persistedOutputPath` / `persistedOutputSize` still present",
       "baseline": "both present on a >~30 KB output",
@@ -103,7 +111,7 @@
     {
       "id": "control-fires",
       "watch": "instrument check (not itself a watch-list item)",
-      "baseline": "an unpredicated hook entry fires for every Bash command",
+      "baseline": "an unpredicated hook entry fires for BOTH the matching and the non-matching command",
       "verdict": "SKIPPED",
       "observed": null,
       "detail": "scenario(s) not run: if-placement"
@@ -471,5 +479,5 @@
     }
   },
   "coverage": "partial",
-  "rerendered_at": "2026-07-27T04:51:56.155Z"
+  "rerendered_at": "2026-07-27T05:35:06.184Z"
 }

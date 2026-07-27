@@ -158,6 +158,34 @@ expectRejected(
   "one rule each"
 );
 
+// `registration.mjs` restates the four prefixes, their order, and `timeout: 10` from
+// `hooks/settings-example.json`. Two copies of a constant with nothing asserting agreement drift
+// eventually, and the drift here is invisible: the benchmark would measure one registration while
+// `mfd init` shipped another, and both would look correct in isolation.
+check("the emitted registration agrees with hooks/settings-example.json (the frozen reference)", () => {
+  const example = JSON.parse(readFileSync(join(HERE, "..", "..", "hooks", "settings-example.json"), "utf8"));
+  const exampleEntries = example.hooks.PostToolUse[0].hooks;
+  const ours = buildHookSettings({ mfdPath: "C:/bin/mfd.exe" }).hooks.PostToolUse[0].hooks;
+
+  const exampleRules = exampleEntries.map((e) => e.if);
+  const ourRules = ours.map((e) => e.if);
+  if (JSON.stringify(ourRules) !== JSON.stringify(exampleRules)) {
+    throw new Error(`prefix allowlist or its ORDER drifted from the reference:\n  example: ${JSON.stringify(exampleRules)}\n  ours:    ${JSON.stringify(ourRules)}`);
+  }
+  const exampleTimeouts = [...new Set(exampleEntries.map((e) => e.timeout))];
+  const ourTimeouts = [...new Set(ours.map((e) => e.timeout))];
+  if (JSON.stringify(ourTimeouts) !== JSON.stringify(exampleTimeouts)) {
+    throw new Error(`hook timeout drifted: example ${JSON.stringify(exampleTimeouts)}, ours ${JSON.stringify(ourTimeouts)}`);
+  }
+  // Structural agreement too, not just the values we happen to copy.
+  if (Object.keys(example.hooks).sort().join() !== ["PostToolUse", "PostToolUseFailure"].join()) {
+    throw new Error(`the reference no longer registers exactly both events: ${JSON.stringify(Object.keys(example.hooks))}`);
+  }
+  if ("if" in example.hooks.PostToolUseFailure[0].hooks[0]) {
+    throw new Error("the reference now predicates its failure hook; registration.mjs asserts the opposite");
+  }
+});
+
 check("MCP config without MANIFOLD_HOME is rejected (would read the owner's real store)", () => {
   const cfg = buildMcpConfig({ mfdMcpPath: "C:/bin/mfd-mcp.exe", manifoldHome: "C:/tmp/home" });
   delete cfg.mcpServers.manifold.env.MANIFOLD_HOME;
@@ -215,6 +243,24 @@ console.log("\n=== B2. every task's agent-command is reachable by the production
     if (matchesAllowlist("node run-checks.mjs")) throw new Error("matchesAllowlist accepted a wrapper script — every check above would pass for the wrong reason");
     if (matchesAllowlist("./ci.sh")) throw new Error("matchesAllowlist accepted ./ci.sh");
     if (matchesAllowlist("make test")) throw new Error("matchesAllowlist accepted make");
+  });
+  // task1's whole measurability rests on cargo running workspace members ALPHABETICALLY with the
+  // buggy one in the middle. A review reproduced that reordering so textutils sorts first makes
+  // `mixed_case_palindrome` x4, `Racecar`, `assertion failed` and `FAILED` x2 all SURVIVE shaping —
+  // while every other self-test still passed. A comment in the workspace Cargo.toml is not a guard.
+  check("task1's buggy package sorts strictly BETWEEN the two fillers (cargo runs members alphabetically)", () => {
+    const toml = readFileSync(join(HERE, "..", "tasks", "repos", "task1-cargo-mid-test-failure", "Cargo.toml"), "utf8");
+    const members = (toml.match(/members\s*=\s*\[([^\]]*)\]/s)?.[1] ?? "").match(/"([^"]+)"/g)?.map((s) => s.replace(/"/g, "")) ?? [];
+    if (members.length < 3) throw new Error(`expected >=3 workspace members, got ${JSON.stringify(members)}`);
+    const BUGGY = "textutils"; // the package holding the seeded bug
+    if (!members.includes(BUGGY)) throw new Error(`the buggy package "${BUGGY}" is no longer a member: ${JSON.stringify(members)}`);
+    const sorted = [...members].sort();
+    const idx = sorted.indexOf(BUGGY);
+    if (idx === 0 || idx === sorted.length - 1) {
+      throw new Error(
+        `alphabetical run order is ${JSON.stringify(sorted)} — "${BUGGY}" is ${idx === 0 ? "FIRST" : "LAST"}, so its failure block lands in shaping's preserved ${idx === 0 ? "head" : "tail"} and task1 elides nothing. Rename a filler so one sorts before it and one after.`
+      );
+    }
   });
   check("both MCP-recovery tasks are still marked as such", () => {
     const n = manifest.tasks.filter((t) => t["requires-mcp-recovery"]).length;
@@ -315,6 +361,28 @@ check("the detector figure is labelled as specificity with recall unmeasured", (
     .filter((l) => !/do not restate/i.test(l))
     .some((l) => /precision[^.\n]{0,20}100\s*%/i.test(l));
   if (asserted) throw new Error("report laundered the figure into a 'precision 100%' claim");
+});
+check("an UNREADABLE retention figure never renders as GREEN", () => {
+  // `null === null` is true, so an unparsed figure used to print `—/— | GREEN`. Triggers whenever
+  // bench/injected-errors/harness.mjs changes its wording or dies before printing, and retention is
+  // itself a §12 criterion-3 number.
+  const md = renderReport({
+    ...sampleModel,
+    injected: { available: true, exit_code: 0, green: true, retention_retained: null, retention_total: null, detector_specificity_pct: null },
+  });
+  const row = md.split("\n").find((l) => l.includes("injected-error retention"));
+  if (!row) throw new Error("retention row vanished entirely");
+  if (/\bGREEN\b/.test(row)) throw new Error(`unparsed retention rendered as GREEN: ${row}`);
+  if (!/UNREADABLE/.test(row)) throw new Error(`unparsed retention is not marked unreadable: ${row}`);
+});
+check("a readable, complete retention figure still renders GREEN", () => {
+  // The other half: the fix must not make a genuine pass unreportable.
+  const md = renderReport({
+    ...sampleModel,
+    injected: { available: true, exit_code: 0, green: true, retention_retained: 9, retention_total: 9, detector_specificity_pct: 100 },
+  });
+  const row = md.split("\n").find((l) => l.includes("injected-error retention"));
+  if (!/\bGREEN\b/.test(row)) throw new Error(`a genuine 9/9 did not render GREEN: ${row}`);
 });
 check("a skipped task is printed, not omitted", () => {
   if (!/task6-docker-build-fix/.test(rendered)) throw new Error("a skipped task vanished from the report");
