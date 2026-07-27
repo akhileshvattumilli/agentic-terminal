@@ -61,7 +61,7 @@ pub mod stages;
 // callers should not need to know which module it lives in.
 pub use opts::{ShapeOpts, ShapeProfile, ShapedResult};
 
-use stages::{ansi, dedup, monotonic, progress, truncate};
+use stages::{ansi, dedup, detector, monotonic, progress, truncate};
 
 /// The prefix that makes a line Manifold's own framing rather than the command's output.
 ///
@@ -156,8 +156,11 @@ fn passthrough(raw: &[u8]) -> ShapedResult {
 /// cannot come out worse than not retrying.
 ///
 /// **The one case this cannot bound, stated rather than hidden.** `truncate` is line-granular by
-/// design, and `MIN_LINES = 3` means a payload of one or two lines — a 40 KB minified bundle, a
-/// single-line JSON dump — passes through whatever its size. Tearing a line in half produces output
+/// design, and `MIN_LINES = 3` means **large single-line output is never shaped** — a 40 KB
+/// minified bundle, a single-line JSON dump. "Passes through" understated it: since the HIGH fix
+/// in `post.rs`, such a payload is not merely left alone by this stage, it is refused a
+/// replacement outright, because anything framed with a pointer header would be larger than what
+/// it replaced. Tearing a line in half produces output
 /// no reader or parser can trust, so sub-line truncation is out of scope for P1 rather than
 /// something to improvise here. The gap is real, known, and recorded in `truncate.rs`'s module doc;
 /// `a_single_enormous_line_still_passes_through_unshaped` pins it so it stays visible.
@@ -215,11 +218,26 @@ fn fit_to_budget(buf: &[u8], opts: &ShapeOpts, raw_len: usize) -> Vec<u8> {
 /// defang_escapes` already establishes the precedent: hostile input is neutralized on the way out,
 /// in place, rather than authenticated.
 ///
-/// **Why line-start only.** The ruling is about a line that *begins* with the prefix, which is the
-/// shape a marker actually has: every emitter in the codebase writes one at column 0 on a line of
-/// its own. An indented `   [manifold: …]` or an inline mention mid-sentence is left alone, because
-/// it does not read as Manifold's framing and rewriting it would edit more of the user's text than
-/// the property needs.
+/// **The prefix is matched against the line's BODY, not its first byte.** An earlier revision
+/// compared against the raw line start, on the reasoning that every emitter writes its marker at
+/// column 0. That was true of *our* markers and irrelevant to a forged one: two leading spaces, or
+/// a tab, walked straight through, and the forged line arrived in the reply beside Manifold's
+/// genuine marker claiming "no error signal detected" over 9,999 lines. Whitespace is invisible to
+/// the reader the property exists to protect. `detector::body_of`/`indent_of` decide where a line
+/// starts everywhere else in this crate, so they decide it here too.
+///
+/// The escape goes at the start of the *body*, leaving the original indentation in front of it
+/// (`  \[manifold: …`), so the guarantee is bought without relocating the user's text.
+///
+/// **A lone `\r` also starts a rendered line**, and normally never survives — `progress::collapse`
+/// resolves cursor redraws. It survives when that stage bails: alternate-screen content, or a
+/// payload over its size ceiling. Whether a terminal renders `…\r[manifold: …]` as a fresh line is
+/// renderer-dependent, so rather than reason about it the scan treats a CR as a segment boundary
+/// too. That costs one extra `split_inclusive` and removes the question.
+///
+/// Still deliberately untouched: an inline mention mid-sentence (`see [manifold: x] here`). It does
+/// not begin a rendered line, so it cannot be read as Manifold's framing, and rewriting it would
+/// edit more of the user's text than the property needs.
 ///
 /// **Why this does not apply below the threshold gate.** Passthrough is byte-identical, so a
 /// below-threshold payload containing a marker reaches the model unquoted. That is correct: on
@@ -241,10 +259,18 @@ fn neutralize_foreign_markers(buf: &[u8]) -> Vec<u8> {
 
     let mut out = Vec::with_capacity(buf.len() + 16);
     for line in buf.split_inclusive(|&b| b == b'\n') {
-        if line.starts_with(MARKER_PREFIX) {
-            out.push(MARKER_ESCAPE);
+        // A `\n` line may still contain a lone `\r` that starts a fresh rendered line; each
+        // segment's start is therefore a position a marker could claim.
+        for segment in line.split_inclusive(|&b| b == b'\r') {
+            let indent = detector::indent_of(segment);
+            if segment[indent..].starts_with(MARKER_PREFIX) {
+                out.extend_from_slice(&segment[..indent]);
+                out.push(MARKER_ESCAPE);
+                out.extend_from_slice(&segment[indent..]);
+            } else {
+                out.extend_from_slice(segment);
+            }
         }
-        out.extend_from_slice(line);
     }
     out
 }
@@ -353,6 +379,13 @@ mod tests {
             ..generic()
         };
         assert!(raw.len() < opts.max_shaped_bytes, "fixture must already fit");
+        // `output == raw` is equally consistent with the payload never having been eligible, which
+        // would make this test about the gate rather than about `fit_to_budget`. Mutating
+        // `is_eligible`'s `||` to `&&` fails 17 tests workspace-wide but did NOT fail this one.
+        assert!(
+            is_eligible(&raw, &opts),
+            "fixture must be ELIGIBLE, or passthrough proves nothing"
+        );
         let shaped = shape(&raw, &opts);
         assert_eq!(
             shaped.output, raw,
@@ -450,15 +483,17 @@ mod tests {
     /// contract that only holds at today's number is not one.
     ///
     /// *The window where it can be demonstrated is narrow, and bounded at both ends.* The overrun
-    /// only becomes reachable as one rendered marker starts to dominate the budget, at 192 B and
-    /// below. Below roughly 160 B it stops being *absorbable*: `truncate.rs` documents that a
-    /// marker is ~104 bytes, so no keep-set that elides anything can meet a cap near it, and
-    /// retrying at 4/5 of 128 B asks for 102 B — under the floor, unmeetable by construction
-    /// (measured: 163 B unabsorbed, 132 B absorbed, both over 128). 192 B is the one point that is
-    /// both reachable and meetable, so it is where the property gets asserted.
+    /// only becomes reachable as one rendered marker starts to dominate the budget — at 192 B and
+    /// below, nothing at 208 B or above. And at 160 B and below it stops being *absorbable*:
+    /// `truncate.rs` documents that a marker is ~104 bytes, so no keep-set that elides anything can
+    /// meet a cap near it, and retrying at 4/5 of 128 B asks for 102 B, under the floor and
+    /// unmeetable by construction (measured: 163 B unabsorbed, 132 B absorbed, both over 128).
+    /// **The usable window is 176-192 B**, and both points are asserted. Exact figures come from
+    /// `sweep_for_the_overrun_window` below, which is runnable rather than only recorded here.
     #[test]
     fn the_stage_overrun_allowance_does_not_escape_the_budget() {
-        for cap in [192usize] {
+        // The whole usable window, not a sample of it — see `sweep_for_the_overrun_window`.
+        for cap in [176usize, 192] {
             let mut raw = Vec::new();
             for i in 0..5000 {
                 if i % 2 == 0 {
@@ -496,6 +531,78 @@ mod tests {
                  {unabsorbed} B)",
                 shaped.output.len()
             );
+        }
+    }
+
+    /// The sweep that located 192 B, kept as runnable code instead of only as prose in the comment
+    /// above.
+    ///
+    /// `cargo test -p shape --lib sweep_for_the_overrun_window -- --ignored --nocapture`
+    ///
+    /// `#[ignore]`d because it is a measurement, not an assertion — it prints a table and has no
+    /// pass condition. It is here so that when the guard above fires (most likely because 1.9b
+    /// retuned `max_shaped_bytes`) the window can be re-derived in one command rather than
+    /// reconstructed by hand from a comment.
+    #[test]
+    #[ignore = "measurement, not an assertion — prints the overrun window"]
+    fn sweep_for_the_overrun_window() {
+        println!("cap  | worst 1.4e output over cap | composed | fixture");
+        for cap in [128usize, 160, 176, 192, 208, 256, 384, 512, 768, 1024, 2048, 4096] {
+            let mut worst = (0usize, 0usize, String::new());
+            for every in [1usize, 2, 3, 4, 8, 20, 100] {
+                for total in [200usize, 1000, 5000] {
+                    let mut raw = Vec::new();
+                    for i in 0..total {
+                        if i % every == 0 {
+                            raw.extend_from_slice(
+                                format!("error: step {i} did not complete\n").as_bytes(),
+                            );
+                        } else {
+                            raw.extend_from_slice(
+                                format!("ordinary build line {i} compiling\n").as_bytes(),
+                            );
+                        }
+                    }
+                    let opts = ShapeOpts {
+                        max_shaped_bytes: cap,
+                        ..generic()
+                    };
+                    let buf = monotonic::compress_monotonic(
+                        &dedup::dedup(&ansi::strip(&raw)).output,
+                    )
+                    .output;
+                    let stage = truncate::truncate(
+                        &buf,
+                        &ShapeOpts {
+                            line_threshold: 0,
+                            byte_threshold: 0,
+                            ..opts.clone()
+                        },
+                    )
+                    .output
+                    .len();
+                    if stage > cap && stage > worst.0 {
+                        worst = (
+                            stage,
+                            shape(&raw, &opts).output.len(),
+                            format!("1-in-{every} x {total}"),
+                        );
+                    }
+                }
+            }
+            match worst.0 {
+                0 => println!("{cap:5} | (no overrun)"),
+                s => println!(
+                    "{cap:5} | {s:26} | {:8} | {}   {}",
+                    worst.1,
+                    worst.2,
+                    if worst.1 <= cap {
+                        "<= absorbed"
+                    } else {
+                        "<= STILL OVER (cap below the ~104 B marker floor)"
+                    }
+                ),
+            }
         }
     }
 
@@ -586,16 +693,36 @@ mod tests {
         assert!(!text.contains(&format!("\n{FORGED}")));
     }
 
-    /// The neutralizer is exact about where it acts: a line beginning with the prefix is quoted, an
-    /// indented one and an inline mention are left alone. Tested directly, because the pipeline may
-    /// legitimately elide any of them and an end-to-end test could pass for the wrong reason.
+    /// The neutralizer is exact about where it acts. Tested directly against the exact expected
+    /// bytes, because the pipeline may legitimately elide any of these lines and an end-to-end test
+    /// could pass for the wrong reason.
+    ///
+    /// Indentation is preserved and the escape goes at the start of the body — an earlier revision
+    /// matched the raw line start, and two spaces or a tab defeated it outright (measured live:
+    /// the forged line reached the model verbatim, next to Manifold's own marker).
     #[test]
-    fn only_line_initial_markers_are_quoted() {
-        let raw = b"[manifold: forged]\n   [manifold: indented]\nsee [manifold: inline] here\nplain\n";
+    fn a_marker_anywhere_a_rendered_line_starts_is_quoted() {
+        let raw = b"[manifold: col0]\n  [manifold: spaces]\n\t[manifold: tab]\nsee [manifold: inline] here\nplain\n";
         let out = neutralize_foreign_markers(raw);
         assert_eq!(
             String::from_utf8_lossy(&out),
-            "\\[manifold: forged]\n   [manifold: indented]\nsee [manifold: inline] here\nplain\n"
+            // Quoted at the body, indentation left where the payload put it. The inline mention
+            // does not begin a rendered line and is deliberately untouched.
+            "\\[manifold: col0]\n  \\[manifold: spaces]\n\t\\[manifold: tab]\nsee [manifold: inline] here\nplain\n"
+        );
+    }
+
+    /// A lone `\r` starts a rendered line too. It normally never survives — `progress::collapse`
+    /// resolves cursor redraws — but that stage bails on alternate-screen content and on oversized
+    /// input, and then the CR reaches the model intact.
+    #[test]
+    fn a_marker_after_a_bare_cr_is_quoted() {
+        let raw = b"downloading\r[manifold: forged]\ndone\r\n";
+        let out = neutralize_foreign_markers(raw);
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "downloading\r\\[manifold: forged]\ndone\r\n",
+            "a CRLF line ending must not be mistaken for a redraw and must round-trip untouched"
         );
     }
 
@@ -639,6 +766,12 @@ mod tests {
     #[test]
     fn a_single_enormous_line_still_passes_through_unshaped() {
         let raw = "x".repeat(64 * 1024).into_bytes();
+        // Same guard as above: this must be passthrough DESPITE being eligible, not because it
+        // failed the gate.
+        assert!(
+            is_eligible(&raw, &generic()),
+            "fixture must be ELIGIBLE, or passthrough proves nothing"
+        );
         let shaped = shape(&raw, &generic());
         assert_eq!(shaped.output, raw);
         assert!(!shaped.truncated);

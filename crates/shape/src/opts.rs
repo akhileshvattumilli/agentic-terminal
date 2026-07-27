@@ -278,6 +278,40 @@ mod tests {
         assert_eq!(before, names.len(), "two profiles share an as_str() name");
     }
 
+    /// The residual hole in [`next_profile`], made loud — the test its doc comment promises.
+    ///
+    /// It was described there and never written, which is the worse of the two failure modes: a
+    /// doc naming a guard that does not exist stops the next reader looking for one. The hole is
+    /// real. Give a new variant the arm `NewVariant => None` without pointing anything at it and
+    /// the compiler is satisfied, `all_profiles()` never yields it, and
+    /// `no_profile_byte_threshold_reaches_the_persistence_floor` passes over a `byte_threshold` of
+    /// 32 KiB — silently reopening the exact 31 KB dead band that guard exists to close.
+    ///
+    /// The literal list below is deliberate duplication, and it is the only mechanism available:
+    /// Rust cannot enumerate an enum's variants without a macro or a `strum`-class dependency, and
+    /// `crates/shape`'s manifest was frozen at 1.3f. Naming each variant once here is what turns
+    /// "unreachable from the chain" from silent into a failure.
+    #[test]
+    fn no_profile_is_unreachable_from_the_chain() {
+        let all = all_profiles();
+        for p in [
+            ShapeProfile::PackageManagerInstall,
+            ShapeProfile::ContainerBuild,
+            ShapeProfile::TestRunnerFailure,
+            ShapeProfile::VcsLog,
+            ShapeProfile::CompilerBuildVerbose,
+            ShapeProfile::GenericNoisyOther,
+            ShapeProfile::Generic,
+        ] {
+            assert!(
+                all.contains(&p),
+                "{} is not reachable from FIRST_PROFILE by walking next_profile(), so every guard \
+                 in this file steps over it — including the persistence-floor check",
+                p.as_str()
+            );
+        }
+    }
+
     /// No profile may decline to shape a payload Claude Code is about to persist.
     ///
     /// `byte_threshold` is an *eligibility* bar, so a threshold above the persistence floor opens a

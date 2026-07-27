@@ -27,7 +27,8 @@
 //      here and reported a fixture-level ratio it called "precision"; 1.4e replaced the detector,
 //      and the hardening pass replaced the metric — see the long note above that section for why
 //      the old number was neither precision nor usefully quantized.
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,6 +149,97 @@ for (const fx of markersManifest.fixtures) {
 const retentionRate = (retentionChecked - retentionFailures) / retentionChecked;
 console.log(`retention: ${retentionChecked - retentionFailures}/${retentionChecked} (${(retentionRate * 100).toFixed(1)}%)`);
 
+// --- Assertion 1b: retention through the SHIPPING path -----------------------------------
+//
+// Why this exists, and why it does not replace the numbers above.
+//
+// Assertion 1 pipes fixtures through `mfd shape`, which has no command context and therefore runs
+// under ShapeProfile::Generic (200 lines / 16 KiB). That is a real and useful measurement of the
+// shaper. It is NOT a measurement of what ships: in production the profile comes from
+// `tool_input.command` via task 1.5, and three of the four fixtures sit under their real profile's
+// threshold and are never shaped at all. Scoring those as "retained" would be counting passthrough
+// as evidence about retention, which it is not — a marker survives trivially when nothing is cut.
+//
+// So this half drives `mfd hook post` with each fixture's actual `source-command` from
+// markers.json (the command that genuinely produced the capture, not a stand-in), letting the real
+// profile selection apply, and reports the two sets side by side. A fixture that is passthrough
+// under its profile is reported as PASSTHROUGH and excluded from the ratio rather than inflating
+// it.
+//
+// Markers in a fixture that IS shaped are asserted exactly as in assertion 1 — a drop there is a
+// genuine retention failure under the shipping configuration and fails the harness.
+
+function runHookPost(command, stdoutText) {
+  if (!existsSync(MFD)) {
+    throw new Error(`mfd not built at ${MFD} - run: cargo build --release -p mfd`);
+  }
+  const payload = {
+    session_id: "s",
+    transcript_path: "t",
+    cwd: REPO_ROOT,
+    hook_event_name: "PostToolUse",
+    tool_name: "Bash",
+    tool_input: { command },
+    tool_response: {
+      stdout: stdoutText,
+      stderr: "",
+      interrupted: false,
+      isImage: false,
+      noOutputExpected: false,
+    },
+    tool_use_id: "toolu_harness",
+    duration_ms: 1234,
+  };
+  const home = mkdtempSync(join(tmpdir(), "mfd-harness-"));
+  const out = execFileSync(MFD, ["hook", "post"], {
+    input: JSON.stringify(payload),
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, MANIFOLD_HOME: home },
+  }).toString();
+  // Empty stdout is passthrough: the original tool output stands, unmodified.
+  if (out.trim() === "") return null;
+  return JSON.parse(out).hookSpecificOutput.updatedToolOutput.stdout;
+}
+
+console.log("\n=== RETENTION THROUGH THE SHIPPING PATH (mfd hook post, real profile) ===");
+let hookChecked = 0;
+let hookFailures = 0;
+let hookPassthroughFixtures = 0;
+let hookPassthroughMarkers = 0;
+for (const fx of markersManifest.fixtures) {
+  const raw = readFixtureText(join(INJECTED_DIR, fx.name));
+  const command = fx["source-command"];
+  const reply = runHookPost(command, raw);
+
+  if (reply === null) {
+    hookPassthroughFixtures++;
+    hookPassthroughMarkers += fx.markers.length;
+    console.log(
+      `  PASSTHROUGH  ${fx.name} (${fx.markers.length} marker(s) NOT SCORED) — under its profile's` +
+        ` threshold, nothing was shaped`,
+    );
+    console.log(`               command: ${command}`);
+    continue;
+  }
+  console.log(`  shaped       ${fx.name}: ${raw.length} -> ${reply.length} B`);
+  console.log(`               command: ${command}`);
+  for (const m of fx.markers) {
+    hookChecked++;
+    if (reply.includes(m.text)) {
+      console.log(`    ok    [${m.position}]: retained`);
+    } else {
+      hookFailures++;
+      console.error(`    FAIL  [${m.position}]: marker dropped by shaping — "${m.text}"`);
+    }
+  }
+}
+const hookTotal = markersManifest.fixtures.reduce((n, f) => n + f.markers.length, 0);
+console.log(
+  `shipping-path retention: ${hookChecked - hookFailures}/${hookChecked} scored` +
+    ` (${hookPassthroughMarkers}/${hookTotal} markers in ${hookPassthroughFixtures} passthrough` +
+    ` fixture(s) not scored — passthrough is not retention evidence)`,
+);
+
 // --- Assertion 2: benign false positives ----------------------------------------------
 //
 // NOT "precision". 1.2 reported (fixtures - flagged fixtures) / fixtures and called it precision;
@@ -212,6 +304,24 @@ if (retentionFailures > 0) {
   failed = true;
 } else {
   console.log("RETENTION: PASS");
+}
+if (hookFailures > 0) {
+  console.error(
+    `SHIPPING-PATH RETENTION: FAIL (${hookFailures} marker(s) dropped under the real profile)`,
+  );
+  failed = true;
+} else if (hookChecked === 0) {
+  console.error(
+    "SHIPPING-PATH RETENTION: NO EVIDENCE — every fixture was passthrough under its own profile,",
+  );
+  console.error(
+    "  so this half measured nothing. Not scored as a pass. The corpus needs a fixture that is",
+  );
+  console.error("  genuinely over its profile's threshold before this can say anything.");
+} else {
+  console.log(
+    `SHIPPING-PATH RETENTION: PASS (${hookChecked} marker(s) scored, ${hookPassthroughMarkers} not scored)`,
+  );
 }
 if (falsePositiveLines > 0) {
   console.error(`BENIGN FALSE POSITIVES: FAIL (${falsePositiveLines} flagged benign line(s); bar is 0)`);

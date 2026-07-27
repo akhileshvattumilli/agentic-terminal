@@ -163,7 +163,9 @@ pub fn decide(payload: &Value) -> Option<String> {
 ///    substituted gives an exact upper bound, and shaping is handed `budget - reserve`.
 /// 2. **Re-check after redaction, and re-shape once if it grew past the reserve.** The retry
 ///    subtracts the growth actually observed rather than guessing at it, and is adopted only if it
-///    genuinely fits, so the pathological case cannot come out worse than not retrying. Redaction
+///    comes out SMALLER than the first attempt — not "only if it fits", which an earlier revision
+///    of this comment claimed and the code never did. Fitting is enforced afterwards, on the
+///    finished reply, by the two refusals at the end of this function. Redaction
 ///    normally *shrinks* text — a 40-char GitHub token becomes a 19-byte placeholder — so this path
 ///    is rare, which is why it is a retry rather than a permanent tax on the budget.
 /// 3. **Report the exact figure.** `bytes_shaped` is `reply.len()`, measured, not derived.
@@ -208,7 +210,42 @@ fn shape_within_budget(combined: &str, opts: &ShapeOpts, pending: &PendingBuffer
         }
     }
 
-    Some(frame(pending, body))
+    let reply = frame(pending, body);
+
+    // The last two refusals, and the reason `truncated` alone was never enough to gate on.
+    //
+    // `shape()` sets `truncated` when ANY byte changed — including bytes `ansi::strip` or
+    // `progress::collapse` changed for reasons that have nothing to do with size. On a payload of
+    // one or two enormous lines that is a trap, because `truncate`'s `MIN_LINES = 3` refuses to cut
+    // and every other guard is looking the wrong way: `fit_to_budget`'s early return cannot fire
+    // (the buffer is far over budget), and both retries return identical bytes and are rejected as
+    // "not smaller". So a 25 KB single-line JSON payload plus ONE colour-coded warning line came
+    // back as a 26,637 B replacement for a 26,535 B input — larger than what it replaced, with a
+    // header announcing `shaped 26,535→26,637 B`. Strip the SGR and the same payload was silent
+    // passthrough. That was a regression against the P0 backstop, which returned `truncated: false`
+    // for anything under 160 lines regardless of size.
+    //
+    // Both checks are on the FINISHED string, after framing and after redaction, because that is
+    // the only thing the model actually receives — checking the shaped body would have missed this
+    // exact case, since the header is what pushed it over.
+    if reply.len() >= combined.len() {
+        // Never make it worse. Manifold's whole claim is that the model reads less, and a
+        // replacement that is not smaller than what it replaces has nothing to offer at any price.
+        return None;
+    }
+    if reply.len() > budget {
+        // Missed the budget after every attempt — the `MIN_LINES` gap, or a marker floor at a very
+        // small cap. Passthrough is the conservative fallback and the ruled one.
+        //
+        // Recorded because it is a real trade and not a free win: in this band both outcomes reach
+        // the model as a ~2 KB preview anyway (CC has persisted the original either way), and the
+        // emitted version would at least have led with the pointer header. Declining forgoes that.
+        // It is the safe direction — passthrough removes nothing — and the band is confined to
+        // payloads of one or two lines, which no stage can shrink regardless. Revisit only with a
+        // measurement showing the emitted variant reads better.
+        return None;
+    }
+    Some(reply)
 }
 
 /// Prepend the pointer header to `body`, with the header stating the size of the whole reply.

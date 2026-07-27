@@ -562,8 +562,12 @@ onward* were routed to 1.6 and are now closed; the rest stand.
    asserted: `--dump-flagged` output is byte-identical across all nine fixtures.
 4. **Sub-line truncation — STILL OPEN, deliberately.** 1.6 looked and left it: bounding a
    single-enormous-line payload needs sub-line truncation, and the composed pipeline has no
-   cheaper way to do it than the stage would. Now pinned by
-   `shape::tests::a_single_enormous_line_still_passes_through_unshaped` so it stays a known gap.
+   cheaper way to do it than the stage would. Stated honestly: **large single-line output is never
+   shaped.** Not "passes through unchanged and might be improved later" — the hook now refuses a
+   replacement for it outright, because a pointer header on top of an uncuttable line is larger
+   than the line. Pinned by `shape::tests::a_single_enormous_line_still_passes_through_unshaped`
+   and, at the hook level, by
+   `one_ansi_code_cannot_flip_a_huge_single_line_into_a_larger_reply`.
 5-7. Unchanged.
 
 ### Detector rule change made in 1.6
