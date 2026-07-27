@@ -1,0 +1,9 @@
+{
+  "name": "manifold-bench-harness",
+  "private": true,
+  "type": "module",
+  "//": "Only dependency is the token counter, pinned to the SAME version task 0.6 uses (bench/canonical/measure) so every token number in the tree comes from one tokenizer. tokens.mjs resolves it from either install, so `npm install` in either directory is enough. With no install and no ANTHROPIC_API_KEY the report still runs and reports exact BYTE figures, and says plainly that tokens are unavailable — it never substitutes an estimate.",
+  "dependencies": {
+    "@anthropic-ai/tokenizer": "0.0.4"
+  }
+}

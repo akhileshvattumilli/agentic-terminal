@@ -39,6 +39,24 @@ if (mode === "setup") {
     console.error(`FAIL: cloned HEAD ${head} does not match pinned commit ${task.commit}`);
     process.exit(1);
   }
+  // Optional per-task preparation, declared in the manifest as `setup-command`.
+  //
+  // task2 needs one: its bundle deliberately does NOT carry `node_modules` (267 packages would
+  // dwarf the fixture), so a bare clone cannot run jest at all. Before this existed, a 1.9b trial
+  // would have failed for "jest is missing" and been recorded as a task failure — an environment
+  // problem scored as an agent problem, in both arms, silently.
+  //
+  // It runs BEFORE the agent does, deliberately: leaving the install to the agent would put a
+  // large `npm install` inside the measured session, where it is itself an allowlisted command and
+  // would contaminate the very token numbers the run exists to produce.
+  if (task["setup-command"]) {
+    try {
+      execSync(task["setup-command"], { cwd: workdir, stdio: "ignore" });
+    } catch (e) {
+      console.error(`FAIL: setup-command for ${task.name} exited ${e.status}: ${task["setup-command"]}`);
+      process.exit(1);
+    }
+  }
   console.log(workdir);
   process.exit(0);
 }
@@ -63,8 +81,17 @@ if (mode === "cleanup") {
     console.error("cleanup mode requires a workdir argument (from `setup`)");
     process.exit(2);
   }
-  rmSync(workdirArg, { recursive: true, force: true });
-  console.log(`removed ${workdirArg}`);
+  // Retries, and a warning rather than a throw. Since task2 gained a `setup-command` that installs
+  // 267 packages, a workdir can hold thousands of files, and on Windows a transient handle (a
+  // virus scanner, an editor, a shell still sitting in the directory) makes rmSync fail with EPERM.
+  // A leaked temp directory is a far better outcome than a crash at the end of a trial that
+  // already spent quota, so this reports and exits 0.
+  try {
+    rmSync(workdirArg, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    console.log(`removed ${workdirArg}`);
+  } catch (e) {
+    console.warn(`WARN: could not remove ${workdirArg} (${e.code ?? e.message}); leaving it behind rather than failing the run`);
+  }
   process.exit(0);
 }
 

@@ -1,4 +1,4 @@
-use filler_b::identity;
+use alpha_filler::identity;
 
 #[test]
 fn test_001_ok() {

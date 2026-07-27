@@ -1,3 +1,8 @@
 [workspace]
-members = ["filler-a", "textutils", "filler-b"]
+# Member ORDER IN THIS LIST IS NOT THE RUN ORDER. `cargo test --workspace` runs member test
+# binaries in ALPHABETICAL order by package name, which is why the two filler crates are named
+# `alpha-filler` and `zeta-filler`: they bracket `textutils` so the one real failure lands in the
+# MIDDLE of the combined output, inside the region head/tail shaping elides. Renaming either filler
+# to something that no longer sorts around `textutils` silently destroys what this fixture tests.
+members = ["alpha-filler", "textutils", "zeta-filler"]
 resolver = "2"
