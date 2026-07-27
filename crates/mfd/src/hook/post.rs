@@ -19,6 +19,13 @@
 //! it has not first made recoverable, so a store failure must produce byte-identical passthrough
 //! rather than "shape anyway and hope".
 //!
+//! # One budget, one number (task 1.6)
+//!
+//! Shaping, redaction and the header all spend from the same ~2 KB the model will actually read,
+//! and until 1.6 only the first of the three was charged for it. [`shape_within_budget`] is where
+//! that is reconciled, and its doc comment is the account of how — read it before changing
+//! anything here that touches sizes.
+//!
 //! # What CC 2.1.220 does around us (task 1.0, `docs/l2-payload-contract.md`)
 //!
 //! - `tool_response.stdout` is clamped to 30,000 chars; `stderr` is always empty because CC folds
@@ -39,7 +46,9 @@
 use protocol::envelope::{ExitSource, ENVELOPE_VERSION};
 use protocol::{redact, Envelope};
 use serde_json::{json, Value};
+use shape::ShapeOpts;
 
+use super::profile::profile_of;
 use super::store::{self, PendingBuffer};
 
 /// Decide what (if anything) to print on stdout for a PostToolUse payload.
@@ -86,14 +95,18 @@ pub fn decide(payload: &Value) -> Option<String> {
     // STORE BEFORE SHAPE. A failure here means passthrough: no shaping, no header, no buffer.
     let pending = store::store_raw(payload, &response_value, &combined).ok()?;
 
-    let shaped = shape::shape(combined.as_bytes());
-    let shaped_text = String::from_utf8_lossy(&shaped.output);
+    // Task 1.5's profile selection, routed through at the one place that has `tool_input`.
+    // `crates/shape` never learns shell syntax; it is handed a class. An unreadable or absent
+    // command yields `Generic`, so deny-by-default carries all the way through.
+    let command = payload
+        .pointer("/tool_input/command")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let opts = ShapeOpts::for_profile(profile_of(command));
 
-    // Read-time pass: defang terminal escapes, then redact secrets. Applied to what re-enters the
-    // model's context, never to the stored bytes, which stay raw as a local forensic record.
-    let replacement_body = redact::read_time_pass(&shaped_text);
+    let reply = shape_within_budget(&combined, &opts, &pending);
 
-    let envelope = build_envelope(payload, &pending, &replacement_body, shaped.truncated);
+    let envelope = build_envelope(payload, &pending, reply.as_deref(), &combined);
     // A failed commit leaves an uncommitted directory, which every reader skips by design. The
     // content IS on disk, so this is not a store-before-shape violation — but the buffer is
     // unreachable, so we must not advertise it in a header: passthrough instead.
@@ -101,18 +114,13 @@ pub fn decide(payload: &Value) -> Option<String> {
 
     // Byte-identical passthrough is the default, and it is what makes the kill-switch
     // trustworthy. When shaping changed nothing there is no header and no replacement.
-    if !shaped.truncated {
-        return None;
-    }
+    let reply = reply?;
 
     // One header per tool call, on stdout. `stderr` is left exactly as received: on this CC
     // version it is always empty, and inventing content for it would be a change we cannot
     // justify from the payload.
     let mut updated = response.clone();
-    updated.insert(
-        "stdout".to_string(),
-        Value::String(format!("{}{}", pointer_header(&envelope), replacement_body)),
-    );
+    updated.insert("stdout".to_string(), Value::String(reply));
 
     Some(
         json!({
@@ -123,6 +131,105 @@ pub fn decide(payload: &Value) -> Option<String> {
         })
         .to_string(),
     )
+}
+
+/// Shape `combined` and frame it, returning the **complete** replacement `stdout` — or `None` for
+/// passthrough, when shaping changed nothing.
+///
+/// # The accounting gap this function exists to close
+///
+/// `shape()` enforces `max_shaped_bytes` on the text it produces. Two things then happened to that
+/// text on the way to the model, and neither was charged against the same budget:
+///
+/// - **The pointer header is prepended after shaping** and is about 100 bytes — a twentieth of the
+///   ~2 KB the model actually receives above Claude Code's persistence threshold.
+/// - **Redaction runs after shaping and changes length.** `[manifold:redacted]` is 19 bytes and
+///   replaces a match that may be shorter, so the body can *grow* between the cap being enforced
+///   and the reply being sent.
+///
+/// So `shape()` could respect its budget and the model still receive more than it. The live
+/// `git log -p` run in `probes/results/e2e-1-3-live-validation.json` is the measured version of the
+/// same class of error from the other direction: `bytes_shaped` reported 9,642 while the model saw
+/// about 2 KB, so roughly 79% of the shaper's output was discarded downstream and the metric named
+/// a number nobody received.
+///
+/// # How it is closed
+///
+/// One number is authoritative: the byte length of the string handed back as `stdout`. It is what
+/// the budget bounds and what `Envelope::bytes_shaped` records.
+///
+/// 1. **Reserve the header before shaping.** Its width depends only on the digit count of the total
+///    it displays, and that total is bounded by the budget — so rendering it once with the budget
+///    substituted gives an exact upper bound, and shaping is handed `budget - reserve`.
+/// 2. **Re-check after redaction, and re-shape once if it grew past the reserve.** The retry
+///    subtracts the growth actually observed rather than guessing at it, and is adopted only if it
+///    genuinely fits, so the pathological case cannot come out worse than not retrying. Redaction
+///    normally *shrinks* text — a 40-char GitHub token becomes a 19-byte placeholder — so this path
+///    is rare, which is why it is a retry rather than a permanent tax on the budget.
+/// 3. **Report the exact figure.** `bytes_shaped` is `reply.len()`, measured, not derived.
+///
+/// Rejected alternative: moving redaction *before* shaping, which removes the growth problem
+/// entirely. `stages/ansi.rs` documents the strip-then-defang order as a dependency rather than a
+/// preference — `defang_escapes` is the read-time security backstop over whatever the pipeline
+/// produced, and running it first would leave shaping to operate on already-neutralized text while
+/// `mfd-mcp`'s read path (which never passes through `crates/shape`) still needed its own pass.
+/// Reordering another stage's documented contract is not something to do for a byte count.
+fn shape_within_budget(combined: &str, opts: &ShapeOpts, pending: &PendingBuffer) -> Option<String> {
+    let budget = opts.effective_max_shaped_bytes(combined.len());
+    // Widest the header can ever render: `thousands()` grows monotonically with its argument, and
+    // the total it displays can never exceed the budget.
+    let reserve = pointer_header(pending, budget as u64).len();
+
+    let body_opts = ShapeOpts {
+        max_shaped_bytes: budget.saturating_sub(reserve),
+        ..opts.clone()
+    };
+    let shaped = shape::shape(combined.as_bytes(), &body_opts);
+    if !shaped.truncated {
+        return None;
+    }
+
+    // Read-time pass: defang terminal escapes, then redact secrets. Applied to what re-enters the
+    // model's context, never to the stored bytes, which stay raw as a local forensic record.
+    let mut body = redact::read_time_pass(&String::from_utf8_lossy(&shaped.output));
+
+    if reserve + body.len() > budget {
+        let growth = body.len().saturating_sub(shaped.output.len());
+        let retry = shape::shape(
+            combined.as_bytes(),
+            &ShapeOpts {
+                max_shaped_bytes: body_opts.max_shaped_bytes.saturating_sub(growth),
+                ..body_opts
+            },
+        );
+        let retry_body = redact::read_time_pass(&String::from_utf8_lossy(&retry.output));
+        if retry.truncated && retry_body.len() < body.len() {
+            body = retry_body;
+        }
+    }
+
+    Some(frame(pending, body))
+}
+
+/// Prepend the pointer header to `body`, with the header stating the size of the whole reply.
+///
+/// The two are mutually dependent — the header reports a total that includes the header itself —
+/// so the total is solved rather than assumed. `thousands()` is a non-decreasing step function of
+/// its argument, so the iteration is monotone and settles as soon as no digit boundary is crossed;
+/// in practice that is one or two passes. The bound makes termination structural rather than
+/// argued, and `the_header_states_the_true_reply_size` asserts the solution is exact.
+fn frame(pending: &PendingBuffer, body: String) -> String {
+    let mut total = body.len();
+    let mut header = pointer_header(pending, total as u64);
+    for _ in 0..4 {
+        let next = header.len() + body.len();
+        if next == total {
+            break;
+        }
+        total = next;
+        header = pointer_header(pending, total as u64);
+    }
+    header + &body
 }
 
 /// Write a META-ONLY store record for a failed command, and return nothing.
@@ -206,11 +313,12 @@ fn summarize_error(error: &str) -> String {
     format!("{}\n[manifold: error summary truncated]", &error[..cut])
 }
 
+/// `reply` is the complete replacement `stdout`, or `None` on passthrough.
 fn build_envelope(
     payload: &Value,
     pending: &PendingBuffer,
-    replacement_body: &str,
-    truncated: bool,
+    reply: Option<&str>,
+    combined: &str,
 ) -> Envelope {
     Envelope {
         v: ENVELOPE_VERSION,
@@ -232,18 +340,25 @@ fn build_envelope(
         exit_source: ExitSource::Observed,
         duration_ms: payload.get("duration_ms").and_then(Value::as_u64),
         bytes_raw: pending.bytes_raw,
-        // The body only: the pointer header is Manifold's own framing, not shaped content, and
-        // counting it here would overstate what shaping produced.
-        bytes_shaped: replacement_body.len() as u64,
-        truncated,
+        // **What the model actually receives**, header included — not what shaping produced.
+        //
+        // This used to be the body alone, on the reasoning that the pointer header is Manifold's
+        // own framing rather than shaped content. That reading made the field unusable as a
+        // measurement: `probes/results/e2e-1-3-live-validation.json` recorded `bytes_shaped =
+        // 9,642` for a `git log -p` whose model-visible form was about 2 KB. A reduction metric is
+        // only worth anything if its numerator is the thing the context window is actually
+        // charged, so the header — which spends a twentieth of the ~2 KB preview — counts, and the
+        // number is measured off the finished string rather than derived from the parts.
+        //
+        // On passthrough it is `bytes_raw`: the model keeps the original in full, and reporting a
+        // smaller figure would claim a reduction that did not happen.
+        bytes_shaped: reply.map_or(combined.len(), str::len) as u64,
+        truncated: reply.is_some(),
         // Only when shaping actually changed something. On a passthrough the "shaped output" is
         // just the input again, and storing a second copy of it next to `raw.out` would double
-        // the store's size to say nothing.
-        shaped_output: if truncated {
-            replacement_body.to_string()
-        } else {
-            String::new()
-        },
+        // the store's size to say nothing. Holds the same string `bytes_shaped` measures, so the
+        // two fields cannot drift apart.
+        shaped_output: reply.unwrap_or_default().to_string(),
         full_ref: Envelope::full_ref_for(&pending.id),
         persisted_source: pending.persisted_source,
         persisted_output_size: pending.persisted_output_size,
@@ -275,18 +390,23 @@ fn build_envelope(
 ///
 /// Budget note: in that same >30 KB case the model sees only the first ~2 KB of what we return,
 /// so this line is spending a real fraction of the whole budget. Keep it one line.
-fn pointer_header(envelope: &Envelope) -> String {
-    let scope = if envelope.source_truncated_upstream {
+///
+/// `shaped` is the size of the **entire reply, this header included**, which is what the model
+/// receives and what [`shape_within_budget`] bounds. Taken as an argument rather than read off an
+/// `Envelope` because the header has to be rendered twice before an envelope exists: once to
+/// reserve its cost out of the budget, and once to state the total it is itself part of.
+fn pointer_header(pending: &PendingBuffer, shaped: u64) -> String {
+    let scope = if pending.source_truncated_upstream {
         "recoverable up to Claude Code's own truncation"
     } else {
         "full output recoverable"
     };
     format!(
         "[manifold] shaped {}\u{2192}{} B - {} - recover: manifold_fetch_full(id=\"{}\")\n",
-        thousands(envelope.bytes_raw),
-        thousands(envelope.bytes_shaped),
+        thousands(pending.bytes_raw),
+        thousands(shaped),
         scope,
-        envelope.id
+        pending.id
     )
 }
 

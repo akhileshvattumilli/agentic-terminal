@@ -806,13 +806,27 @@ mod tests {
     /// The mid-position marker is the one the content-blind P0 backstop provably drops (see
     /// markers.json's `why_mid_is_at_risk`). Asserted on its own so a regression here cannot hide
     /// behind the early/late markers passing.
+    ///
+    /// The precondition used to be "`crate::shape` drops this", which was a live check while
+    /// `crate::shape` *was* the backstop. Task 1.6 composed the pipeline, so that call now routes
+    /// through this very stage and the check would assert the opposite of what 1.6 delivers. It is
+    /// replaced by the property it was standing in for: the marker sits in the region a fixed
+    /// 80-line head and 80-line tail cannot reach, so retaining it cannot be an accident of
+    /// position.
     #[test]
     fn the_mid_marker_p0_drops_is_retained() {
         let raw = read_fixture("injected-errors", "cargo-test-long");
+        const P0_HEAD_TAIL_LINES: usize = 80;
+        let all: Vec<&[u8]> = raw.split_inclusive(|&b| b == b'\n').collect();
+        let at = all
+            .iter()
+            .position(|l| detector::body_of(l).starts_with(b"test test_120_marker_mid ... FAILED"))
+            .expect("fixture must contain the mid marker");
         assert!(
-            !String::from_utf8_lossy(&crate::shape(&raw).output)
-                .contains("test test_120_marker_mid ... FAILED"),
-            "precondition: the P0 backstop is supposed to drop this marker"
+            at >= P0_HEAD_TAIL_LINES && at < all.len() - P0_HEAD_TAIL_LINES,
+            "precondition: the marker must sit where a content-blind head/tail cut drops it \
+             (line {at} of {})",
+            all.len()
         );
         let shaped = truncate(&raw, &ShapeOpts::default());
         assert!(shaped.truncated);

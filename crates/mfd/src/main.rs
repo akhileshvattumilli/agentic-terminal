@@ -125,14 +125,22 @@ fn cmd_exec(rest: &[String]) {
     exit(127);
 }
 
-/// stdin → shape() → stdout. Mechanical head/tail truncation (task 0.5); the real
-/// pipeline (stages a-e) arrives in Phase 1.
+/// stdin → the composed 1.4a-e pipeline → stdout.
+///
+/// Runs under [`shape::ShapeProfile::Generic`], and must: this entry point is a pipe with no
+/// `tool_input` behind it, so there is no command to classify. Deny-by-default carries over —
+/// an unprofiled caller gets the most conservative thresholds rather than a guess. `hook post` is
+/// the path that has a command and routes a real profile through.
+///
+/// No pointer header is emitted here. The header advertises a buffer id from the store, and
+/// `mfd shape` writes no buffer; a pointer to nothing is worse than none.
 fn cmd_shape() {
     let mut raw = Vec::new();
     if io::stdin().read_to_end(&mut raw).is_err() {
         exit(1);
     }
-    let shaped = shape::shape(&raw);
+    let opts = shape::ShapeOpts::for_profile(shape::ShapeProfile::Generic);
+    let shaped = shape::shape(&raw, &opts);
     if io::stdout().write_all(&shaped.output).is_err() {
         exit(1);
     }
