@@ -12,7 +12,7 @@
 // usage: node smoke.mjs <path-to-mfd-mcp> <path-to-mfd>
 
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,42 +20,70 @@ const [, , exe, mfdExe] = process.argv;
 const bufferId = "toolu_smoke001";
 const home = mkdtempSync(join(tmpdir(), "mfd-mcp-smoke-"));
 
+const failureId = "toolu_smoke_fail";
+const secretId = "toolu_smoke_secret";
+const SECRET = "ghp_0123456789abcdefghijklmnopqrstuvwxyzAB";
+
+// Feed payloads as bytes on stdin. Shell pipelines mangle the encoding on Windows, which
+// silently becomes "the hook failed open and stored nothing" — an unhelpful way to fail a smoke
+// test, and one that took a round to diagnose the first time.
+function seed(payload) {
+  const r = spawnSync(mfdExe, ["hook", "post"], {
+    input: JSON.stringify(payload),
+    env: { ...process.env, MANIFOLD_HOME: home },
+  });
+  if (r.status !== 0) {
+    console.log("FAIL: seeding hook exited", r.status, r.stderr?.toString());
+    process.exit(1);
+  }
+}
+
+const base = {
+  session_id: "s",
+  transcript_path: "t",
+  cwd: "C:\\repo",
+  tool_name: "Bash",
+  duration_ms: 1234,
+};
+
 {
   const lines = [];
   for (let i = 0; i < 2000; i++) {
     lines.push("build step " + String(i).padStart(6, "0") + " of verbose output");
   }
-  const payload = JSON.stringify({
-    session_id: "s",
-    transcript_path: "t",
-    cwd: "C:\\repo",
+  const success = (id, stdout) => ({
+    ...base,
     hook_event_name: "PostToolUse",
-    tool_name: "Bash",
     tool_input: { command: "cargo build --verbose" },
     tool_response: {
-      stdout: lines.join("\n"),
+      stdout,
       stderr: "",
       interrupted: false,
       isImage: false,
       noOutputExpected: false,
     },
-    tool_use_id: bufferId,
-    duration_ms: 1234,
+    tool_use_id: id,
   });
-  const payloadFile = join(home, "payload.json");
-  writeFileSync(payloadFile, payload);
-  // Feed it as bytes on stdin. Shell pipelines mangle the encoding on Windows, which silently
-  // becomes "the hook failed open and stored nothing" — an unhelpful way to fail a smoke test.
-  const seeded = spawnSync(mfdExe, ["hook", "post"], {
-    input: payload,
-    env: { ...process.env, MANIFOLD_HOME: home },
+
+  seed(success(bufferId, lines.join("\n")));
+  // A buffer with a planted credential, so redaction can be checked THROUGH the protocol rather
+  // than only in-process.
+  seed(success(secretId, `start\ntoken=${SECRET}\n${lines.slice(0, 50).join("\n")}`));
+  // A failure record: meta.json only, no raw.out. Never exercised over real MCP until now.
+  seed({
+    ...base,
+    hook_event_name: "PostToolUseFailure",
+    tool_input: { command: "cargo test --verbose" },
+    tool_use_id: failureId,
+    error: "Exit code 101\nerror[E0308]: mismatched types\n",
+    is_interrupt: false,
   });
-  if (seeded.status !== 0) {
-    console.log("FAIL: seeding hook exited", seeded.status, seeded.stderr?.toString());
-    process.exit(1);
-  }
-  const stored = join(home, "buf", bufferId, "raw.out");
-  console.log("seeded buffer   :", statSync(stored).size, "B via a real `mfd hook post`");
+
+  console.log(
+    "seeded          :",
+    statSync(join(home, "buf", bufferId, "raw.out")).size,
+    "B buffer + a planted-secret buffer + a meta-only failure record, all via real `mfd hook post`"
+  );
 }
 
 const child = spawn(exe, [], {
@@ -175,6 +203,37 @@ try {
   });
   if (missing.error) fail("an unknown id produced a protocol ERROR; it must be a result");
   console.log("unknown id      : result (not an error), found =", missing.result.structuredContent?.found);
+
+  // Carry-in 1, checked at the protocol boundary rather than only in-process: nothing raw reaches
+  // the model through this server, while the store itself stays a raw forensic record.
+  const secret = await request("tools/call", {
+    name: "manifold_fetch_full",
+    arguments: { id: secretId },
+  });
+  if (secret.error) fail(`secret buffer errored: ${JSON.stringify(secret.error)}`);
+  const secretText = (secret.result.content ?? []).map((c) => c.text ?? "").join("");
+  if (secretText.includes(SECRET)) fail("a credential crossed the MCP boundary unredacted");
+  if (!secretText.includes("[manifold:redacted]")) fail("nothing was redacted; test is vacuous");
+  const rawOnDisk = readFileSync(join(home, "buf", secretId, "raw.out"), "utf8");
+  if (!rawOnDisk.includes(SECRET)) fail("the store was redacted; it must stay raw");
+  console.log("redaction       : redacted over MCP, still raw in the store");
+
+  // Carry-in 2: a failure record is meta-only by design, so the server must recognize it by
+  // error_summary + bytes_raw==0 and never go hunting for a raw.out that was never written.
+  if (existsSync(join(home, "buf", failureId, "raw.out"))) {
+    fail("precondition broken: a failure record should have no raw.out");
+  }
+  const failed = await request("tools/call", {
+    name: "manifold_fetch_full",
+    arguments: { id: failureId },
+  });
+  if (failed.error) fail(`failure record errored: ${JSON.stringify(failed.error)}`);
+  const fsc = failed.result.structuredContent ?? {};
+  if (fsc.kind !== "failure") fail(`failure record not recognized: ${JSON.stringify(fsc)}`);
+  if (fsc.exit !== 101) fail(`exit not parsed from the error: ${JSON.stringify(fsc)}`);
+  const failText = (failed.result.content ?? []).map((c) => c.text ?? "").join("");
+  if (!failText.includes("E0308")) fail("the recorded error summary did not come back");
+  console.log("failure record  : kind=failure exit=" + fsc.exit + ", summary returned, no raw.out probed");
 
   console.log("\nALL SMOKE CHECKS PASSED");
   cleanup();
