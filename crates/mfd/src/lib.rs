@@ -3,3 +3,4 @@
 //! The binary (`src/main.rs`) is a thin dispatcher over this.
 
 pub mod hook;
+pub mod init;

@@ -66,8 +66,13 @@ fn long_stdout_payload(lines: usize) -> String {
     // store's key. Task 1.3 passes through rather than shaping when it is missing, because output
     // that cannot be stored must not be shaped — so a synthetic payload without one is not a
     // valid stand-in for a real one.
+    //
+    // `hook_event_name` is required for the same reason since task 1.7: `decide` dispatches
+    // positively on the two names it knows and passes through on anything else, an absent field
+    // included. Do not remove it here — the fail-open tests below would then all pass on the
+    // missing event name rather than on the malformation each one names.
     format!(
-        r#"{{"tool_name":"Bash","tool_use_id":"toolu_test_long_stdout","cwd":"C:\\repo","tool_input":{{"command":"cat huge.log"}},"tool_response":{{"stdout":"{stdout}","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}}"#
+        r#"{{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_use_id":"toolu_test_long_stdout","cwd":"C:\\repo","tool_input":{{"command":"cat huge.log"}},"tool_response":{{"stdout":"{stdout}","stderr":"","interrupted":false,"isImage":false,"noOutputExpected":false}}}}"#
     )
 }
 
@@ -89,7 +94,7 @@ fn hook_post_passthrough_on_the_real_captured_fixture() {
 
 #[test]
 fn hook_post_ignores_non_bash_tools() {
-    let payload = br#"{"tool_name":"Read","tool_response":{"stdout":"x"}}"#;
+    let payload = br#"{"hook_event_name":"PostToolUse","tool_name":"Read","tool_response":{"stdout":"x"}}"#;
     let (code, stdout) = run_hook_post(payload);
     assert_eq!(code, Some(0));
     assert!(stdout.is_empty());
@@ -144,7 +149,7 @@ fn hook_post_fail_open_truncated_json() {
 
 #[test]
 fn hook_post_fail_open_missing_tool_response() {
-    let payload = br#"{"tool_name":"Bash","tool_input":{"command":"echo hi"}}"#;
+    let payload = br#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"echo hi"}}"#;
     let (code, stdout) = run_hook_post(payload);
     assert_eq!(code, Some(0));
     assert!(stdout.is_empty());
@@ -153,7 +158,7 @@ fn hook_post_fail_open_missing_tool_response() {
 #[test]
 fn hook_post_fail_open_wrong_type_tool_response() {
     // `tool_response` as a bare string (not the object schema we captured) must not crash.
-    let payload = br#"{"tool_name":"Bash","tool_response":"just some text"}"#;
+    let payload = br#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":"just some text"}"#;
     let (code, stdout) = run_hook_post(payload);
     assert_eq!(code, Some(0));
     assert!(stdout.is_empty());
@@ -161,7 +166,7 @@ fn hook_post_fail_open_wrong_type_tool_response() {
 
 #[test]
 fn hook_post_fail_open_non_string_stdout_field() {
-    let payload = br#"{"tool_name":"Bash","tool_response":{"stdout":12345,"stderr":""}}"#;
+    let payload = br#"{"hook_event_name":"PostToolUse","tool_name":"Bash","tool_response":{"stdout":12345,"stderr":""}}"#;
     let (code, stdout) = run_hook_post(payload);
     assert_eq!(code, Some(0));
     assert!(stdout.is_empty());

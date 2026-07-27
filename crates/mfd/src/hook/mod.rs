@@ -13,4 +13,5 @@ pub mod classify;
 pub mod post;
 pub mod profile;
 pub mod pre;
+pub mod prune;
 pub mod store;

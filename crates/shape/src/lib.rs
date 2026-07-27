@@ -248,12 +248,19 @@ fn fit_to_budget(buf: &[u8], opts: &ShapeOpts, raw_len: usize) -> Vec<u8> {
 /// table is the wrong trade for a local-only tool: the table is large, it drifts with the standard,
 /// and it would still miss the next invisible codepoint.
 ///
-/// **The durable fix is routed to 1.7: bind the marker to the buffer id** (`[manifold:<id>: 572
-/// lines …]`). The pointer header already carries that id, so the model has read it before it
-/// reaches any marker, and a forged marker becomes detectable by comparison rather than by
-/// escaping — no whitespace question at all. That also closes a hole this stage cannot reach:
-/// `mfd-mcp` returns stored raw bytes through `redact::read_time_pass` and never through this
-/// function, while `protocol::buf` can add a genuine marker to the same response.
+/// **The durable fix landed in task 1.7: markers are bound to the buffer id** (`[manifold:<id>:
+/// 572 lines …]`), in `mfd::hook::post::stamp_markers`. The pointer header carries that id, so the
+/// model has read it before it reaches any marker, and a forged marker becomes detectable by
+/// comparison rather than by escaping — no whitespace question at all. That also closes a hole
+/// this stage cannot reach: `mfd-mcp` returns stored raw bytes through `redact::read_time_pass`
+/// and never through this function, while `protocol::buf` can add a genuine marker to the same
+/// response.
+///
+/// This function is still the first line and is not redundant: it keeps a *visible* forgery
+/// visibly quoted, which costs one byte and needs no comparison from the reader. Binding is what
+/// covers the invisible ones. Note the two must agree about where a line starts — `indent_of` is
+/// shared between them for exactly that reason, and a divergence would let a forged marker be
+/// stamped with a genuine id.
 ///
 /// **Why this does not apply below the threshold gate.** Passthrough is byte-identical, so a
 /// below-threshold payload containing a marker reaches the model unquoted. That is correct: on

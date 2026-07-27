@@ -10,7 +10,7 @@
 //!   Any crash/abort → non-zero exit ≠ 2, which Claude Code treats as a
 //!   non-blocking hook error and proceeds with the original input untouched.
 
-use mfd::hook;
+use mfd::{hook, init};
 use std::env;
 use std::io::{self, Read, Write};
 use std::process::{exit, Command};
@@ -23,6 +23,8 @@ fn main() {
         Some("shape") => cmd_shape(),
         Some("detect") => cmd_detect(),
         Some("hook") => cmd_hook(args.get(1).map(String::as_str)),
+        Some("init") => cmd_setup(init::init(&current_exe())),
+        Some("uninstall") => cmd_setup(init::uninstall()),
         // Test-only argv oracle: prints each remaining arg on its own line. Used by
         // `tests/rewrite_quoting.rs` to prove bash reconstructs argv byte-for-byte from the
         // string `hook pre` emits. Undocumented in the usage line on purpose.
@@ -35,10 +37,39 @@ fn main() {
             print!("{out}");
         }
         _ => {
-            eprintln!("usage: mfd <exec [--env K=V]… -- <cmd> [args…] | shape | detect | hook <pre|post> | --version>");
+            eprintln!("usage: mfd <init | uninstall | exec [--env K=V]… -- <cmd> [args…] | shape | detect | hook <pre|post> | --version>");
             exit(2);
         }
     }
+}
+
+/// Print an `init`/`uninstall` report, or the reason it could not be produced.
+///
+/// Exit 1 rather than 2 on failure: 2 is this binary's usage error, and a registration that could
+/// not be written is not one. Neither of these subcommands is ever run as a hook, so the
+/// hook-specific "never a non-zero exit" discipline does not apply — a user typing `mfd init`
+/// needs to know it failed.
+fn cmd_setup(result: std::io::Result<init::Report>) {
+    match result {
+        Ok(report) => {
+            for line in report.lines {
+                println!("{line}");
+            }
+        }
+        Err(e) => {
+            eprintln!("mfd: {e}");
+            exit(1);
+        }
+    }
+}
+
+/// The path of the running binary, for the hook `command` string it registers.
+///
+/// Falls back to the bare name, which resolves against PATH. A registration that depends on PATH
+/// is worse than an absolute one -- it breaks if the user's shell PATH differs from the one Claude
+/// Code hands `bash -c` -- but it is better than refusing to install.
+fn current_exe() -> std::path::PathBuf {
+    env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("mfd"))
 }
 
 /// Spawn the given command with inherited stdio and propagate its exit code.

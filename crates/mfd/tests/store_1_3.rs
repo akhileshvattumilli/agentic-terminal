@@ -336,7 +336,7 @@ fn pointer_header_is_first_and_only_present_when_shaped() {
         .unwrap();
 
     assert!(
-        shaped.starts_with("[manifold] shaped "),
+        shaped.starts_with("[manifold:toolu_header] shaped "),
         "the pointer must be the FIRST thing the model sees; got: {:?}",
         &shaped[..80.min(shaped.len())]
     );
@@ -515,6 +515,48 @@ fn background_launch_passes_through_without_writing_a_buffer() {
             .map(|mut d| d.next().is_some())
             .unwrap_or(false);
     assert!(!created, "a background launch wrote a buffer");
+}
+
+/// The test above **passes with `is_background_launch` deleted**, and this one does not.
+///
+/// Probe P3's real payload has empty `stdout`, so `decide` returns at the `combined.is_empty()`
+/// check before the background guard is ever consulted — the realistic fixture cannot distinguish
+/// "the guard ran" from "there was nothing to store anyway". Verified by reverting the guard and
+/// watching the suite stay green, which is the exact failure mode `docs/agent-workflow.md` §6
+/// names.
+///
+/// So this fixture carries output the store would otherwise happily keep, which makes
+/// `backgroundTaskId` the only thing standing between it and a buffer. It is deliberately not a
+/// payload CC 2.1.220 produces: the guard exists so that a future version which *does* attach a
+/// partial first read to a launch event cannot have it shaped and stored as if the command had
+/// finished.
+///
+/// Keyed on the FIELD, never on a tool name. The poll tool on 2.1.220 is `TaskOutput`, not the
+/// `BashOutput` the roadmap assumed, and a field cannot drift when upstream renames a tool.
+#[test]
+fn the_background_guard_is_what_prevents_the_buffer_not_the_empty_output() {
+    let raw = big_output(500);
+
+    // Control: the identical payload WITHOUT the task id is stored and shaped. Without this, an
+    // absent buffer below would be equally consistent with a payload nothing would have stored.
+    let control = Home::new("bg-control");
+    let (code, out) = run_hook(&control, &payload("toolu_bgctl", &raw));
+    assert_eq!(code, Some(0));
+    assert!(!out.is_empty(), "control: this payload must shape");
+    assert!(control.buf().join("toolu_bgctl").join("meta.json").is_file());
+
+    let home = Home::new("bg-guard");
+    let mut p = payload("toolu_bgguard", &raw);
+    p["tool_input"]["run_in_background"] = json!(true);
+    p["tool_response"]["backgroundTaskId"] = json!("bp76vhwxu");
+
+    let (code, out) = run_hook(&home, &p);
+    assert_eq!(code, Some(0));
+    assert!(out.is_empty(), "a background launch must pass through: {out}");
+    assert!(
+        !home.buf().join("toolu_bgguard").exists(),
+        "a background launch with output wrote a buffer"
+    );
 }
 
 // --------------------------------------------------------------------------------------------

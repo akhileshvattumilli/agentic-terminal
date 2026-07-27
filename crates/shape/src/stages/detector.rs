@@ -90,7 +90,14 @@ pub(crate) fn body_of(line: &[u8]) -> &[u8] {
 }
 
 /// Count of leading spaces/tabs, each counted as one. See [`body_of`] for why this is shared.
-pub(crate) fn indent_of(line: &[u8]) -> usize {
+///
+/// Widened from `pub(crate)` by task 1.7. `crates/mfd`'s hook stamps the buffer id into every
+/// marker Manifold emits, and it must stamp **exactly** the set of lines
+/// `shape::neutralize_foreign_markers` declined to escape — if the two disagreed about where a
+/// line starts, a forged marker could be stamped with a genuine id, which is strictly worse than
+/// the hole the stamping exists to close. Sharing the one accessor is what makes that agreement
+/// structural rather than asserted.
+pub fn indent_of(line: &[u8]) -> usize {
     line.iter()
         .take_while(|&&b| b == b' ' || b == b'\t')
         .count()
