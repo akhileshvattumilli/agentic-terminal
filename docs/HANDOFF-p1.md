@@ -70,7 +70,7 @@ Windows bug; MEDIUM residual: empty-Bash-group adoption). Final delta review: AP
 
 ## 3. The next action
 
-**Owner work only.**
+**Owner work only.** Full step-by-step plan with recommendations: **`docs/NEXT-STEPS.md`**.
 
 1. Decide the items in `docs/p1-open-decisions.md` — 1–3 block any §12 claim; 11 (detect-and-print
    MCP registration/deregistration) needs explicit ratification; 13 adds a 1.10 watch-list entry.
