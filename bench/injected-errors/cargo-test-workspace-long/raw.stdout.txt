@@ -1,0 +1,417 @@
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test a_short_line_fits ... ok
+test an_exact_fit_is_allowed ... FAILED
+test an_overlong_line_does_not_fit ... ok
+
+failures:
+
+---- an_exact_fit_is_allowed stdout ----
+
+thread 'an_exact_fit_is_allowed' (43576) panicked at aa-head-failure\tests\generated.rs:17:5:
+assertion failed: fits_within(80, 80)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_exact_fit_is_allowed
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 143 tests
+test test_001_ok ... ok
+test test_002_ok ... ok
+test test_004_ok ... ok
+test test_003_ok ... ok
+test test_006_ok ... ok
+test test_005_ok ... ok
+test test_008_ok ... ok
+test test_010_ok ... ok
+test test_012_ok ... ok
+test test_007_ok ... ok
+test test_011_ok ... ok
+test test_013_ok ... ok
+test test_009_ok ... ok
+test test_014_ok ... ok
+test test_015_ok ... ok
+test test_016_ok ... ok
+test test_017_ok ... ok
+test test_018_ok ... ok
+test test_019_ok ... ok
+test test_020_ok ... ok
+test test_021_ok ... ok
+test test_022_ok ... ok
+test test_023_ok ... ok
+test test_024_ok ... ok
+test test_025_ok ... ok
+test test_026_ok ... ok
+test test_027_ok ... ok
+test test_028_ok ... ok
+test test_029_ok ... ok
+test test_030_ok ... ok
+test test_031_ok ... ok
+test test_032_ok ... ok
+test test_033_ok ... ok
+test test_034_ok ... ok
+test test_035_ok ... ok
+test test_036_ok ... ok
+test test_037_ok ... ok
+test test_038_ok ... ok
+test test_039_ok ... ok
+test test_040_ok ... ok
+test test_041_ok ... ok
+test test_042_ok ... ok
+test test_043_ok ... ok
+test test_044_ok ... ok
+test test_045_ok ... ok
+test test_046_ok ... ok
+test test_047_ok ... ok
+test test_048_ok ... ok
+test test_049_ok ... ok
+test test_050_ok ... ok
+test test_051_ok ... ok
+test test_052_ok ... ok
+test test_053_ok ... ok
+test test_054_ok ... ok
+test test_055_ok ... ok
+test test_056_ok ... ok
+test test_057_ok ... ok
+test test_058_ok ... ok
+test test_059_ok ... ok
+test test_060_ok ... ok
+test test_061_ok ... ok
+test test_062_ok ... ok
+test test_063_ok ... ok
+test test_064_ok ... ok
+test test_065_ok ... ok
+test test_066_ok ... ok
+test test_067_ok ... ok
+test test_068_ok ... ok
+test test_069_ok ... ok
+test test_070_ok ... ok
+test test_071_ok ... ok
+test test_072_ok ... ok
+test test_073_ok ... ok
+test test_074_ok ... ok
+test test_075_ok ... ok
+test test_076_ok ... ok
+test test_077_ok ... ok
+test test_078_ok ... ok
+test test_079_ok ... ok
+test test_080_ok ... ok
+test test_081_ok ... ok
+test test_082_ok ... ok
+test test_083_ok ... ok
+test test_084_ok ... ok
+test test_085_ok ... ok
+test test_086_ok ... ok
+test test_088_ok ... ok
+test test_089_ok ... ok
+test test_090_ok ... ok
+test test_087_ok ... ok
+test test_091_ok ... ok
+test test_092_ok ... ok
+test test_093_ok ... ok
+test test_094_ok ... ok
+test test_095_ok ... ok
+test test_096_ok ... ok
+test test_097_ok ... ok
+test test_098_ok ... ok
+test test_099_ok ... ok
+test test_100_ok ... ok
+test test_101_ok ... ok
+test test_102_ok ... ok
+test test_103_ok ... ok
+test test_104_ok ... ok
+test test_105_ok ... ok
+test test_106_ok ... ok
+test test_107_ok ... ok
+test test_108_ok ... ok
+test test_109_ok ... ok
+test test_110_ok ... ok
+test test_111_ok ... ok
+test test_112_ok ... ok
+test test_113_ok ... ok
+test test_114_ok ... ok
+test test_115_ok ... ok
+test test_116_ok ... ok
+test test_117_ok ... ok
+test test_118_ok ... ok
+test test_119_ok ... ok
+test test_120_ok ... ok
+test test_121_ok ... ok
+test test_122_ok ... ok
+test test_123_ok ... ok
+test test_124_ok ... ok
+test test_125_ok ... ok
+test test_126_ok ... ok
+test test_127_ok ... ok
+test test_128_ok ... ok
+test test_129_ok ... ok
+test test_130_ok ... ok
+test test_131_ok ... ok
+test test_132_ok ... ok
+test test_133_ok ... ok
+test test_134_ok ... ok
+test test_135_ok ... ok
+test test_136_ok ... ok
+test test_137_ok ... ok
+test test_138_ok ... ok
+test test_139_ok ... ok
+test test_140_ok ... ok
+test test_141_ok ... ok
+test test_142_ok ... ok
+test test_143_ok ... ok
+
+test result: ok. 143 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 12 tests
+test all_uppercase_palindrome ... ok
+test empty_string_is_a_palindrome ... ok
+test lowercase_palindrome_level ... ok
+test lowercase_palindrome_racecar ... ok
+test lowercase_palindrome_rotor ... ok
+test longer_non_palindrome ... ok
+test mixed_case_palindrome ... FAILED
+test near_miss_is_not_a_palindrome ... ok
+test plain_word_is_not_a_palindrome ... ok
+test single_character_is_a_palindrome ... ok
+test two_different_characters ... ok
+test two_identical_characters ... ok
+
+failures:
+
+---- mixed_case_palindrome stdout ----
+
+thread 'mixed_case_palindrome' (41640) panicked at textutils\tests\generated.rs:65:5:
+assertion failed: is_palindrome_ignore_case("Racecar")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    mixed_case_palindrome
+
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 143 tests
+test test_001_ok ... ok
+test test_002_ok ... ok
+test test_004_ok ... ok
+test test_005_ok ... ok
+test test_003_ok ... ok
+test test_006_ok ... ok
+test test_008_ok ... ok
+test test_007_ok ... ok
+test test_009_ok ... ok
+test test_011_ok ... ok
+test test_012_ok ... ok
+test test_013_ok ... ok
+test test_014_ok ... ok
+test test_010_ok ... ok
+test test_015_ok ... ok
+test test_016_ok ... ok
+test test_017_ok ... ok
+test test_018_ok ... ok
+test test_019_ok ... ok
+test test_021_ok ... ok
+test test_022_ok ... ok
+test test_023_ok ... ok
+test test_020_ok ... ok
+test test_024_ok ... ok
+test test_025_ok ... ok
+test test_026_ok ... ok
+test test_027_ok ... ok
+test test_028_ok ... ok
+test test_030_ok ... ok
+test test_029_ok ... ok
+test test_031_ok ... ok
+test test_032_ok ... ok
+test test_033_ok ... ok
+test test_034_ok ... ok
+test test_036_ok ... ok
+test test_035_ok ... ok
+test test_037_ok ... ok
+test test_038_ok ... ok
+test test_039_ok ... ok
+test test_040_ok ... ok
+test test_041_ok ... ok
+test test_042_ok ... ok
+test test_043_ok ... ok
+test test_044_ok ... ok
+test test_045_ok ... ok
+test test_046_ok ... ok
+test test_047_ok ... ok
+test test_048_ok ... ok
+test test_049_ok ... ok
+test test_050_ok ... ok
+test test_051_ok ... ok
+test test_052_ok ... ok
+test test_053_ok ... ok
+test test_054_ok ... ok
+test test_055_ok ... ok
+test test_056_ok ... ok
+test test_057_ok ... ok
+test test_058_ok ... ok
+test test_059_ok ... ok
+test test_060_ok ... ok
+test test_061_ok ... ok
+test test_062_ok ... ok
+test test_063_ok ... ok
+test test_064_ok ... ok
+test test_065_ok ... ok
+test test_066_ok ... ok
+test test_067_ok ... ok
+test test_068_ok ... ok
+test test_069_ok ... ok
+test test_070_ok ... ok
+test test_071_ok ... ok
+test test_072_ok ... ok
+test test_073_ok ... ok
+test test_074_ok ... ok
+test test_075_ok ... ok
+test test_076_ok ... ok
+test test_077_ok ... ok
+test test_078_ok ... ok
+test test_079_ok ... ok
+test test_080_ok ... ok
+test test_081_ok ... ok
+test test_082_ok ... ok
+test test_083_ok ... ok
+test test_084_ok ... ok
+test test_085_ok ... ok
+test test_086_ok ... ok
+test test_087_ok ... ok
+test test_088_ok ... ok
+test test_089_ok ... ok
+test test_090_ok ... ok
+test test_091_ok ... ok
+test test_092_ok ... ok
+test test_093_ok ... ok
+test test_094_ok ... ok
+test test_095_ok ... ok
+test test_096_ok ... ok
+test test_097_ok ... ok
+test test_098_ok ... ok
+test test_099_ok ... ok
+test test_100_ok ... ok
+test test_101_ok ... ok
+test test_102_ok ... ok
+test test_103_ok ... ok
+test test_104_ok ... ok
+test test_105_ok ... ok
+test test_106_ok ... ok
+test test_107_ok ... ok
+test test_108_ok ... ok
+test test_109_ok ... ok
+test test_110_ok ... ok
+test test_111_ok ... ok
+test test_112_ok ... ok
+test test_113_ok ... ok
+test test_114_ok ... ok
+test test_115_ok ... ok
+test test_116_ok ... ok
+test test_117_ok ... ok
+test test_118_ok ... ok
+test test_119_ok ... ok
+test test_120_ok ... ok
+test test_121_ok ... ok
+test test_122_ok ... ok
+test test_123_ok ... ok
+test test_124_ok ... ok
+test test_125_ok ... ok
+test test_126_ok ... ok
+test test_127_ok ... ok
+test test_128_ok ... ok
+test test_129_ok ... ok
+test test_130_ok ... ok
+test test_131_ok ... ok
+test test_132_ok ... ok
+test test_133_ok ... ok
+test test_134_ok ... ok
+test test_135_ok ... ok
+test test_136_ok ... ok
+test test_137_ok ... ok
+test test_138_ok ... ok
+test test_139_ok ... ok
+test test_140_ok ... ok
+test test_141_ok ... ok
+test test_142_ok ... ok
+test test_143_ok ... ok
+
+test result: ok. 143 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test an_empty_range_sums_to_zero ... ok
+test the_sum_is_monotonic ... ok
+test the_sum_to_four_is_ten ... FAILED
+
+failures:
+
+---- the_sum_to_four_is_ten stdout ----
+
+thread 'the_sum_to_four_is_ten' (33384) panicked at zz-tail-failure\tests\generated.rs:21:5:
+assertion `left == right` failed
+  left: 6
+ right: 10
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    the_sum_to_four_is_ten
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

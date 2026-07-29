@@ -1,0 +1,6 @@
+[workspace]
+# Member order here is NOT the run order — see generate-workspace.mjs. `cargo test --workspace`
+# runs test binaries in alphabetical order by PACKAGE NAME, which is what places the three
+# deliberate failures at the early / mid / late positions markers.json asserts against.
+members = ["aa-head-failure","alpha-filler","textutils","zeta-filler","zz-tail-failure"]
+resolver = "2"
