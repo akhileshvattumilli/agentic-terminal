@@ -1,0 +1,298 @@
+FAIL ./generated.test.js
+  √ t001_ok (2 ms)
+  √ t002_ok
+  √ t003_ok (1 ms)
+  √ t004_ok
+  √ t005_ok
+  √ t006_ok
+  √ t007_ok (1 ms)
+  √ t008_ok
+  √ t009_ok
+  × t010_marker_early (1 ms)
+  √ t011_ok
+  √ t012_ok
+  √ t013_ok
+  √ t014_ok
+  √ t015_ok
+  √ t016_ok
+  √ t017_ok
+  √ t018_ok
+  √ t019_ok
+  √ t020_ok (1 ms)
+  √ t021_ok (2 ms)
+  √ t022_ok
+  √ t023_ok
+  √ t024_ok
+  √ t025_ok
+  √ t026_ok
+  √ t027_ok
+  √ t028_ok]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+  √ t029_ok
+  √ t030_ok
+  √ t031_ok
+  √ t032_ok
+  √ t033_ok
+  √ t034_ok
+  √ t035_ok
+  √ t036_ok
+  √ t037_ok
+  √ t038_ok
+  √ t039_ok (1 ms)
+  √ t040_ok
+  √ t041_ok
+  √ t042_ok
+  √ t043_ok
+  √ t044_ok (1 ms)
+  √ t045_ok
+  √ t046_ok
+  √ t047_ok
+  √ t048_ok
+  √ t049_ok
+  √ t050_ok
+  √ t051_ok
+  √ t052_ok
+  √ t053_ok
+  √ t054_ok
+  √ t055_ok
+  √ t056_ok (1 ms)
+  √ t057_ok
+  √ t058_ok
+  √ t059_ok
+  √ t060_ok
+  √ t061_ok
+  √ t062_ok
+  √ t063_ok
+  √ t064_ok
+  √ t065_ok
+  √ t066_ok (1 ms)
+  √ t067_ok
+  √ t068_ok
+  √ t069_ok
+  √ t070_ok
+  √ t071_ok
+  √ t072_ok
+  √ t073_ok
+  √ t074_ok
+  √ t075_ok
+  √ t076_ok
+  √ t077_ok
+  √ t078_ok (1 ms)
+  √ t079_ok
+  √ t080_ok
+  √ t081_ok
+  √ t082_ok
+  √ t083_ok
+  √ t084_ok
+  √ t085_ok
+  √ t086_ok
+  √ t087_ok
+  √ t088_ok
+  √ t089_ok (1 ms)
+  √ t090_ok
+  √ t091_ok
+  √ t092_ok
+  √ t093_ok
+  √ t094_ok
+  √ t095_ok
+  √ t096_ok
+  √ t097_ok
+  √ t098_ok
+  √ t099_ok
+  √ t100_ok (1 ms)
+  √ t101_ok
+  √ t102_ok
+  √ t103_ok
+  √ t104_ok
+  √ t105_ok
+  √ t106_ok
+  √ t107_ok
+  √ t108_ok
+  √ t109_ok
+  √ t110_ok
+  √ t111_ok
+  √ t112_ok
+  √ t113_ok
+  √ t114_ok
+  √ t115_ok
+  √ t116_ok
+  √ t117_ok
+  √ t118_ok
+  √ t119_ok
+  × t120_marker_mid
+  √ t121_ok
+  √ t122_ok
+  √ t123_ok
+  √ t124_ok
+  √ t125_ok
+  √ t126_ok
+  √ t127_ok
+  √ t128_ok
+  √ t129_ok
+  √ t130_ok (1 ms)
+  √ t131_ok
+  √ t132_ok
+  √ t133_ok
+  √ t134_ok
+  √ t135_ok
+  √ t136_ok
+  √ t137_ok
+  √ t138_ok
+  √ t139_ok
+  √ t140_ok
+  √ t141_ok (1 ms)
+  √ t142_ok
+  √ t143_ok
+  √ t144_ok
+  √ t145_ok
+  √ t146_ok
+  √ t147_ok
+  √ t148_ok
+  √ t149_ok
+  √ t150_ok
+  √ t151_ok
+  √ t152_ok
+  √ t153_ok (1 ms)
+  √ t154_ok
+  √ t155_ok
+  √ t156_ok
+  √ t157_ok
+  √ t158_ok
+  √ t159_ok
+  √ t160_ok
+  √ t161_ok
+  √ t162_ok
+  √ t163_ok
+  √ t164_ok (1 ms)
+  √ t165_ok
+  √ t166_ok
+  √ t167_ok
+  √ t168_ok
+  √ t169_ok
+  √ t170_ok
+  √ t171_ok
+  √ t172_ok
+  √ t173_ok
+  √ t174_ok
+  √ t175_ok (1 ms)
+  √ t176_ok
+  √ t177_ok
+  √ t178_ok
+  √ t179_ok
+  √ t180_ok
+  √ t181_ok
+  √ t182_ok
+  √ t183_ok
+  √ t184_ok
+  √ t185_ok
+  √ t186_ok
+  √ t187_ok
+  √ t188_ok
+  √ t189_ok
+  √ t190_ok
+  √ t191_ok
+  √ t192_ok
+  √ t193_ok
+  √ t194_ok
+  √ t195_ok
+  √ t196_ok
+  √ t197_ok
+  √ t198_ok
+  √ t199_ok
+  √ t200_ok
+  √ t201_ok
+  √ t202_ok
+  √ t203_ok
+  √ t204_ok
+  √ t205_ok
+  √ t206_ok
+  √ t207_ok
+  √ t208_ok
+  √ t209_ok
+  √ t210_ok
+  √ t211_ok
+  √ t212_ok
+  √ t213_ok
+  √ t214_ok
+  √ t215_ok
+  √ t216_ok
+  √ t217_ok
+  √ t218_ok
+  √ t219_ok
+  √ t220_ok (1 ms)
+  √ t221_ok
+  √ t222_ok
+  √ t223_ok
+  √ t224_ok
+  √ t225_ok
+  √ t226_ok
+  √ t227_ok
+  √ t228_ok
+  √ t229_ok
+  × t230_marker_late (1 ms)
+  √ t231_ok
+  √ t232_ok
+  √ t233_ok
+  √ t234_ok
+  √ t235_ok
+  √ t236_ok
+  √ t237_ok
+  √ t238_ok (1 ms)
+  √ t239_ok
+  √ t240_ok
+
+  ● t010_marker_early
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+       [90m8 | [mtest([32m"t008_ok"[33m, [m() [33m=> [m{ expect([35m8[m)[33m.[mtoBe([35m8[m)[33m; [m})[33m;[K[m
+       [90m9 | [mtest([32m"t009_ok"[33m, [m() [33m=> [m{ expect([35m9[m)[33m.[mtoBe([35m9[m)[33m; [m})[33m;[K[m
+    [31m[1m>[90m[22m 10 | [mtest([32m"t010_marker_early"[33m, [m() [33m=> [m{ expect([35m1[m)[33m.[mtoBe([35m2[m)[33m; [m})[33m;[K[m
+[90m[9C|[45X[31m[1m[45C^[m[K
+      [90m11 | [mtest([32m"t011_ok"[33m, [m() [33m=> [m{ expect([35m11[m)[33m.[mtoBe([35m11[m)[33m; [m})[33m;[K[m
+      [90m12 | [mtest([32m"t012_ok"[33m, [m() [33m=> [m{ expect([35m12[m)[33m.[mtoBe([35m12[m)[33m; [m})[33m;[K[m
+      [90m13 | [mtest([32m"t013_ok"[33m, [m() [33m=> [m{ expect([35m13[m)[33m.[mtoBe([35m13[m)[33m; [m})[33m;[K[m
+
+      at Object.toBe (generated.test.js:10:45)
+
+  ● t120_marker_mid
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 9
+    Received: 5
+
+      [90m118 | [mtest([32m"t118_ok"[33m, [m() [33m=> [m{ expect([35m118[m)[33m.[mtoBe([35m118[m)[33m; [m})[33m;[K[m
+      [90m119 | [mtest([32m"t119_ok"[33m, [m() [33m=> [m{ expect([35m119[m)[33m.[mtoBe([35m119[m)[33m; [m})[33m;[K[m
+    [31m[1m>[90m[22m 120 | [mtest([32m"t120_marker_mid"[33m, [m() [33m=> [m{ expect([35m5[m)[33m.[mtoBe([35m9[m)[33m; [m})[33m;[K[m
+[90m[10C|[43X[31m[1m[43C^[m[K
+      [90m121 | [mtest([32m"t121_ok"[33m, [m() [33m=> [m{ expect([35m121[m)[33m.[mtoBe([35m121[m)[33m; [m})[33m;[K[m
+      [90m122 | [mtest([32m"t122_ok"[33m, [m() [33m=> [m{ expect([35m122[m)[33m.[mtoBe([35m122[m)[33m; [m})[33m;[K[m
+      [90m123 | [mtest([32m"t123_ok"[33m, [m() [33m=> [m{ expect([35m123[m)[33m.[mtoBe([35m123[m)[33m; [m})[33m;[K[m
+
+      at Object.toBe (generated.test.js:120:43)
+
+  ● t230_marker_late
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 4
+    Received: 3
+
+      [90m228 | [mtest([32m"t228_ok"[33m, [m() [33m=> [m{ expect([35m228[m)[33m.[mtoBe([35m228[m)[33m; [m})[33m;[K[m
+      [90m229 | [mtest([32m"t229_ok"[33m, [m() [33m=> [m{ expect([35m229[m)[33m.[mtoBe([35m229[m)[33m; [m})[33m;[K[m
+    [31m[1m>[90m[22m 230 | [mtest([32m"t230_marker_late"[33m, [m() [33m=> [m{ expect([35m3[m)[33m.[mtoBe([35m4[m)[33m; [m})[33m;[K[m
+[90m[10C|[44X[31m[1m[44C^[m[K
+      [90m231 | [mtest([32m"t231_ok"[33m, [m() [33m=> [m{ expect([35m231[m)[33m.[mtoBe([35m231[m)[33m; [m})[33m;[K[m
+      [90m232 | [mtest([32m"t232_ok"[33m, [m() [33m=> [m{ expect([35m232[m)[33m.[mtoBe([35m232[m)[33m; [m})[33m;[K[m
+      [90m233 | [mtest([32m"t233_ok"[33m, [m() [33m=> [m{ expect([35m233[m)[33m.[mtoBe([35m233[m)[33m; [m})[33m;[K[m
+
+      at Object.toBe (generated.test.js:230:44)
+
+Test Suites: 1 failed, 1 total
+Tests:       3 failed, 237 passed, 240 total
+Snapshots:   0 total
+Time:        0.532 s
+Ran all test suites.

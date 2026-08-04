@@ -1,0 +1,1 @@
+error: pathspec 'does-not-exist-branch-xyz-MARKER_GIT_FAIL_a12f' did not match any file(s) known to git

@@ -1,0 +1,119 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGIN77765F54F0F9
+    Checking clippy-noisy-fixture v0.1.0 (C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture-2\clippy-noisy)
+warning: unneeded `return` statement
+ --> src\main.rs:7:5
+  |
+7 |     return m;
+  |     ^^^^^^^^
+  |
+  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#needless_return
+  = note: `#[warn(clippy::needless_return)]` on by default
+help: remove `return`
+  |
+7 -     return m;
+7 +     m
+  |[17;1Hwarning: writing `&Vec` instead of `&[_]` involves a new object where a slice will do
+  --> src\main.rs:10:22
+   |
+10 | fn needless_clone(v: &Vec<i32>) -> Vec<i32> {
+   |                      ^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#ptr_arg
+   = note: `#[warn(clippy::ptr_arg)]` on by default
+help: change this to
+   |
+10 ~ fn needless_clone(v: &[i32]) -> Vec<i32> {
+11 ~     let x = v.to_owned();
+   |
+]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+warning: returning the result of a `let` binding from a block
+  --> src\main.rs:12:5
+   |
+11 |     let x = v.clone();
+   |     ------------------ unnecessary `let` binding
+12 |     x
+   |     ^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#let_and_return
+   = note: `#[warn(clippy::let_and_return)]` on by default
+help: return the expression directly
+   |
+11 ~
+12 ~     v.clone()
+   |
+
+warning: writing `&Vec` instead of `&[_]` involves a new object where a slice will do
+  --> src\main.rs:15:22
+   |
+15 | fn len_zero_check(v: &Vec<i32>) -> bool {
+   |                      ^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#ptr_arg
+help: change this to
+   |
+15 - fn len_zero_check(v: &Vec<i32>) -> bool {
+15 + fn len_zero_check(v: &[i32]) -> bool {
+   |
+
+warning: length comparison to zero
+  --> src\main.rs:16:5
+   |
+16 |     v.len() == 0
+   |     ^^^^^^^^^^^^ help: using `is_empty` is clearer and more explicit: `v.is_empty()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#len_zero
+   = note: `#[warn(clippy::len_zero)]` on by default
+
+warning: match can be simplified with `.unwrap_or_default()`
+  --> src\main.rs:20:5
+   |
+20 | /     match x {
+21 | |         Some(v) => v,
+22 | |         None => 0,
+23 | |     }
+   | |_____^ help: replace it with: `x.unwrap_or_default()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#manual_unwrap_or_default
+   = note: `#[warn(clippy::manual_unwrap_or_default)]` on by default
+
+warning: redundant redefinition of a binding `x`
+  --> src\main.rs:27:5
+   |
+27 |     let x = x;
+   |     ^^^^^^^^^^
+   |
+help: `x` is initially defined here
+  --> src\main.rs:26:26
+   |
+26 | fn redundant_field_names(x: i32) -> (i32,) {
+   |                          ^
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#redundant_locals
+   = note: `#[warn(clippy::redundant_locals)]` on by default
+
+warning: `to_string` applied to a type that implements `Display` in `println!` args
+  --> src\main.rs:42:21
+   |
+42 |     println!("{}", s.to_string());
+   |                     ^^^^^^^^^^^^ help: remove this
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#to_string_in_format_args
+   = note: `#[warn(clippy::to_string_in_format_args)]` on by default
+
+warning: the loop variable `i` is only used to index `v`
+  --> src\main.rs:44:14
+   |
+44 |     for i in 0..v.len() {
+   |              ^^^^^^^^^^
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.97.0/index.html#needless_range_loop
+   = note: `#[warn(clippy::needless_range_loop)]` on by default
+help: consider using an iterator
+   |
+44 -     for i in 0..v.len() {
+44 +     for <item> in &v {
+   |
+
+warning: `clippy-noisy-fixture` (bin "clippy-noisy-fixture") generated 9 warnings (8 duplicates) (run `cargo clippy --fix --bin "clippy-noisy-fixture" -p clippy-noisy-fixture -- ` to apply 1 suggestion)
+warning: `clippy-noisy-fixture` (bin "clippy-noisy-fixture" test) generated 9 warnings (1 duplicate) (run `cargo clippy --fix --bin "clippy-noisy-fixture" -p clippy-noisy-fixture --tests -- ` to apply 4 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.39s
+PTY26END77765F54F0F9

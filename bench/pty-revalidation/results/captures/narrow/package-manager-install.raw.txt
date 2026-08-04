@@ -1,0 +1,5 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGINB428AE6BA26C[3;1Hadded 394 packages in 8s
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+PTY26ENDB428AE6BA26C
+]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h

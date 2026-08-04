@@ -1,0 +1,22 @@
+# DETACHED crate — the empty [workspace] stanza is what keeps `cargo test --workspace` at its
+# 442/0/4 baseline. Same shape as the 2.5 bake-off comparison crate. It is never a workspace member
+# and nothing in `crates/` depends on it.
+[package]
+name = "pty26-capture"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+manifoldd = { path = "../../../crates/manifoldd" }
+protocol = { path = "../../../crates/protocol" }
+
+[[bin]]
+name = "pty26-emit"
+path = "src/bin/emit.rs"
+
+[[bin]]
+name = "pty26-capture"
+path = "src/main.rs"

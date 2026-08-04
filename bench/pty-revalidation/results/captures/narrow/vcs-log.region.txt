@@ -1,0 +1,359 @@
+commit 4fb3005405ba80c312647856006d280420c1770c
+Author: Dev User <dev@example.com>
+Date:   Sun Jul 26 17:29:27 2026 -0500[6;1H    P1 re-scope v2: L2-only + MCP per p0-gate §Corrections; contrarian-hardened (U1-U4, I1-I9)
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>[10;1H docs/roadmap/_roadmap.md                      |  34 +-
+ docs/roadmap/phase-1-headless-shaping-core.md | 513 +++++++++++++++++++++++---
+ 2 files changed, 489 insertions(+), 58 deletions(-)[14;1Hcommit 03081ddcb01610c5699ca88732dac2395523d1de
+Author: Dev User <dev@example.com>
+Date:   Sun Jul 26 12:04:01 2026 -0500[18;1H    docs: update README + roadmap to post-P0 state
+
+    README: state banner (P0 complete, NO-GO/GO verdict), load-bearing facts
+    revised against live 2.1.220 evidence (permission-rebind, no exec-form
+    hooks, no persistent shell, pipe-mode noise), new next-action + fresh-
+    session kickoff prompt pointing at docs/p0-gate.md. Roadmap index: status
+    + P0 marked complete, P1 flagged needs-re-scope. Phase-0 file: completion
+    banner + tasks checked off as executed record.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>[29;1H README.md                                      | 31 +++++++++++++++++---------
+ docs/roadmap/_roadmap.md                       |  6 ++---]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+ docs/roadmap/phase-0-steering-shaping-spike.md | 20 ++++++++++-------
+ 3 files changed, 36 insertions(+), 21 deletions(-)
+
+commit f1a1360b70ceafdd98c2f458595e359f39f9a60d
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 03:20:10 2026 -0500
+
+    gitignore generated bench payload
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ .gitignore | 1 +
+ 1 file changed, 1 insertion(+)
+
+commit e82de5d018ff19dc7b483ae6fcc73ba77442d823
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 03:19:59 2026 -0500
+
+    P0 task 0.8: GO/NO-GO gate memo — NO-GO on L1, GO on L2-only re-architecture
+
+    Axis (a) W7 hard fail: CC 2.1.220 re-matches permission rules against the
+    rewritten command (live deny-bypass evidence). Axis (b) fail as measured
+    (pipe-mode fixtures below truncation threshold; not p-hacked). Axis (c)
+    fail for fast commands (~300ms/command, bash-wrapped hooks dominate).
+    Axis (d) partial-clean, superseded. Axis (e) Rust validated, keep.
+    0.1 + 0.5 graduate; classifier archived with its 58-test suite.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ docs/p0-gate.md | 149 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 149 insertions(+)
+
+commit f40cfae18698905961883505a0e6673d9c1dea08
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 03:18:53 2026 -0500
+
+    P0 tasks 0.6+0.7: measurement results
+
+    Token (axis b, PROVISIONAL local tokenizer — no API key on machine):
+    docker-build -50%, git-log-stat -44%; npm/pytest/tsc unchanged (below
+    truncation threshold in pipe mode) -> all-5-individually FAILS as measured.
+
+    Overhead (axis c, hyperfine n=50): direct hook pre 34ms mean; bash-wrapped
+    CC-realistic hook 139ms mean (bash floor alone 79ms); mfd exec adds ~25ms.
+    Per command: ~2x139 + 25 = ~300ms -> fails max(200ms,10%) for fast commands.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ bench/canonical/measure/token-results.json      | 52 +++++++++++++++++++++++++
+ bench/overhead/spawn-bench-bashfloor-results.md |  5 +++
+ bench/overhead/spawn-bench-results.md           |  5 +++
+ bench/overhead/spawn-bench-wrapped-results.md   |  3 ++
+ 4 files changed, 65 insertions(+)
+
+commit fde58ce68d542fccee0d3a18aa73e1a14c563862
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 03:15:46 2026 -0500
+
+    P0 task 0.5: L2 PostToolUse backstop
+
+    Mechanical head/tail truncation lives in crates/shape (graduates to Phase 1) so
+    it's reachable both via `mfd hook post` and `mfd shape` (the path
+    measure-tokens.mjs uses). Threshold: >200 lines OR >16 KiB, keep head/tail 80
+    lines each, elision marker with line/byte counts in between. Operates on raw
+    byte lines (split_inclusive on \n) so it never panics on non-UTF-8 or CRLF
+    input, and falls back to passthrough when there aren't enough lines to leave a
+    real gap (e.g. one giant line).
+
+    hook/post.rs parses PostToolUse payloads captured live against CC 2.1.220
+    (tests/fixtures/post-payload-sample.json): tool_response is an object with
+    stdout/stderr/interrupted/isImage/noOutputExpected, not a bare string.
+    updatedToolOutput carries the whole object back with only shaped text fields
+    replaced. Verified live in a scratch project that CC 2.1.220 actually applies
+    updatedToolOutput from a PostToolUse hook (a marker prepended to
+    tool_response.stdout showed up verbatim in the model's final answer).
+    Fail-open on anything unrecognized: wrong tool, missing/malformed
+    tool_response, non-string fields, truncated JSON.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ crates/mfd/src/hook/mod.rs                         |   4 +-
+ crates/mfd/src/hook/post.rs                        |  72 ++++++++
+ crates/mfd/src/main.rs                             |  15 +-
+ crates/mfd/tests/fixtures/post-payload-sample.json |  25 +++
+ crates/mfd/tests/post_0_5.rs                       | 183 +++++++++++++++++++++
+ crates/shape/src/lib.rs                            | 168 ++++++++++++++++++-
+ 6 files changed, 455 insertions(+), 12 deletions(-)
+
+commit 31c15d09e36169ceb74b60a28aa5548d43b39d1f
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 03:07:06 2026 -0500
+
+    P0 task 0.4: classifier + L1 rewrite
+
+    Ports the verified reference tokenizer/classifier from the 0.3 spike
+    (spikes/parser-eval.md) into crates/mfd/src/hook/classify.rs unchanged, and
+    wires it to a real PreToolUse rewrite in hook/pre.rs. mfd becomes lib+bin so
+    the classifier is testable in-process.
+
+    - classify.rs: hand-rolled, quote-aware, deny-by-default tokenizer, zero new
+      deps. 15/15 Tier-A fixtures, 39 adversarial probes.
+    - pre.rs: emits hookSpecificOutput.updatedInput.command with the mfd exec
+      invocation; single-quote-escaped argv, mfd path forward-slashed for bash;
+      carries the rest of tool_input forward untouched.
+    - mfd exec: --env K=V (repeatable, child-scoped only, per W2-b2) and a Windows
+      PATHEXT fallback. The fallback fixes a live fidelity defect found in the
+      0.4 scratch session: CreateProcess does not append extensions, so the
+      rewrite of LEAF-a1 (`npm install`) failed with exit 127 where the original
+      command succeeded. MFD_EXEC_LOG mirrors MFD_HOOK_LOG so it is possible to
+      prove which process actually ran.
+    - Kill-switch and fail-open contract unchanged: any parse/classify/format
+      error emits nothing and exits 0; a rewrite is only emitted when every step
+      succeeded.
+    - tests/wrinkles.rs reads wrinkle-suite/cases.json at test time; Tier-B cases
+      are reported as skipped (live-session oracles). tests/rewrite_quoting.rs
+      runs the generated string through Git Bash and asserts byte-exact argv.
+
+    One smoke_0_1 test had to change: it asserted the 0.1 stub emitted nothing for
+    `npm install`, which is now fixture LEAF-a1, a rewrite. The kill-switch and
+    fail-open fixtures are untouched.
+
+    Hook latency (hyperfine -N, 300 runs, 30 KB payload): 27.9 ms median, well
+    inside the 50 ms budget; classify+respond is noise against the ~30 ms Windows
+    spawn floor.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ crates/mfd/Cargo.toml               |   4 +
+ crates/mfd/src/hook/classify.rs     | 289 ++++++++++++++++++++++++++++++++++++
+ crates/mfd/src/hook/mod.rs          |   7 +
+ crates/mfd/src/hook/pre.rs          |  96 ++++++++++++
+ crates/mfd/src/lib.rs               |   5 +
+ crates/mfd/src/main.rs              | 116 +++++++++++++--
+ crates/mfd/tests/rewrite_quoting.rs | 172 +++++++++++++++++++++
+ crates/mfd/tests/smoke_0_1.rs       |  79 +++++++++-
+ crates/mfd/tests/wrinkles.rs        | 271 +++++++++++++++++++++++++++++++++
+ 9 files changed, 1021 insertions(+), 18 deletions(-)
+
+commit 624ebef4d44ffa3c19432fc3b4e84f1124023e9a
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:51:20 2026 -0500
+
+    P0 task 0.6 (measure): token-count runner, dual backend
+
+    Raw-vs-shaped token counting over the 5 canonical fixtures. Uses the pinned
+    Anthropic count_tokens API when ANTHROPIC_API_KEY is set (authoritative for
+    gate axis b); falls back to the pinned local @anthropic-ai/tokenizer with an
+    explicit PROVISIONAL label otherwise (no API key exists on this machine).
+    Shaped = raw piped through the real 'mfd shape' path; runs after 0.5 wires
+    the mechanical head/tail into it.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ .gitignore                                 |  1 +
+ bench/canonical/measure/measure-tokens.mjs | 93 ++++++++++++++++++++++++++++++
+ bench/canonical/measure/package-lock.json  | 44 ++++++++++++++
+ bench/canonical/measure/package.json       |  8 +++
+ 4 files changed, 146 insertions(+)
+
+commit 4a32d8a3a2cdfe26ca55a7a2cac9b416887f6c7b
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:47:14 2026 -0500
+
+    P0 task 0.3: shell-parser feasibility spike
+
+    Evaluated tree-sitter-bash, yash-syntax, conch-parser, shell-words (plus
+    brush-parser, which the roadmap did not list but is the strongest crate in
+    this space) against the 15 Tier-A fixtures in wrinkle-suite/cases.json and
+    26 adversarial probes, each with a real classifier implementation in a
+    throwaway workspace using mfd's exact release profile.
+
+    Decision: no parser crate. The classifier is a hand-rolled, deny-by-default,
+    quote-aware tokenizer with zero dependencies (15/15 fixtures, 25/25 probes,
+    +8 KB).
+
+    A shell parser answers "what is the structure of this script", not "can this
+    run with no shell in the loop". Parsers deliberately defer glob/brace/tilde
+    expansion to a later evaluation stage, so those metacharacters arrive as
+    ordinary literal words: brush-parser and yash-syntax both silently rewrote
+    `rm *.tmp` and `mkdir -p a/{b,c}`. tree-sitter-bash yields spans not values,
+    does no unescaping, and failed committed fixture W4-a2. Any crate therefore
+    needs the same character-level denylist bolted on top, at which point the
+    denylist already decides passthrough and only quote removal remains.
+
+    Also recorded: yash-syntax is GPL-3.0-or-later (hard blocker vs this MIT
+    workspace); conch-parser is unmaintained since 2019 with future-incompat
+    warnings; parse latency is NOT a differentiator (all candidates lost in ~30 ms
+    Windows process-spawn noise) so the size argument stands on spec S10 alone.
+
+    Defines fidelity as a one-directional claim over a closed in-scope grammar,
+    documents the out-of-scope list and the one soft spot (builtin denylist), and
+    carries the verified reference implementation as an appendix for 0.4.
+
+    Flags for 0.7: bare spawn of a 120 KB Rust exe measures ~30 ms median here,
+    against 0.4's <50 ms end-to-end budget with two spawns per Bash call.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ crates/mfd/spikes/parser-eval.md | 543 +++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 543 insertions(+)
+
+commit d199ef94b1ad7c417b39cfcddc667051b73697a8
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:32:57 2026 -0500
+
+    P0 task 0.6 (capture): docker-build fixture captured on retry
+
+    Transient Docker Hub CDN flake cleared; 25 KB BuildKit plain-progress log
+    captured (all on stderr, stdout empty — noted in manifest), exit 0.
+    BLOCKED.md removed.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ bench/canonical/fixtures/docker-build/BLOCKED.md   |  47 ---
+ .../canonical/fixtures/docker-build/exit-code.txt  |   1 +
+ .../canonical/fixtures/docker-build/raw.stderr.txt | 329 +++++++++++++++++++++
+ .../canonical/fixtures/docker-build/raw.stdout.txt |   0
+ bench/canonical/manifest.json                      |  99 +++++--
+ 5 files changed, 409 insertions(+), 67 deletions(-)
+
+commit 5acf30f3725219ef065814818316ec6d5879bcde
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:30:58 2026 -0500
+
+    P0 task 0.6 (capture): canonical command fixtures
+
+    Raw stdout/stderr/exit captures of 5 canonical noisy commands (npm
+    install, pytest -v, docker build, git log --stat, tsc --build
+    --verbose --force) for Manifold's shaping benchmarks, spawned via
+    redirection with no TTY to match Claude Code's Bash tool exactly.
+    docker-build is BLOCKED due to transient registry/CDN pull failures
+    after 2+ retries; the other 4 are fully captured with a manifest
+    (sha256 + sizes + environment versions) and re-capture instructions.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ bench/canonical/README.md                          | 108 ++++++++
+ bench/canonical/fixtures/docker-build/BLOCKED.md   |  47 ++++
+ bench/canonical/fixtures/docker-build/Dockerfile   |  21 ++
+ .../canonical/fixtures/git-log-stat/exit-code.txt  |   1 +
+ .../canonical/fixtures/git-log-stat/raw.stderr.txt |   0
+ .../canonical/fixtures/git-log-stat/raw.stdout.txt | 301 +++++++++++++++++++++
+ bench/canonical/fixtures/npm-install/exit-code.txt |   1 +
+ .../canonical/fixtures/npm-install/raw.stderr.txt  |   2 +
+ .../canonical/fixtures/npm-install/raw.stdout.txt  |   2 +
+ .../fixtures/pytest-verbose/exit-code.txt          |   1 +
+ .../fixtures/pytest-verbose/raw.stderr.txt         |   0
+ .../fixtures/pytest-verbose/raw.stdout.txt         |  45 +++
+ .../fixtures/tsc-build-verbose/exit-code.txt       |   1 +
+ .../fixtures/tsc-build-verbose/raw.stderr.txt      |   0
+ .../fixtures/tsc-build-verbose/raw.stdout.txt      | 119 ++++++++
+ .../verbose-fallback.exit-code.txt                 |   1 +
+ .../tsc-build-verbose/verbose-fallback.stderr.txt  |   0
+ .../tsc-build-verbose/verbose-fallback.stdout.txt  |  18 ++
+ bench/canonical/manifest.json                      |  81 ++++++
+ 19 files changed, 749 insertions(+)
+
+commit 203d3d1f61896a7945fdede2a4e6b2c8a2fa89ce
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:29:46 2026 -0500
+
+    P0 task 0.7 (scaffold): spawn-bench harness vs 0.1 stub
+
+    hyperfine harness for the isolated Windows hook-spawn measurement: spawn
+    floor, bare mfd spawn, direct hook-pre with a generated ~30 KB realistic
+    payload (--input), and the bash-wrapped CC-realistic path per the 0.1
+    finding. Real numbers land at 0.7 once the 0.4 classifier exists.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ bench/overhead/gen-payload.py     | 34 ++++++++++++++++++++++++++++++++++
+ bench/overhead/run-spawn-bench.sh | 37 +++++++++++++++++++++++++++++++++++++
+ 2 files changed, 71 insertions(+)
+
+commit 5d072888f9655938f2fcdda4d82a93f288b39481
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:27:11 2026 -0500
+
+    P0 task 0.2: wrinkle fixtures
+
+    Author wrinkle-suite/cases.json (18 cases covering W1-cd, W2-env,
+    W4-quoting, plus baseline leaf-positive and the W3/W6-cut pipe/bg/detach
+    rule), known-gaps.md documenting the hard passthrough rule for cut
+    wrinkles, and W7-permission-prompt.md specifying how 0.4 will verify the
+    permission prompt shows the original command, not the mfd exec rewrite.
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ wrinkle-suite/W7-permission-prompt.md |  59 +++++++++++++
+ wrinkle-suite/cases.json              | 157 ++++++++++++++++++++++++++++++++++
+ wrinkle-suite/known-gaps.md           |  39 +++++++++
+ 3 files changed, 255 insertions(+)
+
+commit 630d335a0a5f0522679e588b5d913c68f5ad297d
+Author: Dev User <dev@example.com>
+Date:   Sat Jul 25 02:23:55 2026 -0500
+
+    P0 task 0.1: scaffold, kill-switch, fail-open, stubs + live hook verification
+
+    Cargo workspace (crates/mfd + crates/shape) with the size profile committed
+    day 1. mfd: exec passthrough, shape identity, hook pre/post no-op stubs;
+    MANIFOLD_DISABLE=1 kill-switch first-line; fail-open on handled errors;
+    panic exits non-2 (non-blocking per CC hook contract). 9 tests green.
+
+    Live-verified against a scratch CC project (CC 2.1.220/Windows):
+    - hooks fire, but are ALWAYS bash-wrapped — `args` does not bypass the shell
+      (no true exec form on this CC version); finding recorded in
+      bench/overhead/early-findings.md for the 0.7/0.8 overhead budget
+    - hook command paths must use forward slashes on Windows
+    - MFD_HOOK_LOG trace added for hook-fire verification (and later W7 checks)
+
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+ .gitignore                                     |   3 +
+ Cargo.lock                                     | 110 ++++++++++++++++
+ Cargo.toml                                     |  18 +++
+ README.md                                      |  48 +++++++
+ bench/overhead/early-findings.md               |  29 ++++
+ crates/mfd/Cargo.toml                          |  13 ++
+ crates/mfd/src/main.rs                         | 108 +++++++++++++++
+ crates/mfd/tests/smoke_0_1.rs                  | 111 ++++++++++++++++
+ crates/shape/Cargo.toml                        |   7 +
+ crates/shape/src/lib.rs                        |  30 +++++
+ docs/research/agent-mechanics.md               | 117 ++++++++++++++++
+ docs/research/architecture-options.md          | 102 ++++++++++++++
+ docs/research/landscape.md                     | 116 ++++++++++++++++
+ docs/research/protocols.md                     | 114 ++++++++++++++++
+ docs/research/stack-efficiency-rust.md         | 154 ++++++++++++++++++++++
+ docs/research/token-efficiency.md              | 137 +++++++++++++++++++
+ docs/review-contrarian.md                      |  71 ++++++++++
+ docs/roadmap/_roadmap.md                       |  65 +++++++++
+ docs/roadmap/phase-0-steering-shaping-spike.md |  56 ++++++++
+ docs/roadmap/phase-1-headless-shaping-core.md  |  67 ++++++++++
+ docs/roadmap/phase-2-session-daemon.md         |  50 +++++++
+ docs/roadmap/phase-3-supervisor-ui.md          |  41 ++++++
+ docs/roadmap/phase-4-gated.md                  |  33 +++++
+ docs/roadmap/risk-register.md                  |  74 +++++++++++
+ docs/spec.md                                   | 176 +++++++++++++++++++++++++
+ hooks/settings-example.json                    |  29 ++++
+ 26 files changed, 1879 insertions(+)

@@ -1,0 +1,291 @@
+[3;1Hrunning 0 tests[5;1Htest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s[8;1Hrunning 240 tests
+test test_001_ok ... ok
+test test_002_ok ... ok
+test test_003_ok ... ok
+test test_004_ok ... ok
+test test_005_ok ... ok
+test test_006_ok ... ok
+test test_007_ok ... ok
+test test_008_ok ... ok
+test test_009_ok ... ok
+test test_010_marker_early ... FAILED
+test test_011_ok ... ok
+test test_012_ok ... ok
+test test_013_ok ... ok
+test test_014_ok ... ok
+test test_015_ok ... ok
+test test_016_ok ... ok
+test test_017_ok ... ok
+test test_018_ok ... ok
+test test_019_ok ... ok
+test test_020_ok ... ok
+test test_021_ok ... ok
+test test_022_ok ... ok]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+test test_023_ok ... ok
+test test_024_ok ... ok
+test test_025_ok ... ok
+test test_026_ok ... ok
+test test_027_ok ... ok
+test test_028_ok ... ok
+test test_029_ok ... ok
+test test_030_ok ... ok
+test test_031_ok ... ok
+test test_032_ok ... ok
+test test_033_ok ... ok
+test test_034_ok ... ok
+test test_035_ok ... ok
+test test_036_ok ... ok
+test test_037_ok ... ok
+test test_038_ok ... ok
+test test_039_ok ... ok
+test test_040_ok ... ok
+test test_041_ok ... ok
+test test_042_ok ... ok
+test test_043_ok ... ok
+test test_044_ok ... ok
+test test_045_ok ... ok
+test test_046_ok ... ok
+test test_047_ok ... ok
+test test_048_ok ... ok
+test test_049_ok ... ok
+test test_050_ok ... ok
+test test_051_ok ... ok
+test test_052_ok ... ok
+test test_053_ok ... ok
+test test_054_ok ... ok
+test test_055_ok ... ok
+test test_056_ok ... ok
+test test_057_ok ... ok
+test test_058_ok ... ok
+test test_059_ok ... ok
+test test_060_ok ... ok
+test test_061_ok ... ok
+test test_062_ok ... ok
+test test_063_ok ... ok
+test test_064_ok ... ok
+test test_065_ok ... ok
+test test_066_ok ... ok
+test test_067_ok ... ok
+test test_068_ok ... ok
+test test_069_ok ... ok
+test test_070_ok ... ok
+test test_071_ok ... ok
+test test_072_ok ... ok
+test test_073_ok ... ok
+test test_074_ok ... ok
+test test_075_ok ... ok
+test test_076_ok ... ok
+test test_077_ok ... ok
+test test_078_ok ... ok
+test test_079_ok ... ok
+test test_080_ok ... ok
+test test_081_ok ... ok
+test test_082_ok ... ok
+test test_083_ok ... ok
+test test_084_ok ... ok
+test test_085_ok ... ok
+test test_086_ok ... ok
+test test_087_ok ... ok
+test test_088_ok ... ok
+test test_089_ok ... ok
+test test_090_ok ... ok
+test test_091_ok ... ok
+test test_092_ok ... ok
+test test_093_ok ... ok
+test test_094_ok ... ok
+test test_095_ok ... ok
+test test_096_ok ... ok
+test test_097_ok ... ok
+test test_098_ok ... ok
+test test_099_ok ... ok
+test test_100_ok ... ok
+test test_101_ok ... ok
+test test_102_ok ... ok
+test test_103_ok ... ok
+test test_104_ok ... ok
+test test_105_ok ... ok
+test test_106_ok ... ok
+test test_107_ok ... ok
+test test_108_ok ... ok
+test test_109_ok ... ok
+test test_110_ok ... ok
+test test_111_ok ... ok
+test test_112_ok ... ok
+test test_113_ok ... ok
+test test_114_ok ... ok
+test test_115_ok ... ok
+test test_116_ok ... ok
+test test_117_ok ... ok
+test test_118_ok ... ok
+test test_119_ok ... ok
+test test_120_marker_mid ... FAILED
+test test_121_ok ... ok
+test test_122_ok ... ok
+test test_123_ok ... ok
+test test_124_ok ... ok
+test test_125_ok ... ok
+test test_126_ok ... ok
+test test_127_ok ... ok
+test test_128_ok ... ok
+test test_129_ok ... ok
+test test_130_ok ... ok
+test test_131_ok ... ok
+test test_132_ok ... ok
+test test_133_ok ... ok
+test test_134_ok ... ok
+test test_135_ok ... ok
+test test_136_ok ... ok
+test test_137_ok ... ok
+test test_138_ok ... ok
+test test_139_ok ... ok
+test test_140_ok ... ok
+test test_141_ok ... ok
+test test_142_ok ... ok
+test test_143_ok ... ok
+test test_144_ok ... ok
+test test_145_ok ... ok
+test test_146_ok ... ok
+test test_147_ok ... ok
+test test_148_ok ... ok
+test test_149_ok ... ok
+test test_150_ok ... ok
+test test_151_ok ... ok
+test test_152_ok ... ok
+test test_153_ok ... ok
+test test_154_ok ... ok
+test test_155_ok ... ok
+test test_156_ok ... ok
+test test_157_ok ... ok
+test test_158_ok ... ok
+test test_159_ok ... ok
+test test_160_ok ... ok
+test test_161_ok ... ok
+test test_162_ok ... ok
+test test_163_ok ... ok
+test test_164_ok ... ok
+test test_165_ok ... ok
+test test_166_ok ... ok
+test test_167_ok ... ok
+test test_168_ok ... ok
+test test_169_ok ... ok
+test test_170_ok ... ok
+test test_171_ok ... ok
+test test_172_ok ... ok
+test test_173_ok ... ok
+test test_174_ok ... ok
+test test_175_ok ... ok
+test test_176_ok ... ok
+test test_177_ok ... ok
+test test_178_ok ... ok
+test test_179_ok ... ok
+test test_180_ok ... ok
+test test_181_ok ... ok
+test test_182_ok ... ok
+test test_183_ok ... ok
+test test_184_ok ... ok
+test test_185_ok ... ok
+test test_186_ok ... ok
+test test_187_ok ... ok
+test test_188_ok ... ok
+test test_189_ok ... ok
+test test_190_ok ... ok
+test test_191_ok ... ok
+test test_192_ok ... ok
+test test_193_ok ... ok
+test test_194_ok ... ok
+test test_195_ok ... ok
+test test_196_ok ... ok
+test test_197_ok ... ok
+test test_198_ok ... ok
+test test_199_ok ... ok
+test test_200_ok ... ok
+test test_201_ok ... ok
+test test_202_ok ... ok
+test test_203_ok ... ok
+test test_204_ok ... ok
+test test_205_ok ... ok
+test test_206_ok ... ok
+test test_207_ok ... ok
+test test_208_ok ... ok
+test test_209_ok ... ok
+test test_210_ok ... ok
+test test_211_ok ... ok
+test test_212_ok ... ok
+test test_213_ok ... ok
+test test_214_ok ... ok
+test test_215_ok ... ok
+test test_216_ok ... ok
+test test_217_ok ... ok
+test test_218_ok ... ok
+test test_219_ok ... ok
+test test_220_ok ... ok
+test test_221_ok ... ok
+test test_222_ok ... ok
+test test_223_ok ... ok
+test test_224_ok ... ok
+test test_225_ok ... ok
+test test_226_ok ... ok
+test test_227_ok ... ok
+test test_228_ok ... ok
+test test_229_ok ... ok
+test test_230_marker_late ... FAILED
+test test_231_ok ... ok
+test test_232_ok ... ok
+test test_233_ok ... ok
+test test_234_ok ... ok
+test test_235_ok ... ok
+test test_236_ok ... ok
+test test_237_ok ... ok
+test test_238_ok ... ok
+test test_239_ok ... ok
+test test_240_ok ... ok
+
+failures:
+
+---- test_010_marker_early stdout ----
+
+thread 'test_010_marker_early' (55096) panicked at tests\generated.rs:50:5:
+assertion `left == right` failed: MARKER_EARLY_UNIQUE_TAG_7f3a: expected 2 got 1
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- test_120_marker_mid stdout ----
+
+thread 'test_120_marker_mid' (28332) panicked at tests\generated.rs:600:5:
+assertion `left == right` failed: MARKER_MID_UNIQUE_TAG_c91e: expected 9 got 5
+  left: 5
+ right: 9
+
+---- test_230_marker_late stdout ----
+
+thread 'test_230_marker_late' (10072) panicked at tests\generated.rs:1150:5:
+assertion `left == right` failed: MARKER_LATE_UNIQUE_TAG_2bd0: expected 4 got 3
+  left: 3
+ right: 4
+
+
+failures:
+    test_010_marker_early
+    test_120_marker_mid
+    test_230_marker_late
+
+test result: FAILED. 237 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+       Dirty cargo-test-long-fixture v0.1.0 (C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\cargo-test-long): th
+[29;120Hhe file `tests\generated.rs` has changed (13429579289.554403100s, 31s after last build at 13429579258.480556500s)        
+   Compiling cargo-test-long-fixture v0.1.0 (C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\cargo-test-long)    
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name generated
+[29;120Hd --edition=2021 'tests\generated.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emi
+[29;120Hit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, value
+[29;120Hes())' -C metadata=0d7ffd17d68f2ac1 -C extra-filename=-c51dd0f40669bdf0 --out-dir 'C:\Users\AUser\AppData\Local\Tem
+[29;120Hmp\mfd-injected-2\cargo-test-long\target\debug\deps' -C 'incremental=C:\Users\AUser\AppData\Local\Temp\mfd-injected
+[29;120Hd-2\cargo-test-long\target\debug\incremental' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\cargo
+[29;120Ho-test-long\target\debug\deps' --extern 'cargo_test_long_fixture=C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\c
+[29;120Hcargo-test-long\target\debug\deps\libcargo_test_long_fixture-78be6e1745c2c747.rlib'`
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.06s
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\cargo-test-long\target\debug\deps\cargo_test_long_f
+[29;120Hfixture-15ac4f767739231c.exe --test-threads=1`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\cargo-test-long\target\debug\deps\generated-c51dd0f
+[29;120Hf40669bdf0.exe --test-threads=1`
+error: test failed, to rerun pass `--test generated`

@@ -1,0 +1,441 @@
+{
+  "arm": "wide",
+  "geometry": {
+    "rows": 30,
+    "cols": 2200
+  },
+  "host": {
+    "kind": "os-kernel32",
+    "path": "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+    "is_os": "true"
+  },
+  "units": "bytes",
+  "classes": {
+    "package-manager-install": {
+      "pipe": {
+        "in": 549,
+        "out": 549,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 5,
+        "changed": false
+      },
+      "pty": {
+        "in": 553,
+        "out": 553,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 4,
+        "changed": false
+      }
+    },
+    "compiler-build-verbose": {
+      "pipe": {
+        "in": 21454,
+        "out": 1523,
+        "reduction": 0.9290109070569591,
+        "retention": 0.07098909294304093,
+        "lines": 40,
+        "changed": true
+      },
+      "pty": {
+        "in": 21579,
+        "out": 1515,
+        "reduction": 0.9297928541637703,
+        "retention": 0.07020714583622967,
+        "lines": 40,
+        "changed": true
+      }
+    },
+    "test-runner-failure": {
+      "pipe": {
+        "in": 4129,
+        "out": 4129,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 47,
+        "changed": false
+      },
+      "pty": {
+        "in": 4268,
+        "out": 4268,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 31,
+        "changed": false
+      }
+    },
+    "vcs-log": {
+      "pipe": {
+        "in": 19029,
+        "out": 2002,
+        "reduction": 0.8947921593357507,
+        "retention": 0.1052078406642493,
+        "lines": 370,
+        "changed": true
+      },
+      "pty": {
+        "in": 18947,
+        "out": 2014,
+        "reduction": 0.8937034886789466,
+        "retention": 0.10629651132105347,
+        "lines": 360,
+        "changed": true
+      }
+    },
+    "generic-noisy-other": {
+      "pipe": {
+        "in": 4535,
+        "out": 4535,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 120,
+        "changed": false
+      },
+      "pty": {
+        "in": 4647,
+        "out": 4647,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 118,
+        "changed": false
+      }
+    },
+    "container-build": {
+      "pipe": {
+        "in": 7408,
+        "out": 7408,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 139,
+        "changed": false
+      },
+      "pty": {
+        "in": 7538,
+        "out": 7538,
+        "reduction": 0,
+        "retention": 1,
+        "lines": 129,
+        "changed": false
+      }
+    }
+  },
+  "retention": [
+    {
+      "fixture": "cargo-test-long",
+      "marker": "early",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "cargo-test-long",
+      "marker": "mid",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "cargo-test-long",
+      "marker": "late",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "jest-test-long",
+      "marker": "early",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "jest-test-long",
+      "marker": "mid",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "jest-test-long",
+      "marker": "late",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "docker-build-fail",
+      "marker": "early",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "docker-build-fail",
+      "marker": "fail-point",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "git-fail",
+      "marker": "only",
+      "inPipeIn": true,
+      "inPipeOut": true,
+      "inPtyIn": true,
+      "inPtyOut": true,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "cargo-test-workspace-long",
+      "marker": "early",
+      "inPipeIn": true,
+      "inPipeOut": false,
+      "inPtyIn": true,
+      "inPtyOut": false,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "cargo-test-workspace-long",
+      "marker": "mid",
+      "inPipeIn": true,
+      "inPipeOut": false,
+      "inPtyIn": true,
+      "inPtyOut": false,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "cargo-test-workspace-long",
+      "marker": "late",
+      "inPipeIn": true,
+      "inPipeOut": false,
+      "inPtyIn": true,
+      "inPtyOut": false,
+      "regressed": false,
+      "mechanism": ""
+    },
+    {
+      "fixture": "cargo-test-workspace-single-mid",
+      "marker": "mid",
+      "inPipeIn": true,
+      "inPipeOut": false,
+      "inPtyIn": true,
+      "inPtyOut": false,
+      "regressed": false,
+      "mechanism": ""
+    }
+  ],
+  "specificity": {
+    "cargo-build-clean": {
+      "pipe_lines": 60,
+      "pipe_flagged": [],
+      "pty_lines": 60,
+      "pty_flagged": []
+    },
+    "cargo-test-all-pass": {
+      "pipe_lines": 265,
+      "pipe_flagged": [],
+      "pty_lines": 259,
+      "pty_flagged": []
+    },
+    "git-log-clean": {
+      "pipe_lines": 16,
+      "pipe_flagged": [],
+      "pty_lines": 16,
+      "pty_flagged": []
+    },
+    "grep-source-clean": {
+      "pipe_lines": 50,
+      "pipe_flagged": [],
+      "pty_lines": 40,
+      "pty_flagged": []
+    },
+    "npm-install-clean": {
+      "pipe_lines": 21,
+      "pipe_flagged": [],
+      "pty_lines": 20,
+      "pty_flagged": []
+    }
+  },
+  "shipping": [
+    {
+      "class": "package-manager-install",
+      "arm": "pipe",
+      "status": "passthrough",
+      "detail": "unchanged_within_budget",
+      "in": 549,
+      "out": null
+    },
+    {
+      "class": "package-manager-install",
+      "arm": "pty",
+      "status": "passthrough",
+      "detail": "unchanged_within_budget",
+      "in": 553,
+      "out": null
+    },
+    {
+      "class": "compiler-build-verbose",
+      "arm": "pipe",
+      "status": "shaped",
+      "detail": null,
+      "in": 21454,
+      "out": 1657
+    },
+    {
+      "class": "compiler-build-verbose",
+      "arm": "pty",
+      "status": "shaped",
+      "detail": null,
+      "in": 21579,
+      "out": 1649
+    },
+    {
+      "class": "test-runner-failure",
+      "arm": "pipe",
+      "status": "ineligible",
+      "detail": null,
+      "in": 4129,
+      "out": null
+    },
+    {
+      "class": "test-runner-failure",
+      "arm": "pty",
+      "status": "ineligible",
+      "detail": null,
+      "in": 4268,
+      "out": null
+    },
+    {
+      "class": "vcs-log",
+      "arm": "pipe",
+      "status": "shaped",
+      "detail": null,
+      "in": 19029,
+      "out": 2017
+    },
+    {
+      "class": "vcs-log",
+      "arm": "pty",
+      "status": "shaped",
+      "detail": null,
+      "in": 18947,
+      "out": 2040
+    },
+    {
+      "class": "generic-noisy-other",
+      "arm": "pipe",
+      "status": "passthrough",
+      "detail": "unchanged_over_budget",
+      "in": 4535,
+      "out": null
+    },
+    {
+      "class": "generic-noisy-other",
+      "arm": "pty",
+      "status": "passthrough",
+      "detail": "unchanged_over_budget",
+      "in": 4647,
+      "out": null
+    },
+    {
+      "class": "container-build",
+      "arm": "pipe",
+      "status": "shaped",
+      "detail": null,
+      "in": 7408,
+      "out": 2046
+    },
+    {
+      "class": "container-build",
+      "arm": "pty",
+      "status": "shaped",
+      "detail": null,
+      "in": 7538,
+      "out": 2029
+    }
+  ],
+  "criterion1": {
+    "classes_total": 6,
+    "classes_with_evidence": [
+      "compiler-build-verbose",
+      "vcs-log"
+    ],
+    "classes_no_evidence": [
+      "package-manager-install",
+      "test-runner-failure",
+      "generic-noisy-other",
+      "container-build"
+    ],
+    "worst_reduction_drop_pp": -0.10886706568041804,
+    "worst_retention_drop_pp": -0.07819471068112593,
+    "reduction_regressions": [],
+    "retention_regressions": [],
+    "pass": true,
+    "no_evidence_overall": false
+  },
+  "criterion2": {
+    "markers_scored": 13,
+    "regressions": [],
+    "pass": true
+  },
+  "criterion3": {
+    "fixtures": 5,
+    "pipe_clean": 5,
+    "pty_clean": 5,
+    "pipe": 1,
+    "pty": 1,
+    "pass": true
+  },
+  "criterion1_shipping": {
+    "classes_with_evidence": [
+      "compiler-build-verbose",
+      "vcs-log",
+      "container-build"
+    ],
+    "deltas": [
+      {
+        "klass": "compiler-build-verbose",
+        "dRed": 0.081812766143885
+      },
+      {
+        "klass": "vcs-log",
+        "dRed": -0.167264902719666
+      },
+      {
+        "klass": "container-build",
+        "dRed": 0.7018363975296982
+      }
+    ],
+    "regressions": [],
+    "pass": true
+  },
+  "verdict": "CLEAR"
+}

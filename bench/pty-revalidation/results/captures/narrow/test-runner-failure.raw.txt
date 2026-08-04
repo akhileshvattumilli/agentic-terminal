@@ -1,0 +1,53 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGIN2087B9F483D4[3;1Hrunning 0 tests[5;1Htest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s[8;1Hrunning 6 tests
+test test_max_of_ok ... ok
+test test_add_ok ... ok
+test test_add_wrong_expectation ... FAILED
+test test_is_even_ok ... ok
+test test_word_count_wrong ... FAILED
+test test_reverse_ok ... ok[16;1Hfailures:[18;1H---- test_add_wrong_expectation stdout ----[20;1Hthread 'test_add_wrong_expectation' (2844) panicked at tests\math_ops.rs:9:5:
+assertion `left == right` failed: MARKER_EARLY expected 5 but add(2,2) is really 4
+  left: 4
+ right: 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace[26;1H---- test_word_count_wrong stdout ----[28;1Hthread 'test_word_count_wrong' (10440) panicked at tests\math_ops.rs:24:5:
+assertion `left == right` failed: MARKER_LATE expected 5 words but there are really 4
+  left: 4]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+ right: 5
+
+
+failures:
+    test_add_wrong_expectation
+    test_word_count_wrong
+
+test result: FAILED. 4 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cargo-test-fail-fixture v0.1.0 (C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture-2\cargo-test-fai
+[29;120Hil)
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name cargo_tes
+[29;120Hst_fail_fixture --edition=2021 'src\lib.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat
+[29;120Ht --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no -C debuginfo=2 --check-cfg 'cfg(docsrs,test)' --chec
+[29;120Hck-cfg 'cfg(feature, values())' -C metadata=d808dfa78b87db33 -C extra-filename=-d7b4750131c55180 --out-dir 'C:\Users\AUser
+[29;120Httumilli\AppData\Local\Temp\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps' -C 'incremental=C:\Users\AUser\
+[29;120H\AppData\Local\Temp\mfd-corpus-capture-2\cargo-test-fail\target\debug\incremental' -L 'dependency=C:\Users\AUser\Ap
+[29;120HppData\Local\Temp\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps'`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name cargo_tes
+[29;120Hst_fail_fixture --edition=2021 'src\lib.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat
+[29;120Ht --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature,
+[29;120H, values())' -C metadata=e67c413b74666820 -C extra-filename=-19b9856e5eb5026d --out-dir 'C:\Users\AUser\AppData\Loc
+[29;120Hcal\Temp\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps' -C 'incremental=C:\Users\AUser\AppData\Local\Temp\
+[29;120H\mfd-corpus-capture-2\cargo-test-fail\target\debug\incremental' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mf
+[29;120Hfd-corpus-capture-2\cargo-test-fail\target\debug\deps'`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name math_ops 
+[29;120H --edition=2021 'tests\math_ops.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --emit=
+[29;120H=dep-info,link -C embed-bitcode=no -C debuginfo=2 --test --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values(
+[29;120H())' -C metadata=260c1a3667736ad9 -C extra-filename=-34202650603a1221 --out-dir 'C:\Users\AUser\AppData\Local\Temp\
+[29;120H\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps' -C 'incremental=C:\Users\AUser\AppData\Local\Temp\mfd-corp
+[29;120Hpus-capture-2\cargo-test-fail\target\debug\incremental' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus
+[29;120Hs-capture-2\cargo-test-fail\target\debug\deps' --extern 'cargo_test_fail_fixture=C:\Users\AUser\AppData\Local\Temp\
+[29;120H\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps\libcargo_test_fail_fixture-d7b4750131c55180.rlib'`
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.77s
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps\cargo_test_
+[29;120H_fail_fixture-19b9856e5eb5026d.exe`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture-2\cargo-test-fail\target\debug\deps\math_ops-34
+[29;120H4202650603a1221.exe`
+error: test failed, to rerun pass `--test math_ops`
+PTY26END2087B9F483D4

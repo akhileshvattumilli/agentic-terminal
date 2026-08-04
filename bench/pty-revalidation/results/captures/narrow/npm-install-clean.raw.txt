@@ -1,0 +1,21 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGINF25087F81413[3;1Hadded 2 packages in 1s
+npm verbose cli C:\Program Files\nodejs\node.exe C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js
+npm info using npm@11.13.0
+npm info using node@v24.16.0
+npm verbose title npm install
+npm verbose argv "install" "--no-audit" "--no-fund" "--loglevel" "verbose"
+npm verbose logfile logs-max:10 dir:C:\Users\AUser\AppData\Local\npm-cache\_logs\2026-07-26T22_42_46_328Z-
+npm verbose logfile C:\Users\AUser\AppData\Local\npm-cache\_logs\2026-07-26T22_42_46_328Z-debug-0.log
+npm http cache https://registry.npmjs.org/chalk 14ms (cache hit)
+npm http fetch GET 200 https://registry.npmjs.org/dayjs 135ms (cache miss)
+npm http cache chalk@https://registry.npmjs.org/chalk/-/chalk-5.6.2.tgz 0ms (cache hit)
+npm http cache dayjs@https://registry.npmjs.org/dayjs/-/dayjs-1.11.21.tgz 0ms (cache hit)
+npm http fetch GET 200 https://registry.npmjs.org/dayjs/-/dayjs-1.11.21.tgz 928ms (cache miss)
+npm verbose cwd C:\Users\AUser\AppData\Local\Temp\mfd-injected-2\benign\npm-install-clean
+npm verbose os Windows_NT 10.0.26200
+npm verbose node v24.16.0
+npm verbose npm  v11.13.0
+npm verbose exit 0
+npm info ok
+PTY26ENDF25087F81413
+]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h

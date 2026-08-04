@@ -1,0 +1,37 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGIN9C2EC8054290
+#0 building with "desktop-linux" instance using docker driver[4;1H#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 199B 0.0s done
+#1 DONE 0.0s[8;1H#2 [internal] load metadata for docker.io/library/alpine:3.20
+#2 DONE 0.5s[11;1H#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s[15;1H#4 [1/3] FROM docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
+#4 resolve docker.io/library/alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc 0.0s done
+#4 CACHED[20;1H#5 [2/3] RUN echo "MARKER_EARLY_LAYER_OK_9d1c" && apk update
+#5 0.183 MARKER_EARLY_LAYER_OK_9d1c
+#5 0.187 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/main/x86_64/APKINDEX.tar.gz
+#5 0.356 fetch https://dl-cdn.alpinelinux.org/alpine/v3.20/community/x86_64/APKINDEX.tar.gz
+#5 0.733 v3.20.10-114-ga410d2306e5 [https://dl-cdn.alpinelinux.org/alpine/v3.20/main]
+#5 0.733 v3.20.10-106-gcfb1a4769c3 [https://dl-cdn.alpinelinux.org/alpine/v3.20/community]
+#5 0.733 OK: 24171 distinct packages available
+#5 DONE 0.8s[29;1H#6 [3/3] RUN echo "about to fail" && (echo "MARKER_FAIL_LAYER_b48e injected failure here" && false)
+#6 0.272 about to fail]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+#6 0.272 MARKER_FAIL_LAYER_b48e injected failure here
+#6 ERROR: process "/bin/sh -c echo \"about to fail\" && (echo \"MARKER_FAIL_LAYER_b48e injected failure here\" && false)
+[29;120H)" did not complete successfully: exit code: 1
+------
+ > [3/3] RUN echo "about to fail" && (echo "MARKER_FAIL_LAYER_b48e injected failure here" && false):
+0.272 about to fail
+0.272 MARKER_FAIL_LAYER_b48e injected failure here
+------
+Dockerfile:3
+--------------------
+   1 |     FROM alpine:3.20
+   2 |     RUN echo "MARKER_EARLY_LAYER_OK_9d1c" && apk update
+   3 | >>> RUN echo "about to fail" && (echo "MARKER_FAIL_LAYER_b48e injected failure here" && false)
+   4 |
+--------------------
+ERROR: failed to build: failed to solve: process "/bin/sh -c echo \"about to fail\" && (echo \"MARKER_FAIL_LAYER_b48e in
+[29;120Hnjected failure here\" && false)" did not complete successfully: exit code: 1
+
+View build details: docker-desktop://dashboard/build/desktop-linux/desktop-linux/y2jmgwxsyn7bymg1dbgc9aja7
+PTY26END9C2EC8054290

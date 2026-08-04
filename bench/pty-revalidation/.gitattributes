@@ -1,0 +1,14 @@
+# The committed PTY captures are EVIDENCE, and their exact bytes are the point.
+#
+# This repo is core.autocrlf=true with no root .gitattributes, so git stores text LF-normalised and
+# writes CRLF back on checkout. 48 of the 72 capture files contain a BARE LF — ConPTY emits them,
+# and where it does is part of what this leg measured. Left as text, git would rewrite every one of
+# those bytes on the next checkout: the committed evidence would no longer be what was captured,
+# `score.mjs`'s recorded-hash check would VOID on any fresh clone, and the corruption would look
+# like a harness failure rather than like git.
+#
+# `-text` means never convert, in either direction. Not a style preference — it is the same class of
+# hazard as the one that makes bench/corpus/check-checksums.mjs unable to pass on Windows, and this
+# is where it gets prevented rather than diagnosed later.
+results/captures/** -text
+results/captures.json -text

@@ -1,0 +1,189 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGIN7D2A17C07751
+    Updating crates.io index
+     Locking 11 packages to latest compatible versions
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name build_script_build --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\proc-macro2-1.0.107\build.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,link -C embed-bitcode=no --cfg 'feature="proc-macro"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("default", "nightly", "proc-macro", "span-locations"))' -C metadata=496b36eb4c0e5463 -C extra-filename=-63f79d925bc13e28 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\proc-macro2-63f79d925bc13e28' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --cap-lints allow`
+   Compiling quote v1.0.47
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde_json v1.0.151
+   Compiling serde v1.0.229
+   Compiling itoa v1.0.18
+   Compiling memchr v2.8.3
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name unicode_ident --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\unicode-ident-1.0.24\src\lib.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed-bitcode=no --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values())' -C metadata=3dfee9bdd27c1269 -C extra-filename=-d5d6c102c8b1605b --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --cap-lints allow`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name build_script_build --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_core-1.0.229\build.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+[29;120H,link -C embed-bitcode=no --cfg 'feature="result"' --cfg 'feature="std"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(
+[29;120H(feature, values("alloc", "default", "rc", "result", "std", "unstable"))' -C metadata=d2539e5cc0714756 -C extra-filename=
+[29;120H=-a9c94a87763300d1 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\deb
+[29;120Hbug\build\serde_core-a9c94a87763300d1' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-ve
+[29;120Herbose-project\target\debug\deps' --cap-lints allow`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name build_scr
+[29;120Hript_build --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\quote-1.0.47\build.r
+[29;120Hrs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,link -
+[29;120H-C embed-bitcode=no --cfg 'feature="proc-macro"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("default
+[29;120Ht", "proc-macro"))' -C metadata=b9aaceec9154b319 -C extra-filename=-f56918f17a00ead2 --out-dir 'C:\Users\AUser\AppD
+[29;120HData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\quote-f56918f17a00ead2' -L 'dependency=C:\Use
+[29;120Hers\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --cap-lints allow`        
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name build_scr
+[29;120Hript_build --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\zmij-1.0.23\build.rs
+[29;120Hs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type[1Cbin --emit=dep-info,link -C
+[29;120HC embed-bitcode=no --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("no-panic"))' -C metadata=a3a5cc72fca7
+[29;120H7841f -C extra-filename=-9a1e767e9238dcdb --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-ver
+[29;120Hrbose-project\target\debug\build\zmij-9a1e767e9238dcdb' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus
+[29;120Hs-capture\cargo-verbose-project\target\debug\deps' --cap-lints allow`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name build_scr
+[29;120Hript_build --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.151\b
+[29;120Hbuild.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,
+[29;120H,link -C embed-bitcode=no --cfg 'feature="default"' --cfg 'feature="std"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg
+[29;120Hg(feature, values("alloc", "arbitrary_precision", "default", "float_roundtrip", "indexmap", "preserve_order", "raw_value"
+[29;120H", "std", "unbounded_depth"))' -C metadata=fc17252466d85dcd -C extra-filename=-a6946029485c9895 --out-dir 'C:\Users\AUser
+[29;120Htumilli\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\serde_json-a6946029485c9895' -L 'd
+[29;120Hdependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --cap-lint
+[29;120Hts allow`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name build_scr
+[29;120Hript_build --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\build.
+[29;120H.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type bin --emit=dep-info,link 
+[29;120H -C embed-bitcode=no --cfg 'feature="default"' --cfg 'feature="derive"' --cfg 'feature="serde_derive"' --cfg 'feature="st
+[29;120Htd"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("alloc", "default", "derive", "rc", "serde_derive", 
+[29;120H "std", "unstable"))' -C metadata=b4f0fed0f8567faa -C extra-filename=-da9697703d592838 --out-dir 'C:\Users\AUser\Ap
+[29;120HppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\serde-da9697703d592838' -L 'dependency=C:\U
+[29;120HUsers\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --cap-lints allow`      
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name itoa --ed
+[29;120Hdition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.18\src\lib.rs' --error-fo
+[29;120Hormat=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C em
+[29;120Hmbed-bitcode=no -C debuginfo=2 --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("no-panic"))' -C metadata=
+[29;120H=4e345405f34bdd28 -C extra-filename=-870d67c3f75d08a9 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-captu
+[29;120Hure\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\ca
+[29;120Hargo-verbose-project\target\debug\deps' --cap-lints allow`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name memchr --
+[29;120H-edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\memchr-2.8.3\src\lib.rs' --error
+[29;120Hr-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C
+[29;120HC embed-bitcode=no -C debuginfo=2 --cfg 'feature="alloc"' --cfg 'feature="std"' --check-cfg 'cfg(docsrs,test)' --check-cf
+[29;120Hfg 'cfg(feature, values("alloc", "core", "default", "libc", "logging", "rustc-dep-of-std", "std", "use_std"))' -C metadat
+[29;120Hta=464e29b79fb84d11 -C extra-filename=-b97dc146a50c32ce --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-cap
+[29;120Hpture\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\
+[29;120H\cargo-verbose-project\target\debug\deps' --cap-lints allow`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\serde_
+[29;120H_json-a6946029485c9895\build-script-build`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\zmij-9
+[29;120H9a1e767e9238dcdb\build-script-build`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\proc-m
+[29;120Hmacro2-63f79d925bc13e28\build-script-build`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\quote-
+[29;120H-f56918f17a00ead2\build-script-build`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\serde-
+[29;120H-da9697703d592838\build-script-build`
+     Running `C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\build\serde_
+[29;120H_core-a9c94a87763300d1\build-script-build`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name zmij --ed
+[29;120Hdition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\zmij-1.0.23\src\lib.rs' --error-fo
+[29;120Hormat=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C em
+[29;120Hmbed-bitcode=no -C debuginfo=2 --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("no-panic"))' -C metadata=
+[29;120H=bcf067471e9d6a32 -C extra-filename=-dbeba41857b3a4f8 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-captu
+[29;120Hure\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\ca
+[29;120Hargo-verbose-project\target\debug\deps' --cap-lints allow --check-cfg 'cfg(exhaustive)' --check-cfg 'cfg(opt_level, value
+[29;120Hes("s"))' --check-cfg 'cfg(zmij_no_select_unpredictable)'`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name serde_cor
+[29;120Hre --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_core-1.0.229\src\lib.r
+[29;120Hrs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metada
+[29;120Hata,link -C embed-bitcode=no -C debuginfo=2 --cfg 'feature="result"' --cfg 'feature="std"' --check-cfg 'cfg(docsrs,test)'
+[29;120H' --check-cfg 'cfg(feature, values("alloc", "default", "rc", "result", "std", "unstable"))' -C metadata=f4cf1929caf9b33f 
+[29;120H -C extra-filename=-cff848a14a6a8f25 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-
+[29;120H-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-proje
+[29;120Hect\target\debug\deps' --cap-lints allow --check-cfg 'cfg(if_docsrs_then_no_serde_core)' --check-cfg 'cfg(no_core_cstr)' 
+[29;120H --check-cfg 'cfg(no_core_error)' --check-cfg 'cfg(no_core_net)' --check-cfg 'cfg(no_core_num_saturating)' --check-cfg 'c
+[29;120Hcfg(no_diagnostic_namespace)' --check-cfg 'cfg(no_serde_derive)' --check-cfg 'cfg(no_std_atomic)' --check-cfg 'cfg(no_std
+[29;120Hd_atomic64)' --check-cfg 'cfg(no_target_has_atomic)'`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name proc_macr
+[29;120Hro2 --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\proc-macro2-1.0.107\src\lib
+[29;120Hb.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,meta
+[29;120Hadata,link -C embed-bitcode=no --cfg 'feature="proc-macro"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, valu
+[29;120Hues("default", "nightly", "proc-macro", "span-locations"))' -C metadata=9e6bd0e57682c7b0 -C extra-filename=-0fb3d04074ee2
+[29;120H2eb9 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' -L 'd
+[29;120Hdependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --extern '
+[29;120H'unicode_ident=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libunic
+[29;120Hcode_ident-d5d6c102c8b1605b.rmeta' --cap-lints allow --cfg wrap_proc_macro --cfg proc_macro_span_location --cfg proc_macr
+[29;120Hro_span_file --check-cfg 'cfg(fuzzing)' --check-cfg 'cfg(no_is_available)' --check-cfg 'cfg(no_literal_byte_character)' -
+[29;120H--check-cfg 'cfg(no_literal_c_string)' --check-cfg 'cfg(no_source_text)' --check-cfg 'cfg(proc_macro_span)' --check-cfg '
+[29;120H'cfg(proc_macro_span_file)' --check-cfg 'cfg(proc_macro_span_location)' --check-cfg 'cfg(procmacro2_backtrace)' --check-c
+[29;120Hcfg 'cfg(procmacro2_build_probe)' --check-cfg 'cfg(procmacro2_nightly_testing)' --check-cfg 'cfg(procmacro2_semver_exempt
+[29;120Ht)' --check-cfg 'cfg(randomize_layout)' --check-cfg 'cfg(span_locations)' --check-cfg 'cfg(super_unstable)' --check-cfg '
+[29;120H'cfg(wrap_proc_macro)'`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name quote --e
+[29;120Hedition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\quote-1.0.47\src\lib.rs' --error-
+[29;120H-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C 
+[29;120H embed-bitcode=no --cfg 'feature="proc-macro"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("default",
+[29;120H, "proc-macro"))' -C metadata=75ef177fd7e22f9a -C extra-filename=-ba301fa409bd70ca --out-dir 'C:\Users\AUser\AppDat
+[29;120Hta\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Loc
+[29;120Hcal\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --extern 'proc_macro2=C:\Users\AUser\AppData\L
+[29;120HLocal\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libproc_macro2-0fb3d04074ee2eb9.rmeta' --cap-lints 
+[29;120H allow --check-cfg 'cfg(no_diagnostic_namespace)'`
+   Compiling syn v3.0.3
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name syn --edi
+[29;120Hition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\syn-3.0.3\src\lib.rs' --error-forma
+[29;120Hat=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C embed
+[29;120Hd-bitcode=no --cfg 'feature="clone-impls"' --cfg 'feature="derive"' --cfg 'feature="parsing"' --cfg 'feature="printing"' 
+[29;120H --cfg 'feature="proc-macro"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("clone-impls", "default", "
+[29;120H"derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "test", "visit", "visit-mut"))' -C metadat
+[29;120Hta=d4dab73c08d2c0c6 -C extra-filename=-089fdb1b6d99fb07 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-cap
+[29;120Hpture\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\
+[29;120H\cargo-verbose-project\target\debug\deps' --extern 'proc_macro2=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-captur
+[29;120Hre\cargo-verbose-project\target\debug\deps\libproc_macro2-0fb3d04074ee2eb9.rmeta' --extern 'quote=C:\Users\AUser\Ap
+[29;120HppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libquote-ba301fa409bd70ca.rmeta' --extern 'u
+[29;120Hunicode_ident=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libunico
+[29;120Hode_ident-d5d6c102c8b1605b.rmeta' --cap-lints allow`
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name serde_jso
+[29;120Hon --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_json-1.0.151\src\lib.r
+[29;120Hrs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metada
+[29;120Hata,link -C embed-bitcode=no -C debuginfo=2 --cfg 'feature="default"' --cfg 'feature="std"' --check-cfg 'cfg(docsrs,test)
+[29;120H)' --check-cfg 'cfg(feature, values("alloc", "arbitrary_precision", "default", "float_roundtrip", "indexmap", "preserve_o
+[29;120Horder", "raw_value", "std", "unbounded_depth"))' -C metadata=c9c6b21b9aaabfd3 -C extra-filename=-7a69b8d7633dfb7a --out-d
+[29;120Hdir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' -L 'dependency=C
+[29;120HC:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --extern 'itoa=C:\Use
+[29;120Hers\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libitoa-870d67c3f75d08a9.rm
+[29;120Hmeta' --extern 'memchr=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps
+[29;120Hs\libmemchr-b97dc146a50c32ce.rmeta' --extern 'serde_core=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo
+[29;120Ho-verbose-project\target\debug\deps\libserde_core-cff848a14a6a8f25.rmeta' --extern 'zmij=C:\Users\AUser\AppData\Loc
+[29;120Hcal\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libzmij-dbeba41857b3a4f8.rmeta' --cap-lints allow --c
+[29;120Hcfg 'fast_arithmetic="64"' --check-cfg 'cfg(fast_arithmetic, values("32", "64"))'`
+   Compiling serde_derive v1.0.229
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name serde_der
+[29;120Hrive --edition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde_derive-1.0.229\src\l
+[29;120Hlib.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type proc-macro --emit=dep-
+[29;120H-info,link -C prefer-dynamic -C embed-bitcode=no --cfg 'feature="default"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cf
+[29;120Hfg(feature, values("default", "deserialize_in_place"))' -C metadata=a23c712748e1dda6 -C extra-filename=-bd0447a482faacd7 
+[29;120H --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' -L 'depen
+[29;120Hndency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --extern 'proc
+[29;120Hc_macro2=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libproc_macro
+[29;120Ho2-0fb3d04074ee2eb9.rlib' --extern 'quote=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-projec
+[29;120Hct\target\debug\deps\libquote-ba301fa409bd70ca.rlib' --extern 'syn=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-cap
+[29;120Hpture\cargo-verbose-project\target\debug\deps\libsyn-089fdb1b6d99fb07.rlib' --extern proc_macro --cap-lints allow`       
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name serde --e
+[29;120Hedition=2021 'C:\Users\AUser\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\serde-1.0.229\src\lib.rs' --error
+[29;120Hr-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C
+[29;120HC embed-bitcode=no -C debuginfo=2 --cfg 'feature="default"' --cfg 'feature="derive"' --cfg 'feature="serde_derive"' --cfg
+[29;120Hg 'feature="std"' --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg(feature, values("alloc", "default", "derive", "rc", "se
+[29;120Herde_derive", "std", "unstable"))' -C metadata=a378f68cc2b779f9 -C extra-filename=-1e3ae50c54bba662 --out-dir 'C:\Users\A
+[29;120HAUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' -L 'dependency=C:\Users\AUser
+[29;120Humilli\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps' --extern 'serde_core=C:\Users\AUser
+[29;120Htumilli\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libserde_core-cff848a14a6a8f25.rmet
+[29;120Hta' --extern 'serde_derive=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\
+[29;120H\deps\serde_derive-bd0447a482faacd7.dll' --cap-lints allow --cfg if_docsrs_then_no_serde_core --check-cfg 'cfg(feature, v
+[29;120Hvalues("result"))' --check-cfg 'cfg(if_docsrs_then_no_serde_core)' --check-cfg 'cfg(no_core_cstr)' --check-cfg 'cfg(no_co
+[29;120Hore_error)' --check-cfg 'cfg(no_core_net)' --check-cfg 'cfg(no_core_num_saturating)' --check-cfg 'cfg(no_diagnostic_names
+[29;120Hspace)' --check-cfg 'cfg(no_serde_derive)' --check-cfg 'cfg(no_std_atomic)' --check-cfg 'cfg(no_std_atomic64)' --check-cf
+[29;120Hfg 'cfg(no_target_has_atomic)'`
+   Compiling cargo-verbose-fixture v0.1.0 (C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-verbose-proj
+[29;120Hject)
+     Running `C:\Users\AUser\.rustup\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name cargo_ver
+[29;120Hrbose_fixture --edition=2021 'src\main.rs' --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat 
+[29;120H --crate-type bin --emit=dep-info,link -C embed-bitcode=no -C debuginfo=2 --check-cfg 'cfg(docsrs,test)' --check-cfg 'cfg
+[29;120Hg(feature, values())' -C metadata=b10c1b51e17303c4 --out-dir 'C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\
+[29;120H\cargo-verbose-project\target\debug\deps' -C 'incremental=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\carg
+[29;120Hgo-verbose-project\target\debug\incremental' -L 'dependency=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\ca
+[29;120Hargo-verbose-project\target\debug\deps' --extern 'serde=C:\Users\AUser\AppData\Local\Temp\mfd-corpus-capture\cargo-
+[29;120H-verbose-project\target\debug\deps\libserde-1e3ae50c54bba662.rlib' --extern 'serde_json=C:\Users\AUser\AppData\Loca
+[29;120Hal\Temp\mfd-corpus-capture\cargo-verbose-project\target\debug\deps\libserde_json-7a69b8d7633dfb7a.rlib'`
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.38s
+PTY26END7D2A17C07751

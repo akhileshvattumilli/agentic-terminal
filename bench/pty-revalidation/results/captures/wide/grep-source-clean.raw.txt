@@ -1,0 +1,41 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGINCA957626ACC1
+$ rg -n --no-heading 'FAIL' src docs config migrations tests fixtures
+src/state.rs:12:    Status::FAIL => retry(),
+src/state.rs:31:enum Verdict { PASS, FAIL }
+src/report.rs:88:    writeln!(f, "| FAIL | 0 | none |")?;
+docs/runbook.md:41:== FAILURE MODES DOCUMENTED ==
+docs/runbook.md:57:status: one of PASS, FAIL, SKIP
+config/ci.toml:9:  --on-error FAIL|WARN
+config/verdicts.json:3:  {"status":"FAIL"}
+migrations/0007_seed.sql:14:VALUES ('FAIL');
+tests/FAIL/case-1.snap
+fixtures/FAIL.txt[14;1H$ cat docs/verdicts.md
+# Verdict values[17;1HThe runner reports one of three verdicts. None of them changes the process
+exit status; the wrapper decides that separately.[20;1H| Verdict | Exit code | Retried |
+| PASS | 0 | no |
+| FAIL | 0 | none |
+| SKIP | 0 | no |[25;1HSee also: the runbook section on retries.[27;1H$ mytool --help
+mytool v1.2.3-rc=1 (build 2024-05-02)
+Usage: mytool [OPTIONS] <PATH>
+]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
+Options:
+  --on-error <MODE>   What to do when a check does not pass [FAIL|WARN|SKIP]
+  --format <FMT>      Output format: text, json [default: text]
+  --retries <N>       Attempts before giving up [default: 3]
+  --version           Print version and exit
+  -h, --help          Print help
+
+$ git log --oneline -5 -- src/state.rs
+abc1234 fix: 3 errors in parser
+7f3a9b2 docs: note that 1 failure tolerated by policy
+c91e004 refactor: error handling improved in 2 error paths
+2bd0aa1 test: assert enum Verdict { PASS, FAIL } round-trips
+a12f887 chore: bump to v1.2.3-rc=1
+
+$ cat CHANGELOG.md | head -6
+## Unreleased
+
+The linter found 12 errors last release, now 0.
+Exception: this section is optional and may be omitted for patch releases.
+Segmentation of the config file into per-環境 sections is deferred.
+PTY26ENDCA957626ACC1

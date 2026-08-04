@@ -1,0 +1,4 @@
+[?9001h[?1004h[?25l[2J[m[HPTY26BEGINB4E807FEC9B3
+error: pathspec 'does-not-exist-branch-xyz-MARKER_GIT_FAIL_a12f' did not match any file(s) known to git
+PTY26ENDB4E807FEC9B3
+]0;C:\Users\AUser\agentic-terminal-p2-reval\bench\pty-revalidation\pty-capture\target\release\pty26-emit.exe[?25h
