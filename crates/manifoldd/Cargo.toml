@@ -1,0 +1,101 @@
+[package]
+name = "manifoldd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "manifoldd"
+path = "src/lib.rs"
+
+[[bin]]
+name = "manifoldd"
+path = "src/main.rs"
+
+# The child process the integration tests spawn as a session. It lives outside `src/` because it
+# is not product code, but it is a `[[bin]]` rather than an `[[example]]` for one measured
+# reason: **`cargo test` does not build examples.** With the fixture as an example, a clean
+# checkout running `cargo test --workspace` finds no fixture binary and every process-lifecycle
+# test fails — which is exactly what happened here, and was only invisible while a hand-built
+# artifact happened to be sitting in `target/`. Cargo does guarantee bins are built before
+# integration tests run, and hands their path over as `CARGO_BIN_EXE_manifoldd-test-child`, so
+# this is the shape that makes the suite self-contained.
+[[bin]]
+name = "manifoldd-test-child"
+path = "testsupport/test_child.rs"
+
+# The task-2.4 instrument: a child that asks the OS what its stdout is. A `[[bin]]` for the same
+# measured reason as the one above — `cargo test` does not build examples — and it has to be a
+# real process because the acceptance is about what a *child* perceives, which nothing in-process
+# can answer on its behalf.
+[[bin]]
+name = "manifoldd-tty-probe"
+path = "testsupport/tty_probe.rs"
+
+[features]
+# Task 2.13's injectable failure seam. **Never enabled by a product build** — only by
+# `cargo test --features win32-fault-injection`, which is the run that exercises the five
+# failure paths 2.4 could only reason about. With it off, `src/faults.rs`'s macros expand to an
+# empty token stream, so the checks are absent from the binary rather than optimised out of it.
+# See the module docs for the full cost argument and the two-configuration lint requirement.
+win32-fault-injection = []
+
+[dependencies]
+protocol = { path = "../protocol" }
+
+# Local sockets only: a filesystem-path UDS on Unix, a named pipe on Windows. Spike 2.1 measured
+# loopback TCP blocked under the Codex sandbox by an entirely different mechanism than the pipe
+# denial (ECONNREFUSED via a firewall rule vs EPERM via a restricted-token ACL), so there is no
+# TCP fallback here and there must never be one. `interprocess` is the crate the roadmap named;
+# 2.4.3 is the current release as of 2026-08-04.
+interprocess = "2.4"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The VT screen model (task 2.5). Chosen over `wezterm-term` by the measured bake-off in
+# `daemon/spikes/vt-grid-bakeoff.md`: correctness on all four fixtures where wezterm failed one
+# (absolute CUP past the right edge lands a character one cell beyond the width), 42 packages
+# against 330, and a crates.io release with semver against a git rev whose clone drags four
+# C-library submodules in for a headless daemon.
+#
+# `default-features = false` turns off `serde`, which this crate does not need from it and which
+# costs seven packages. **Note what it does NOT turn off**: `alacritty_terminal` compiles its own
+# `tty` module — a second PTY implementation, and the reason `polling`/`piper`/`miow` are in the
+# graph — unconditionally, with no feature to disable it. Task 2.4 owns spawning. **Nothing in
+# `manifoldd` may use `alacritty_terminal::tty`.**
+alacritty_terminal = { version = "0.26", default-features = false }
+
+# Job Objects, and the CREATE_SUSPENDED spawn dance that closes the window between
+# `CreateProcess` returning and the child being inside the job. See `spawn/windows.rs`.
+#
+# Task 2.4 adds ConPTY on top, bound by hand rather than through `portable-pty`. That is a
+# deliberate *absence* of a dependency and the reasoning is in `spawn/pty/mod.rs`: the brief
+# requires one proc-thread attribute list carrying both the pseudoconsole and the Job Object,
+# which `portable-pty` 0.9 cannot express because it builds that list itself with one entry. Once
+# `CreateProcessW` is hand-rolled the remaining ConPTY surface is three `GetProcAddress` calls,
+# and doing them here is what makes the host pin exact, provable, and per-spawner instead of
+# memoized once per process.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Diagnostics_ToolHelp",
+] }
+
+# The integration tests speak the wire protocol directly, to prove the connect-per-request client
+# model spike 2.1 §5 requires rather than only exercising it through this crate's own CLI.
+[dev-dependencies]
+protocol = { path = "../protocol" }
+
+# Process-group signalling — the closest Unix analogue to a Job Object, and a weaker one. See the
+# honesty note in `spawn/unix.rs`.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
