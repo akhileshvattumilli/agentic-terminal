@@ -1,0 +1,95 @@
+{
+  "name": "sgr-cursor-soup",
+  "what_it_tests": "A full-screen-ish burst: SGR attributes including 256-colour and truecolour, absolute cursor addressing, erase-to-end-of-line, autowrap, and a CSI sequence deliberately SPLIT ACROSS TWO OUTPUT EVENTS. Nothing here assumes mode 2048 or mode 2026 — spike 2.2 §6 measured both unsupported by ConPTY in both directions.",
+  "provenance": {
+    "kind": "authored",
+    "host": "n/a",
+    "host_path": "n/a",
+    "inherit_cursor": false,
+    "answer_dsr": false,
+    "program": "n/a (authored)",
+    "os_build": "n/a (authored)",
+    "note": "Authored. The read API under test is text + cursor, so what this proves about SGR is that the parser CONSUMES it rather than that the grid stores it faithfully: a crate that mishandled `ESC[38;5;196m` would leak `38;5;196m` into the text and fail. Attribute fidelity is deliberately NOT compared, because 2.5's read API does not expose attributes and asserting on what is not exposed would be theatre."
+  },
+  "initial_size": {
+    "rows": 8,
+    "cols": 24
+  },
+  "scrollback": 20,
+  "events": [
+    {
+      "t": "output",
+      "utf8": "\u001b[2J\u001b[H"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[1;31mRED BOLD\u001b[0m\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[4munder\u001b[24m normal\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[7mrev\u001b[27m|\u001b[3mital\u001b[23m\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[38;5;196m256col\u001b[39m \u001b[48;2;10;20;30mtruecolor\u001b[49m\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[5;"
+    },
+    {
+      "t": "output",
+      "utf8": "3Hmid"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[6;1H0123456789012345678901234567890"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[8;1Hx"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[3;4H\u001b[K"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[7;5H"
+    }
+  ],
+  "expected": {
+    "derivation": "hand",
+    "derivation_notes": [
+      "Viewport 8 rows x 24 columns, rows 0..7. `ESC[2J ESC[H` clears and homes.",
+      "`RED BOLD` -> row 0. `under normal` -> row 1. `rev|ital` -> row 2. `256col truecolor` -> row 3. Every SGR introducer is consumed and contributes no cells; cursor is (4,0) after the fourth CR LF.",
+      "`ESC[5;` then `3Hmid` in two separate events is ONE sequence: CUP to 1-based (5,3) = 0-based (4,2). `mid` occupies row 4 columns 2..4, so the row reads two spaces then `mid`. Cursor (4,5).",
+      "`ESC[6;1H` -> (5,0). The payload is 31 characters. The first 24 fill row 5 exactly (`012345678901234567890123`), autowrap carries the remaining 7 (`4567890`) to row 6 columns 0..6, cursor (6,7).",
+      "`ESC[8;1H` -> (7,0), `x` -> row 7, cursor (7,1).",
+      "`ESC[3;4H` -> 0-based (2,3); `ESC[K` erases from the cursor to the end of the row, so `rev|ital` becomes `rev`. Cursor stays at (2,3).",
+      "`ESC[7;5H` -> 0-based (6,4). This is the final cursor position and it is on a row that already has content, so it is not confusable with a cursor left wherever the last write happened to end."
+    ],
+    "screen": [
+      "RED BOLD",
+      "under normal",
+      "rev",
+      "256col truecolor",
+      "  mid",
+      "012345678901234567890123",
+      "4567890",
+      "x"
+    ],
+    "cursor": [
+      6,
+      4
+    ],
+    "final_size": {
+      "rows": 8,
+      "cols": 24
+    }
+  }
+}

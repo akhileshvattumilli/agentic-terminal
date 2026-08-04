@@ -1,0 +1,73 @@
+{
+  "name": "resize-epoch",
+  "what_it_tests": "That the grid applies `PtyEvent::Resized` AT the marker's position in the stream. The output after the marker is column-sensitive: it addresses a column that exists at the old width and does not exist at the new one, so a grid that resizes late puts it somewhere a grid that resizes on time does not.",
+  "provenance": {
+    "kind": "authored",
+    "host": "n/a",
+    "host_path": "n/a",
+    "inherit_cursor": false,
+    "answer_dsr": false,
+    "program": "n/a (authored)",
+    "os_build": "n/a (authored)",
+    "note": "Authored. Honest limits of this fixture, stated so nobody over-reads it: it discriminates LATE application (resize deferred until after the output) and it does NOT discriminate EARLY application. It cannot: reflow-on-resize is precisely the operation that makes an early resize converge on the same final screen. Early application is covered instead by an in-grid assertion that reads the grid's size BETWEEN events, and never-applied is covered by `reflow-conpty`."
+  },
+  "initial_size": {
+    "rows": 6,
+    "cols": 20
+  },
+  "scrollback": 20,
+  "events": [
+    {
+      "t": "output",
+      "utf8": "\u001b[2J\u001b[H"
+    },
+    {
+      "t": "output",
+      "utf8": "alpha\r\nbeta\r\n"
+    },
+    {
+      "t": "resized",
+      "epoch": 1,
+      "size": {
+        "rows": 6,
+        "cols": 12
+      }
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[3;15Hxy"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b[6;1Hend"
+    }
+  ],
+  "expected": {
+    "derivation": "hand",
+    "derivation_notes": [
+      "Starts 6x20. `ESC[2J` clears, `ESC[H` homes to (0,0).",
+      "`alpha` -> row 0, `beta` -> row 1, cursor (2,0). Both are shorter than 12 columns, so neither is touched by the resize and neither depends on reflow policy — the fixture is about the marker, not about how a crate reflows.",
+      "The marker resizes the grid to 6x12 HERE.",
+      "`ESC[3;15H` is CUP to 1-based row 3, column 15 = 0-based (2,14). At 12 columns column 14 does not exist, so it clamps to the last column, 11. `x` is written at (2,11) — the final column — which sets the deferred-wrap flag, so `y` wraps to (3,0). Cursor (3,1).",
+      "A grid that had NOT yet resized would still be 20 wide: (2,14) is a real column there, `xy` lands at columns 14 and 15 with no wrap, and the later reflow to 12 columns cannot reproduce `x` alone on row 2 and `y` alone on row 3. That is the discrimination.",
+      "`ESC[6;1H` -> (5,0), `end` -> row 5, cursor (5,3). Row 4 is never written.",
+      "Row 2 is eleven spaces then `x`; trailing-space trimming does not touch it because the `x` is last."
+    ],
+    "screen": [
+      "alpha",
+      "beta",
+      "           x",
+      "y",
+      "",
+      "end"
+    ],
+    "cursor": [
+      5,
+      3
+    ],
+    "final_size": {
+      "rows": 6,
+      "cols": 12
+    }
+  }
+}

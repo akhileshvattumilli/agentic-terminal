@@ -1,0 +1,72 @@
+{
+  "name": "plain-output",
+  "what_it_tests": "The unremarkable path, which is the one every session spends its life on: CRLF-terminated lines, one line wider than the terminal, and enough of them to scroll the viewport once.",
+  "provenance": {
+    "kind": "authored",
+    "host": "n/a",
+    "host_path": "n/a",
+    "inherit_cursor": false,
+    "answer_dsr": false,
+    "program": "n/a (authored)",
+    "os_build": "n/a (authored)",
+    "note": "Authored. A 6x20 viewport is small enough that the whole expected screen can be derived cell by cell and checked by eye, which a realistic 24x80 fixture cannot."
+  },
+  "initial_size": {
+    "rows": 6,
+    "cols": 20
+  },
+  "scrollback": 20,
+  "events": [
+    {
+      "t": "output",
+      "utf8": "manifoldd 0.0.1\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "0123456789abcdefghijklmno\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "second\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "third\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "fourth\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "$ "
+    }
+  ],
+  "expected": {
+    "derivation": "hand",
+    "derivation_notes": [
+      "Viewport is 6 rows x 20 columns, rows numbered 0..5.",
+      "`manifoldd 0.0.1` (15 chars) fills row 0 columns 0..14; CR LF -> (1,0).",
+      "`0123456789abcdefghijklmno` is 25 characters. The first 20 fill row 1 exactly, then autowrap puts `klmno` in row 2 columns 0..4, leaving the cursor at (2,5). CR returns to column 0 and LF advances to (3,0).",
+      "`second` -> row 3, `third` -> row 4, cursor (5,0).",
+      "`fourth` fills row 5, and its LF has nowhere to advance to, so the viewport SCROLLS UP by one: `manifoldd 0.0.1` leaves for scrollback, every other row moves up one, row 5 becomes blank, and the cursor stays at (5,0).",
+      "`$ ` writes `$` at (5,0) and a space at (5,1), leaving the cursor at (5,2). The expected row is `$` because the read API trims trailing spaces — a cell holding a space and a cell never written are the same thing to a reader of text."
+    ],
+    "screen": [
+      "0123456789abcdefghij",
+      "klmno",
+      "second",
+      "third",
+      "fourth",
+      "$"
+    ],
+    "cursor": [
+      5,
+      2
+    ],
+    "final_size": {
+      "rows": 6,
+      "cols": 20
+    }
+  }
+}
