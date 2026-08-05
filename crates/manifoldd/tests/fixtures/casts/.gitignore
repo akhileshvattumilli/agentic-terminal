@@ -1,0 +1,6 @@
+# `player-replay.md` tells a reader to run `npm install asciinema-player@3.17.0` right here, which
+# drops these next to the fixtures. Untracked files in a shared tree are a named hazard on this
+# project: someone else's `git add -A` sweeps them into a commit they never meant to make.
+node_modules/
+package.json
+package-lock.json

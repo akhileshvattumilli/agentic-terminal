@@ -1,0 +1,5 @@
+# The repo has `core.autocrlf=true` and no root `.gitattributes`, so a checkout would hand this
+# directory's files back with CRLF line endings. A cast file is a recorded artifact — the bytes
+# a player reads and the bytes a diff shows must be the bytes the recorder wrote, which are LF.
+# Scoped to this directory on purpose; it says nothing about the rest of the repo.
+*.cast -text
