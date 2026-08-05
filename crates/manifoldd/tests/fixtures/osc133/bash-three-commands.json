@@ -1,0 +1,120 @@
+{
+  "name": "bash-three-commands",
+  "what_it_tests": "The roadmap 2.7 acceptance: an OSC 133 stream carrying three bash commands yields exactly three bounded envelopes with correct D exit codes. Also carries the three things a hand-written happy-path fixture usually omits and which are all normal in a real session: the leading orphan D that bash's PS1 emits before the first command exists, a command whose output span is empty rather than absent, and a resize landing mid-output.",
+  "provenance": {
+    "kind": "authored",
+    "host": "n/a (no PTY is spawned; this is a byte stream, not a capture)",
+    "inherit_cursor": "n/a",
+    "answer_dsr": "n/a",
+    "program": "n/a (authored)",
+    "shape_source": "Synthesised from the Windows Terminal shell-integration tutorial's bash recipe (learn.microsoft.com/windows/terminal/tutorials/shell-integration, ms.date 2023-05-23, documented as of Terminal v1.18, marks stable since v1.21). That recipe sets PS1 to D-for-previous + A + prompt + B, and PS0 to C. The sequence definitions (FTCS_PROMPT / FTCS_COMMAND_START / FTCS_COMMAND_EXECUTED / FTCS_COMMAND_FINISHED) are FinalTerm's, as documented by iTerm2 and reproduced in that tutorial.",
+    "note": "NOT captured from a live bash. Nothing in this repo runs bash, and a capture would only be a recording of the same recipe with a real hostname in it. The one live capture for this task is the PowerShell spike, daemon/spikes/osc133-powershell.md."
+  },
+  "events": [
+    {
+      "t": "output",
+      "utf8": "\u001b]133;D;0\u001b\\\u001b]133;A\u001b\\user@host:~$ \u001b]133;B\u001b\\"
+    },
+    {
+      "t": "output",
+      "utf8": "echo one\r\n\u001b]13"
+    },
+    {
+      "t": "output",
+      "utf8": "3;C\u001b\\one\r\n\u001b"
+    },
+    {
+      "t": "output",
+      "utf8": "]133;D;0\u001b\\\u001b]133;A\u001b\\user@host:~$ \u001b]133;B\u001b\\false\r\n"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b]133;C\u001b\\\u001b]133;D;1\u001b\\"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b]133;A\u001b\\user@host:~$ \u001b]133;B\u001b\\sleep 5\r\n\u001b]133;C\u001b"
+    },
+    {
+      "t": "output",
+      "utf8": "\\"
+    },
+    {
+      "t": "resized",
+      "epoch": 1,
+      "size": {
+        "rows": 30,
+        "cols": 120
+      }
+    },
+    {
+      "t": "output",
+      "utf8": "^C\r\n\u001b]133;D;130\u001b\\"
+    },
+    {
+      "t": "output",
+      "utf8": "\u001b]133;A\u001b\\user@host:~$ \u001b]133;B\u001b\\"
+    }
+  ],
+  "expected": {
+    "derivation": "Read off the recipe, not off the scanner. Each prompt emits D-for-the-previous-command, then A, then the prompt text, then B; PS0 emits C when the line is submitted; the command's output follows until the next prompt's D. Spans are the content BETWEEN the marks, so 'prompt' is the text after A's terminator and before B's introducer, and the marks themselves are in no span. Mark count: four per command cycle (D, A, B, C) times three, plus the trailing prompt's D, A, B = 15.",
+    "derivation_notes": [
+      "The first D closes nothing — it reports the exit status of a command that never ran, because bash's PS1 carries D unconditionally including on the first prompt. It is an OrphanMark(D), and it is the only anomaly in this fixture.",
+      "Command 2 ('false') prints nothing, so its C and the next prompt's D are adjacent. Its output span is EMPTY, not absent: the mark arrived and delimited zero bytes. An absent span would mean C never arrived, which is a different fact.",
+      "Chunk boundaries are deliberately adversarial: event 2 ends three bytes into an OSC payload, event 3 ends on a lone ESC that belongs to the next sequence, and event 7 is the single backslash completing an ST that is split across the resize boundary. A scanner carrying state per-chunk instead of across chunks loses the C of command 1 and the terminator of the C of command 3.",
+      "The resize lands inside command 3's output, so envelope 3 has spans_resize true. Under the OS console host that region contains a viewport repaint as well as the program's own output (spike 2.2 section 5), which is why the flag exists.",
+      "The last prompt is left unanswered on purpose. It is a FOURTH envelope, still open, and the acceptance is that it is reported as open rather than silently dropped or silently counted as a completed command."
+    ],
+    "envelopes": [
+      {
+        "id": 1,
+        "prompt": "user@host:~$ ",
+        "command": "echo one\r\n",
+        "output": "one\r\n",
+        "exit": 0,
+        "outcome": "finished",
+        "spans_resize": false
+      },
+      {
+        "id": 2,
+        "prompt": "user@host:~$ ",
+        "command": "false\r\n",
+        "output": "",
+        "exit": 1,
+        "outcome": "finished",
+        "spans_resize": false
+      },
+      {
+        "id": 3,
+        "prompt": "user@host:~$ ",
+        "command": "sleep 5\r\n",
+        "output": "^C\r\n",
+        "exit": 130,
+        "outcome": "finished",
+        "spans_resize": true
+      },
+      {
+        "id": 4,
+        "prompt": "user@host:~$ ",
+        "command": "",
+        "output": null,
+        "exit": null,
+        "outcome": "open_at_end_editing",
+        "spans_resize": false
+      }
+    ],
+    "anomalies": [
+      "orphan_mark_D"
+    ],
+    "stats": {
+      "resizes": 1,
+      "osc_strings": 15,
+      "marks": 15,
+      "envelopes_finished": 3,
+      "envelopes_incomplete": 1,
+      "anomalies": 1,
+      "dropped_envelopes": 0,
+      "dropped_anomalies": 0
+    }
+  }
+}
