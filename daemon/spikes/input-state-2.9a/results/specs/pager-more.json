@@ -1,0 +1,14 @@
+{
+  "name": "pager-more",
+  "truth": "awaiting-input",
+  "rows": 30,
+  "cols": 120,
+  "program": "C:\\WINDOWS\\System32\\more.com",
+  "args": [
+    "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\fixtures\\pager-payload.txt"
+  ],
+  "observe_ms": 6000,
+  "sample_ms": 250,
+  "input": " ",
+  "post_input_ms": 2000
+}

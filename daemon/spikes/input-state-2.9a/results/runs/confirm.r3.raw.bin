@@ -1,0 +1,5 @@
+[?9001h[?1004h[?25l[2J[m[HPTY29-BEGIN confirm
+]0;C:\Users\AUser\agentic-terminal-p2-instate\daemon\spikes\input-state-2.9a\pty29-probe\target\release\pty29-wedge.exe[?25hProceed? [y/N] y
+
+PTY29-GOT answer=yes
+PTY29-END confirm

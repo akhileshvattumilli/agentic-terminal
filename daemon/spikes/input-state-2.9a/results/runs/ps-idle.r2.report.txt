@@ -1,0 +1,26 @@
+host_kind=os-kernel32
+host_path=C:\WINDOWS\System32\KERNEL32.DLL
+host_is_os=true
+flag_inherit_cursor=false
+flag_answer_dsr=true
+fixture=ps-idle
+truth=at-prompt
+rows=30
+cols=120
+child_pid=20008
+terminal_size=30x120
+console_host_pid=44240
+tap_bytes=305
+ev_bytes=305
+subscriber_missed_prefix=0
+dropped_bytes=0
+dsr_answered=0
+resizes_seen=0
+grid_health_missed=0
+input_written=true
+post_bytes=26
+child_still_running=false
+teardown_outcome=AlreadyExited
+release_timed_out=false
+report_complete=1
+manifoldd: session 1 did not accept the force-kill within 250ms; continuing to the exit wait

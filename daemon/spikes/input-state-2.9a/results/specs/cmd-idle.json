@@ -1,0 +1,12 @@
+{
+  "name": "cmd-idle",
+  "truth": "at-prompt",
+  "rows": 30,
+  "cols": 120,
+  "program": "C:\\WINDOWS\\System32\\cmd.exe",
+  "args": [],
+  "observe_ms": 6000,
+  "sample_ms": 250,
+  "input": "exit\r",
+  "post_input_ms": 2000
+}

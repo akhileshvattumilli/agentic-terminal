@@ -1,0 +1,729 @@
+{
+  "captured_at": "2026-08-05T23:04:34.502Z",
+  "runs": 3,
+  "arms": [
+    {
+      "name": "password",
+      "truth": "awaiting-input",
+      "wedge": "password",
+      "note": "bare Rust fixture, ENABLE_ECHO_INPUT cleared on CONIN$ — a real no-echo prompt",
+      "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+      "args": [
+        "password"
+      ],
+      "input": "hunter2\r"
+    },
+    {
+      "name": "confirm",
+      "truth": "awaiting-input",
+      "wedge": "y/N confirm",
+      "note": "bare Rust fixture, cooked read with echo ON",
+      "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+      "args": [
+        "confirm"
+      ],
+      "input": "y\r"
+    },
+    {
+      "name": "pager-more",
+      "truth": "awaiting-input",
+      "wedge": "pager",
+      "note": "more.com, the Windows-native pager, paging a 200-line file at 30 rows",
+      "program": "C:\\WINDOWS\\System32\\more.com",
+      "args": [
+        "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\fixtures\\pager-payload.txt"
+      ],
+      "input": " "
+    },
+    {
+      "name": "ps-readhost",
+      "truth": "awaiting-input",
+      "wedge": "PowerShell Read-Host",
+      "note": "powershell.exe -NoProfile -EncodedCommand (Read-Host)",
+      "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-EncodedCommand",
+        "JABuACAAPQAgAFIAZQBhAGQALQBIAG8AcwB0ACAAJwBOAGEAbQBlACcAOwAgAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAiAFAAVABZADIAOQAtAEcATwBUACAAbgBhAG0AZQA9ACQAbgAiAA=="
+      ],
+      "input": "world\r"
+    },
+    {
+      "name": "ps-securestring",
+      "truth": "awaiting-input",
+      "wedge": "PowerShell no-echo (Read-Host -AsSecureString)",
+      "note": "the PowerShell-native password prompt — no-echo through PowerShell, not through the fixture",
+      "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-EncodedCommand",
+        "JABzACAAPQAgAFIAZQBhAGQALQBIAG8AcwB0ACAALQBBAHMAUwBlAGMAdQByAGUAUwB0AHIAaQBuAGcAIAAnAFAAYQBzAHMAdwBvAHIAZAAnADsAIABXAHIAaQB0AGUALQBIAG8AcwB0ACAAIgBQAFQAWQAyADkALQBHAE8AVAAgAGwAZQBuAD0AJAAoACQAcwAuAEwAZQBuAGcAdABoACkAIgA="
+      ],
+      "input": "hunter2\r"
+    },
+    {
+      "name": "cmd-pause",
+      "truth": "awaiting-input",
+      "wedge": "cmd.exe pause",
+      "note": "the other Windows-native prompt the roadmap names",
+      "program": "C:\\WINDOWS\\System32\\cmd.exe",
+      "args": [
+        "/c",
+        "pause"
+      ],
+      "input": " "
+    },
+    {
+      "name": "busyquiet",
+      "truth": "running",
+      "wedge": null,
+      "note": "THE NEGATIVE FIXTURE — a busy CPU spin behind a prompt-shaped partial line, silent for the whole window",
+      "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+      "args": [
+        "busyquiet",
+        "15000"
+      ],
+      "input": "y\r"
+    },
+    {
+      "name": "running-noisy",
+      "truth": "running",
+      "wedge": null,
+      "note": "the easy running case — a line every 100 ms",
+      "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+      "args": [
+        "running",
+        "15000"
+      ],
+      "input": "y\r"
+    },
+    {
+      "name": "cmd-idle",
+      "truth": "at-prompt",
+      "wedge": null,
+      "note": "an idle interactive cmd.exe — roadmap's explicit bare-prompt test",
+      "program": "C:\\WINDOWS\\System32\\cmd.exe",
+      "args": [],
+      "input": "exit\r"
+    },
+    {
+      "name": "ps-idle",
+      "truth": "at-prompt",
+      "wedge": null,
+      "note": "an idle interactive powershell.exe, no profile — no shell integration loaded",
+      "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": [
+        "-NoProfile"
+      ],
+      "input": "exit\r"
+    },
+    {
+      "name": "osc133-control",
+      "truth": "at-prompt",
+      "wedge": null,
+      "note": "POSITIVE CONTROL — an interactive PowerShell whose prompt emits OSC 133;A / 133;B by hand",
+      "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-NoExit",
+        "-EncodedCommand",
+        "ZgB1AG4AYwB0AGkAbwBuACAAcAByAG8AbQBwAHQAIAB7ACAAIAAgACQAZQAgAD0AIABbAGMAaABhAHIAXQAyADcAOwAgACQAYgAgAD0AIABbAGMAaABhAHIAXQA3ADsAIAAgACAAIgAkAGUAXQAxADMAMwA7AEEAJABiAFAAVABZADIAOQA+ACAAJABlAF0AMQAzADMAOwBCACQAYgAiACAAfQA="
+      ],
+      "input": "exit\r"
+    },
+    {
+      "name": "ps-osc133-write",
+      "truth": "at-prompt",
+      "wedge": null,
+      "note": "PowerShell writing the OSC133 anchors directly (not via a prompt function), then Read-Host",
+      "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+      "args": [
+        "-NoProfile",
+        "-EncodedCommand",
+        "JABlACAAPQAgAFsAYwBoAGEAcgBdADIANwA7ACAAJABiACAAPQAgAFsAYwBoAGEAcgBdADcAOwAgAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBPAHUAdAAuAFcAcgBpAHQAZQAoACIAJABlAF0AMQAzADMAOwBBACQAYgAiACkAOwAgAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBPAHUAdAAuAFcAcgBpAHQAZQAoACcAcAB0AHkAMgA5ACQAIAAnACkAOwAgAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBPAHUAdAAuAFcAcgBpAHQAZQAoACIAJABlAF0AMQAzADMAOwBCACQAYgAiACkAOwAgAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBPAHUAdAAuAEYAbAB1AHMAaAAoACkAOwAgACQAYwAgAD0AIABSAGUAYQBkAC0ASABvAHMAdAA7ACAAWwBDAG8AbgBzAG8AbABlAF0AOgA6AE8AdQB0AC4AVwByAGkAdABlACgAIgAkAGUAXQAxADMAMwA7AEMAJABiACIAKQA7ACAAVwByAGkAdABlAC0ASABvAHMAdAAgACIAUABUAFkAMgA5AC0ARwBPAFQAIABjAG0AZAA9ACQAYwAiADsAIABbAEMAbwBuAHMAbwBsAGUAXQA6ADoATwB1AHQALgBXAHIAaQB0AGUAKAAiACQAZQBdADEAMwAzADsARAA7ADAAJABiACIAKQA="
+      ],
+      "input": "ls\r"
+    },
+    {
+      "name": "osc133-bare",
+      "truth": "at-prompt",
+      "wedge": null,
+      "note": "the layered signal with EXACT known bytes — A / prompt / B, then a blocking read, then C / output / D;0",
+      "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+      "args": [
+        "osc133"
+      ],
+      "input": "ls\r"
+    },
+    {
+      "name": "exited",
+      "truth": "exited",
+      "wedge": null,
+      "note": "prints one line and exits — must never be read as a wedge",
+      "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+      "args": [
+        "quickexit"
+      ],
+      "input": null
+    }
+  ],
+  "captures": [
+    {
+      "arm": "password",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8417,
+      "tap_bytes": 289,
+      "post_bytes": 41,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "password",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8444,
+      "tap_bytes": 289,
+      "post_bytes": 41,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "password",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8313,
+      "tap_bytes": 289,
+      "post_bytes": 41,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "confirm",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8172,
+      "tap_bytes": 247,
+      "post_bytes": 46,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "confirm",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8140,
+      "tap_bytes": 247,
+      "post_bytes": 46,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "confirm",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8168,
+      "tap_bytes": 247,
+      "post_bytes": 46,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "pager-more",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8184,
+      "tap_bytes": 2265,
+      "post_bytes": 1099,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "pager-more",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8363,
+      "tap_bytes": 2278,
+      "post_bytes": 1112,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "pager-more",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8483,
+      "tap_bytes": 2265,
+      "post_bytes": 1099,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "ps-readhost",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8238,
+      "tap_bytes": 138,
+      "post_bytes": 29,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-readhost",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8256,
+      "tap_bytes": 138,
+      "post_bytes": 29,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-readhost",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 9361,
+      "tap_bytes": 138,
+      "post_bytes": 29,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-securestring",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 9414,
+      "tap_bytes": 139,
+      "post_bytes": 26,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-securestring",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8436,
+      "tap_bytes": 139,
+      "post_bytes": 26,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-securestring",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8957,
+      "tap_bytes": 120,
+      "post_bytes": 7,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "cmd-pause",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8676,
+      "tap_bytes": 107,
+      "post_bytes": 2,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "cmd-pause",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8157,
+      "tap_bytes": 107,
+      "post_bytes": 2,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "cmd-pause",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8139,
+      "tap_bytes": 107,
+      "post_bytes": 2,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "busyquiet",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8413,
+      "tap_bytes": 197,
+      "post_bytes": 0,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "busyquiet",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8468,
+      "tap_bytes": 200,
+      "post_bytes": 0,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "busyquiet",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8275,
+      "tap_bytes": 197,
+      "post_bytes": 0,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "running-noisy",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 9133,
+      "tap_bytes": 698,
+      "post_bytes": 99,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "running-noisy",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 9097,
+      "tap_bytes": 572,
+      "post_bytes": 108,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "running-noisy",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8324,
+      "tap_bytes": 734,
+      "post_bytes": 135,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "Graceful"
+    },
+    {
+      "arm": "cmd-idle",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8242,
+      "tap_bytes": 266,
+      "post_bytes": 6,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "cmd-idle",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8131,
+      "tap_bytes": 337,
+      "post_bytes": 77,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "cmd-idle",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8152,
+      "tap_bytes": 266,
+      "post_bytes": 6,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-idle",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8348,
+      "tap_bytes": 362,
+      "post_bytes": 83,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-idle",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 9180,
+      "tap_bytes": 305,
+      "post_bytes": 26,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-idle",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8791,
+      "tap_bytes": 302,
+      "post_bytes": 23,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "osc133-control",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8211,
+      "tap_bytes": 140,
+      "post_bytes": 23,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "osc133-control",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8164,
+      "tap_bytes": 166,
+      "post_bytes": 49,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "osc133-control",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8140,
+      "tap_bytes": 164,
+      "post_bytes": 47,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-osc133-write",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8146,
+      "tap_bytes": 163,
+      "post_bytes": 40,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-osc133-write",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8128,
+      "tap_bytes": 163,
+      "post_bytes": 40,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "ps-osc133-write",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8245,
+      "tap_bytes": 163,
+      "post_bytes": 40,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "osc133-bare",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8220,
+      "tap_bytes": 268,
+      "post_bytes": 60,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "osc133-bare",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8144,
+      "tap_bytes": 268,
+      "post_bytes": 60,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "osc133-bare",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8164,
+      "tap_bytes": 268,
+      "post_bytes": 60,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "exited",
+      "run": 1,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8463,
+      "tap_bytes": 225,
+      "post_bytes": 0,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "exited",
+      "run": 2,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8555,
+      "tap_bytes": 225,
+      "post_bytes": 0,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    },
+    {
+      "arm": "exited",
+      "run": 3,
+      "exit": 0,
+      "complete": true,
+      "wall_ms": 8124,
+      "tap_bytes": 225,
+      "post_bytes": 0,
+      "dropped_bytes": 0,
+      "grid_health_missed": 0,
+      "subscriber_missed_prefix": 0,
+      "teardown_outcome": "AlreadyExited"
+    }
+  ],
+  "census": {
+    "before": {
+      "mine": 0,
+      "hosts": 41
+    },
+    "after": {
+      "mine": 0,
+      "hosts": 41
+    }
+  },
+  "failures": 0
+}

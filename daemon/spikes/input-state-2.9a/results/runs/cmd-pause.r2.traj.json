@@ -1,0 +1,677 @@
+{
+  "name": "cmd-pause",
+  "truth": "awaiting-input",
+  "host_kind": "os-kernel32",
+  "host_path": "C:\\WINDOWS\\System32\\KERNEL32.DLL",
+  "host_is_os": true,
+  "flag_inherit_cursor": false,
+  "flag_answer_dsr": true,
+  "rows": 30,
+  "cols": 120,
+  "program": "C:\\WINDOWS\\System32\\cmd.exe",
+  "args": [
+    "/c",
+    "pause"
+  ],
+  "observe_ms": 6000,
+  "sample_ms": 250,
+  "post_input_ms": 2000,
+  "input": " ",
+  "input_written": true,
+  "input_write_error": null,
+  "input_at_ms": 6014,
+  "post_bytes": 2,
+  "pre_bytes": 105,
+  "samples": [
+    {
+      "t_ms": 250,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 187,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 30,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 500,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 424,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 750,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 679,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 1000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 934,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 1250,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 1188,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 1500,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 1426,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 1750,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 1680,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 2000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 1933,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 2250,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 2187,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 2500,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 2426,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 2750,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 2680,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 3000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 2935,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 3250,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 3173,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 3500,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 3427,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 3750,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 3682,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 4000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 3936,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 4250,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 4174,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 4500,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 4430,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 4750,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 4683,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 5000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 4938,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 5250,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 5176,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 5500,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 5430,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 5750,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 5685,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 5938,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    {
+      "t_ms": 6250,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 237,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 2,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 6500,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 491,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 6750,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 745,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 7000,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 1000,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 7250,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 1238,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 7500,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 1493,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 7750,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 1747,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    {
+      "t_ms": 8000,
+      "phase": "post",
+      "ev_bytes": 107,
+      "ev_count": 3,
+      "quiet_ms": 1986,
+      "cursor_row": 1,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    }
+  ],
+  "tap_bytes": 107,
+  "subscriber_missed_prefix": 0,
+  "dropped_bytes": 0,
+  "dsr_answered": 0,
+  "dsr_dropped": 0,
+  "resizes_seen": 0,
+  "grid_health_missed": 0,
+  "child_still_running": false,
+  "teardown_outcome": "AlreadyExited",
+  "release_timed_out": false,
+  "final_screen": [
+    "Press any key to continue . . .",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ]
+}

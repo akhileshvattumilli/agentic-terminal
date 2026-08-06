@@ -1,0 +1,16 @@
+{
+  "name": "ps-readhost",
+  "truth": "awaiting-input",
+  "rows": 30,
+  "cols": 120,
+  "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "args": [
+    "-NoProfile",
+    "-EncodedCommand",
+    "JABuACAAPQAgAFIAZQBhAGQALQBIAG8AcwB0ACAAJwBOAGEAbQBlACcAOwAgAFcAcgBpAHQAZQAtAEgAbwBzAHQAIAAiAFAAVABZADIAOQAtAEcATwBUACAAbgBhAG0AZQA9ACQAbgAiAA=="
+  ],
+  "observe_ms": 6000,
+  "sample_ms": 250,
+  "input": "world\r",
+  "post_input_ms": 2000
+}

@@ -1,0 +1,25 @@
+# The three GENERATED artifacts in this directory are pinned to LF.
+#
+# `analyze.mjs` and `bite.mjs` write them with `\n`. Without this file they check out CRLF under
+# `core.autocrlf=true` (this directory resolves to `text: unspecified`), so the FIRST regeneration in
+# any fresh clone rewrites all three as pure LF and dirties the tree — with `git diff
+# --ignore-cr-at-eol` clean, i.e. zero content change. That is a false positive on the "someone is
+# live in this worktree" alarm (`docs/agent-workflow.md` §6), and the real damage is the next step:
+# an agent follows §14, sees three modified artifacts, runs `git add -A`, and commits a whole-file
+# EOL flip as camouflage over whatever else is in the diff.
+#
+# Precedented three times in this repo for byte-evidence artifacts, always narrowly scoped, never at
+# the root: `bench/pty-revalidation/.gitattributes`, `crates/manifoldd/tests/fixtures/casts/`,
+# `bench/corpus/fixtures/`.
+#
+# THE PATTERNS ARE ANCHORED WITH A LEADING SLASH, AND THE NARROW SCOPE IS DELIBERATE — `** -text`
+# HERE WOULD CORRUPT THE EVIDENCE. `runs/*.raw.bin` are raw terminal bytes, 25 of the 42 are
+# EOL-converted on checkout, and their blobs are LF-normalised: the ORIGINAL captured bytes are the
+# CRLF form the current round-trip happens to restore, not the LF form in the blob. Measured, not
+# assumed — pinning `** -text` in a scratch clone and re-materialising the captures flips
+# `cmd-idle.pre_obs_bytes_identical_obs` from true to false and `verify-artifacts.mjs` FAILS. So the
+# captures stay exactly as they are, and the portability limit that implies is recorded in §12 of
+# `daemon/spikes/input-state-2.9a.md` rather than silently "fixed".
+/scored.json -text
+/report.md -text
+/bite.md -text

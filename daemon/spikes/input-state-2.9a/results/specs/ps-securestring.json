@@ -1,0 +1,16 @@
+{
+  "name": "ps-securestring",
+  "truth": "awaiting-input",
+  "rows": 30,
+  "cols": 120,
+  "program": "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  "args": [
+    "-NoProfile",
+    "-EncodedCommand",
+    "JABzACAAPQAgAFIAZQBhAGQALQBIAG8AcwB0ACAALQBBAHMAUwBlAGMAdQByAGUAUwB0AHIAaQBuAGcAIAAnAFAAYQBzAHMAdwBvAHIAZAAnADsAIABXAHIAaQB0AGUALQBIAG8AcwB0ACAAIgBQAFQAWQAyADkALQBHAE8AVAAgAGwAZQBuAD0AJAAoACQAcwAuAEwAZQBuAGcAdABoACkAIgA="
+  ],
+  "observe_ms": 6000,
+  "sample_ms": 250,
+  "input": "hunter2\r",
+  "post_input_ms": 2000
+}

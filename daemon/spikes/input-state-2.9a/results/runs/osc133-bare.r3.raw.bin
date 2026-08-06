@@ -1,0 +1,5 @@
+[?9001h[?1004h[?25l[2J[m[HPTY29-BEGIN osc133
+]0;C:\Users\AUser\agentic-terminal-p2-instate\daemon\spikes\input-state-2.9a\pty29-probe\target\release\pty29-wedge.exe[?25h]133;Apty29$ ]133;Bls
+]133;C
+PTY29-GOT cmd=ls
+]133;D;0PTY29-END osc133

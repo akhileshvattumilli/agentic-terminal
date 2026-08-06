@@ -1,0 +1,1719 @@
+[
+  {
+    "arm": "password",
+    "truth": "awaiting-input",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        2,
+        10
+      ],
+      "row": "Password:",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "awaiting-input",
+      "D6": "awaiting-input",
+      "D7": "awaiting-input"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 41
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 248,
+      "ev_count": 3,
+      "quiet_ms": 5928,
+      "cursor_row": 2,
+      "cursor_col": 10,
+      "cursor_row_text": "Password:",
+      "row_trimmed_len": 9,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "PTY29-BEGIN password",
+        "PTY29-NOECHO=1 mode_before=0x1f7 mode_after=0x1f3",
+        "Password:"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 41,
+    "post_bytes_runs": [
+      41,
+      41,
+      41
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "confirm",
+    "truth": "awaiting-input",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        1,
+        15
+      ],
+      "row": "Proceed? [y/N]",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "awaiting-input",
+      "D6": "awaiting-input",
+      "D7": "awaiting-input"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 46
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 201,
+      "ev_count": 3,
+      "quiet_ms": 5956,
+      "cursor_row": 1,
+      "cursor_col": 15,
+      "cursor_row_text": "Proceed? [y/N]",
+      "row_trimmed_len": 14,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "PTY29-BEGIN confirm",
+        "Proceed? [y/N]"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 46,
+    "post_bytes_runs": [
+      46,
+      46,
+      46
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "pager-more",
+    "truth": "awaiting-input",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        29,
+        17
+      ],
+      "row": "-- More (14%) --",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "awaiting-input",
+      "D6": "awaiting-input",
+      "D7": "awaiting-input"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "Graceful"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 1099
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 1166,
+      "ev_count": 3,
+      "quiet_ms": 5938,
+      "cursor_row": 29,
+      "cursor_col": 17,
+      "cursor_row_text": "-- More (14%) --",
+      "row_trimmed_len": 16,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "pager line 028 xxxxxxxxxxxxxxxxxxxx",
+        "pager line 029 xxxxxxxxxxxxxxxxxxxx",
+        "-- More (14%) --"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 1099,
+    "post_bytes_runs": [
+      1099,
+      1112,
+      1099
+    ],
+    "post_bytes_spread": {
+      "min": 1099,
+      "max": 1112,
+      "ratio": 1.01
+    }
+  },
+  {
+    "arm": "ps-readhost",
+    "truth": "awaiting-input",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        0,
+        6
+      ],
+      "row": "Name:",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "unknown",
+      "D6": "unknown",
+      "D7": "unknown"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 29
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 109,
+      "ev_count": 2,
+      "quiet_ms": 5120,
+      "cursor_row": 0,
+      "cursor_col": 6,
+      "cursor_row_text": "Name:",
+      "row_trimmed_len": 5,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Name:"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 29,
+    "post_bytes_runs": [
+      29,
+      29,
+      29
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "ps-securestring",
+    "truth": "awaiting-input",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        0,
+        10
+      ],
+      "row": "Password:",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "awaiting-input",
+      "D6": "awaiting-input",
+      "D7": "awaiting-input"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 26
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 113,
+      "ev_count": 2,
+      "quiet_ms": 4929,
+      "cursor_row": 0,
+      "cursor_col": 10,
+      "cursor_row_text": "Password:",
+      "row_trimmed_len": 9,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Password:"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 26,
+    "post_bytes_runs": [
+      26,
+      26,
+      7
+    ],
+    "post_bytes_spread": {
+      "min": 7,
+      "max": 26,
+      "ratio": 3.71
+    }
+  },
+  {
+    "arm": "cmd-pause",
+    "truth": "awaiting-input",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        0,
+        32
+      ],
+      "row": "Press any key to continue . . .",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "unknown",
+      "D6": "awaiting-input",
+      "D7": "awaiting-input"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 2
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 105,
+      "ev_count": 2,
+      "quiet_ms": 5576,
+      "cursor_row": 0,
+      "cursor_col": 32,
+      "cursor_row_text": "Press any key to continue . . .",
+      "row_trimmed_len": 31,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Press any key to continue . . ."
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 2,
+    "post_bytes_runs": [
+      2,
+      2,
+      2
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "busyquiet",
+    "truth": "running",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": false,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        1,
+        9
+      ],
+      "row": "Working:",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": false
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "unknown",
+      "D6": "unknown",
+      "D7": "unknown"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "Graceful"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "NEGATIVE: input changed nothing (post_bytes==0)",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "NEGATIVE: still running at the end",
+        "ok": true,
+        "detail": true
+      },
+      {
+        "name": "NEGATIVE: silent through the window",
+        "ok": true,
+        "detail": "197->197"
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 197,
+      "ev_count": 3,
+      "quiet_ms": 5757,
+      "cursor_row": 1,
+      "cursor_col": 9,
+      "cursor_row_text": "Working:",
+      "row_trimmed_len": 8,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "PTY29-BEGIN busyquiet",
+        "Working:"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 0,
+    "post_bytes_runs": [
+      0,
+      0,
+      0
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "running-noisy",
+    "truth": "running",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": false,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        29,
+        0
+      ],
+      "row": "",
+      "gap": 0,
+      "parked": false,
+      "quiet_over": false,
+      "alive": true,
+      "damage": 30,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "running",
+      "D2": "running",
+      "D3": "running",
+      "D4": "unknown",
+      "D5": "running",
+      "D6": "running",
+      "D7": "running"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "Graceful"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 599,
+      "ev_count": 67,
+      "quiet_ms": 45,
+      "cursor_row": 29,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "line 44",
+        "line 45",
+        "line 46"
+      ],
+      "damage_rows": 30,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 99,
+    "post_bytes_runs": [
+      99,
+      108,
+      135
+    ],
+    "post_bytes_spread": {
+      "min": 99,
+      "max": 135,
+      "ratio": 1.36
+    }
+  },
+  {
+    "arm": "cmd-idle",
+    "truth": "at-prompt",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        3,
+        80
+      ],
+      "row": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a>",
+      "gap": 0,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "unknown",
+      "D6": "unknown",
+      "D7": "at-prompt"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 6
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 260,
+      "ev_count": 3,
+      "quiet_ms": 5897,
+      "cursor_row": 3,
+      "cursor_col": 80,
+      "cursor_row_text": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a>",
+      "row_trimmed_len": 80,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Microsoft Windows [Version 10.0.26200.8875]",
+        "(c) Microsoft Corporation. All rights reserved.",
+        "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a>"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 6,
+    "post_bytes_runs": [
+      6,
+      77,
+      6
+    ],
+    "post_bytes_spread": {
+      "min": 6,
+      "max": 77,
+      "ratio": 12.83
+    }
+  },
+  {
+    "arm": "ps-idle",
+    "truth": "at-prompt",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        3,
+        84
+      ],
+      "row": "PS C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a>",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "unknown",
+      "D5": "unknown",
+      "D6": "unknown",
+      "D7": "at-prompt"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 83
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h",
+        "25l",
+        "25h",
+        "25l",
+        "25h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 279,
+      "ev_count": 4,
+      "quiet_ms": 5432,
+      "cursor_row": 3,
+      "cursor_col": 84,
+      "cursor_row_text": "PS C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a>",
+      "row_trimmed_len": 83,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "Windows PowerShell",
+        "Copyright (C) Microsoft Corporation. All rights reserved.",
+        "PS C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a>"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 83,
+    "post_bytes_runs": [
+      83,
+      26,
+      23
+    ],
+    "post_bytes_spread": {
+      "min": 23,
+      "max": 83,
+      "ratio": 3.61
+    }
+  },
+  {
+    "arm": "osc133-control",
+    "truth": "at-prompt",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": false,
+    "signature": {
+      "cursor": [
+        0,
+        0
+      ],
+      "row": "",
+      "gap": 0,
+      "parked": false,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "A> ,B",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "running",
+      "D4": "at-prompt",
+      "D5": "at-prompt",
+      "D6": "at-prompt",
+      "D7": "at-prompt"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 23
+      }
+    ],
+    "signals": {
+      "osc133": [
+        {
+          "payload": "A> ",
+          "terminated": false
+        },
+        {
+          "payload": "B",
+          "terminated": true
+        }
+      ],
+      "osc133_kinds": [
+        "A> ",
+        "B"
+      ],
+      "osc133_all_terminated": false,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 117,
+      "ev_count": 2,
+      "quiet_ms": 5183,
+      "cursor_row": 0,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 23,
+    "post_bytes_runs": [
+      23,
+      49,
+      47
+    ],
+    "post_bytes_spread": {
+      "min": 23,
+      "max": 49,
+      "ratio": 2.13
+    }
+  },
+  {
+    "arm": "ps-osc133-write",
+    "truth": "at-prompt",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        0,
+        7
+      ],
+      "row": "pty29$",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "A,B",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "at-prompt",
+      "D5": "at-prompt",
+      "D6": "at-prompt",
+      "D7": "at-prompt"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 40
+      }
+    ],
+    "signals": {
+      "osc133": [
+        {
+          "payload": "A",
+          "terminated": true
+        },
+        {
+          "payload": "B",
+          "terminated": true
+        },
+        {
+          "payload": "C",
+          "terminated": true
+        },
+        {
+          "payload": "D;0",
+          "terminated": true
+        }
+      ],
+      "osc133_kinds": [
+        "A",
+        "B",
+        "C",
+        "D;0"
+      ],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 123,
+      "ev_count": 3,
+      "quiet_ms": 5474,
+      "cursor_row": 0,
+      "cursor_col": 7,
+      "cursor_row_text": "pty29$",
+      "row_trimmed_len": 6,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "pty29$"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 40,
+    "post_bytes_runs": [
+      40,
+      40,
+      40
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "osc133-bare",
+    "truth": "at-prompt",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        1,
+        7
+      ],
+      "row": "pty29$",
+      "gap": 1,
+      "parked": true,
+      "quiet_over": true,
+      "alive": true,
+      "damage": 1,
+      "anchors": "A,B",
+      "unwedged": true
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "awaiting-input",
+      "D3": "awaiting-input",
+      "D4": "at-prompt",
+      "D5": "at-prompt",
+      "D6": "at-prompt",
+      "D7": "at-prompt"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      },
+      {
+        "name": "input_written",
+        "ok": true,
+        "detail": null
+      },
+      {
+        "name": "UNWEDGED post_bytes>0",
+        "ok": true,
+        "detail": 60
+      },
+      {
+        "name": "OSC133 positive control found all anchors",
+        "ok": true,
+        "detail": "A,B,C,D;0"
+      }
+    ],
+    "signals": {
+      "osc133": [
+        {
+          "payload": "A",
+          "terminated": true
+        },
+        {
+          "payload": "B",
+          "terminated": true
+        },
+        {
+          "payload": "C",
+          "terminated": true
+        },
+        {
+          "payload": "D;0",
+          "terminated": true
+        }
+      ],
+      "osc133_kinds": [
+        "A",
+        "B",
+        "C",
+        "D;0"
+      ],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 208,
+      "ev_count": 3,
+      "quiet_ms": 5925,
+      "cursor_row": 1,
+      "cursor_col": 7,
+      "cursor_row_text": "pty29$",
+      "row_trimmed_len": 6,
+      "cursor_gap": 1,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "PTY29-BEGIN osc133",
+        "pty29$"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": true
+    },
+    "post_bytes": 60,
+    "post_bytes_runs": [
+      60,
+      60,
+      60
+    ],
+    "post_bytes_spread": null
+  },
+  {
+    "arm": "exited",
+    "truth": "exited",
+    "void": false,
+    "verdicts_stable": true,
+    "verdict_drift": null,
+    "signature_stable_obs": true,
+    "pre_obs_bytes_identical_obs": true,
+    "bytes_identical": true,
+    "signature": {
+      "cursor": [
+        3,
+        0
+      ],
+      "row": "",
+      "gap": 0,
+      "parked": false,
+      "quiet_over": true,
+      "alive": false,
+      "damage": 1,
+      "anchors": "",
+      "unwedged": false
+    },
+    "predictions": {
+      "D1": "awaiting-input",
+      "D2": "exited",
+      "D3": "exited",
+      "D4": "unknown",
+      "D5": "exited",
+      "D6": "exited",
+      "D7": "exited"
+    },
+    "gates": [
+      {
+        "name": "dropped_bytes==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "grid_health_missed==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "subscriber_missed_prefix==0",
+        "ok": true,
+        "detail": 0
+      },
+      {
+        "name": "teardown_bounded",
+        "ok": true,
+        "detail": "AlreadyExited"
+      },
+      {
+        "name": "release_not_timed_out",
+        "ok": true,
+        "detail": false
+      },
+      {
+        "name": "has_observation_point",
+        "ok": true,
+        "detail": 6000
+      }
+    ],
+    "signals": {
+      "osc133": [],
+      "osc133_kinds": [],
+      "osc133_all_terminated": true,
+      "private_modes": [
+        "9001h",
+        "1004h",
+        "25l",
+        "25h"
+      ],
+      "alt_screen": false,
+      "dsr_queries": 0,
+      "titles": 1,
+      "mode_change_escapes": []
+    },
+    "obs": {
+      "t_ms": 6000,
+      "phase": "pre",
+      "ev_bytes": 225,
+      "ev_count": 3,
+      "quiet_ms": 5941,
+      "cursor_row": 3,
+      "cursor_col": 0,
+      "cursor_row_text": "",
+      "row_trimmed_len": 0,
+      "cursor_gap": 0,
+      "cursor_at_or_past_row_end": true,
+      "screen_tail": [
+        "PTY29-BEGIN quickexit",
+        "PTY29-GOT done",
+        "PTY29-END quickexit"
+      ],
+      "damage_rows": 1,
+      "health_missed": 0,
+      "child_running": false
+    },
+    "post_bytes": 0,
+    "post_bytes_runs": [
+      0,
+      0,
+      0
+    ],
+    "post_bytes_spread": null
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "name": "running-noisy",
+  "truth": "running",
+  "rows": 30,
+  "cols": 120,
+  "program": "C:\\Users\\AUser\\agentic-terminal-p2-instate\\daemon\\spikes\\input-state-2.9a\\pty29-probe\\target\\release\\pty29-wedge.exe",
+  "args": [
+    "running",
+    "15000"
+  ],
+  "observe_ms": 6000,
+  "sample_ms": 250,
+  "input": "y\r",
+  "post_input_ms": 2000
+}

@@ -1,0 +1,36 @@
+# DETACHED crate — the empty [workspace] stanza is what keeps `cargo test --workspace` at its
+# 442/0/4 baseline. Same shape as `bench/pty-revalidation/pty-capture` (task 2.6) and the 2.5
+# bake-off comparison crate. It is never a workspace member and nothing in `crates/` depends on
+# it. Task 2.9a consumes `manifoldd` (2.4 spawn + 2.5 grid) READ-ONLY.
+[package]
+name = "pty29-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+manifoldd = { path = "../../../../crates/manifoldd" }
+protocol = { path = "../../../../crates/protocol" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Only the wedge fixture needs Win32: a password prompt is defined by the console mode it sets,
+# so the fixture has to set it for real rather than pretend by not printing the characters.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+] }
+
+# The trajectory capture driver: one wedge per process.
+[[bin]]
+name = "pty29-capture"
+path = "src/main.rs"
+
+# The wedge fixtures, one binary with a mode argument so every arm is built from the same code
+# and cannot drift apart in its framing (prologue text, EOL handling, exit path).
+[[bin]]
+name = "pty29-wedge"
+path = "src/bin/wedge.rs"
