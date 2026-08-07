@@ -1,0 +1,8 @@
+# Everything in this directory is byte evidence: captured program output, a generated measurement,
+# and recorded casts. The repo has `core.autocrlf=true` and no root `.gitattributes`, so a checkout
+# would hand these back with CRLF while the generators that write them write LF — which makes a
+# regeneration in a FRESH CLONE dirty every file with an EOL-only diff, and makes the next person
+# commit a whole-file line-ending flip. See `docs/agent-workflow.md` §6, seventh gotcha.
+#
+# Scoped to this directory on purpose; it says nothing about the rest of the repo.
+** -text

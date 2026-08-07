@@ -1,0 +1,11 @@
+{"version":3,"term":{"cols":80,"rows":24},"timestamp":1786088840,"command":"cmd.exe","title":"manifoldd 2.9b replay arm — cmd-prompt-pause-prompt.cast"}
+[0.025, "o", "\u001b[?9001h\u001b[?1004h"]
+[0.016, "o", "\u001b[?25l\u001b[2J\u001b[m\u001b[HMicrosoft Windows [Version 10.0.26200.8875]\u001b]0;C:\\WINDOWS\\SYSTEM32\\cmd.exe\u0007\u001b[?25h"]
+[0.009, "o", "\u001b[?25l\r\n(c) Microsoft Corporation. All rights reserved.\u001b[4;1HC:\\Users\\AUser\\agentic-terminal-p1-29b-r2\\crates\\manifoldd>\u001b[?25h"]
+[2.450, "m", "at-prompt-idle"]
+[0.001, "o", "pause\r\n"]
+[0.018, "o", "Press any key to continue . . . \u001b]0;C:\\WINDOWS\\SYSTEM32\\cmd.exe - pause\u0007"]
+[2.482, "m", "awaiting-press-any-key"]
+[0.000, "o", "\r\n"]
+[0.020, "o", "\r\nC:\\Users\\AUser\\agentic-terminal-p1-29b-r2\\crates\\manifoldd>\u001b]0;C:\\WINDOWS\\SYSTEM32\\cmd.exe\u0007"]
+[2.480, "m", "back-at-prompt"]
