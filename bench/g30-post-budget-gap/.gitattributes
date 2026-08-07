@@ -1,0 +1,12 @@
+# Byte-evidence artifacts: pinned to LF so a regeneration in a fresh clone is a no-op.
+#
+# `output.txt` is written by `accounting.mjs` with `\n`. Under `core.autocrlf=true` and no
+# attributes it would check out CRLF, so the first regeneration in any fresh clone dirties it —
+# agent-workflow.md §6's seventh gotcha, where a proof passes only in the tree the generator has
+# already run in. The script is pinned alongside it so a fresh checkout is byte-identical to the
+# tree these numbers were measured in.
+#
+# Narrowly scoped on purpose: this governs only this directory, never a root-level attributes file.
+# Verify positively with `git check-attr -a` on each file — a clean `git status` is also what a
+# `.gitattributes` matching nothing produces.
+** -text
