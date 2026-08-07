@@ -1,0 +1,108 @@
+{
+  "name": "powershell-wt-profile",
+  "what_it_tests": "The Windows shape, captured live rather than synthesised: the Windows Terminal tutorial's PowerShell profile emits D, A, OSC 9;9;<cwd>, prompt text, B — and NEVER C, because PowerShell has no PS0-equivalent hook. Three commands therefore still yield three bounded envelopes with correct exit codes, but each one closes out of Editing with output ABSENT and a shape report. Complements bash-three-commands, whose arithmetic is the opposite: bash emits a leading orphan D and a full C.",
+  "provenance": {
+    "kind": "captured",
+    "host": "os-kernel32 (C:\\WINDOWS\\System32\\KERNEL32.DLL) — the OS ConPTY, pinned explicitly",
+    "inherit_cursor": false,
+    "answer_dsr": true,
+    "size": "30x120",
+    "program": "powershell.exe -NoLogo -NoProfile -NoExit -Command . '<temp>.ps1', where the script is the PowerShell prompt function from learn.microsoft.com/windows/terminal/tutorials/shell-integration (ms.date 2023-05-23), verbatim including the OSC 9;9 CWD report",
+    "os": "Windows PowerShell 5.1.26100.8875, PSReadLine 2.0.0, Windows 11 26200",
+    "captured_by": "crates/manifoldd/tests/osc133_powershell_spike.rs arm 2, with MANIFOLD_OSC133_DUMP set. Re-take it with that env var; do not hand-edit.",
+    "reproducibility": "AGGREGATES ONLY, and this is measured, not assumed. Four re-takes of this identical arm on this machine produced 934, 798, 1016 and 798 bytes against this sample's 762 — PSReadLine redraws the line a different number of times depending on how fast the input arrives, and that traffic lands INSIDE the command span. What was byte-stable across all five samples: osc_strings 16, marks 11, envelopes_finished 3, envelopes_incomplete 1, anomalies 3. So a re-take will NOT reproduce the committed spans and is not expected to; it is expected to reproduce the stats block. This is the strongest available evidence for the byte-anchor design: two runs of the same three commands do not even agree on the bytes inside the span.",
+    "commands_typed": [
+      "echo one",
+      "cmd /c exit 3",
+      "Write-Host two",
+      "exit"
+    ],
+    "note": "Byte-for-byte what the pseudoconsole produced, including PSReadLine render traffic (cursor hide/show, SGR, absolute CUP). That traffic is INSIDE the command spans and is the reason a span is a byte anchor and not a command string."
+  },
+  "events": [
+    {
+      "t": "output",
+      "utf8": "\u001b[?9001h\u001b[?1004h\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\u0007\u001b[?25h\u001b]1"
+    },
+    {
+      "t": "output",
+      "utf8": "33;A\u0007\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> \u001b]133;B"
+    },
+    {
+      "t": "output",
+      "utf8": "\u0007\u001b[?25l\u001b[93mecho \u001b[37mone\r\n\u001b[?25h\u001b[mone\r\n\u001b]133;D;0\u0007\u001b]133;A\u0007\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> \u001b"
+    },
+    {
+      "t": "output",
+      "utf8": "]133;B\u0007\u001b[?25l\u001b[37m\r\n>> \u001b[3;5H\u001b[?25h\u001b[m\u001b[?25l\u001b[93mcmd \u001b[37m/c exit \u001b[97m3\u001b[37m\r\n>> \r\n\u001b[?25h\u001b[m\u001b]133;D;3\u0007\u001b]133;A\u0007\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> \u001b]133;B\u0007\u001b[?25l\u001b[37m\r\n>> \u001b[5;5H\u001b[?25h\u001b[m\u001b[?25l\u001b[93mWrite-Host \u001b[37mtwo\r\n>> \r\n\u001b[?25h\u001b[mtwo\r\n\u001b]133;D;0\u0007\u001b"
+    },
+    {
+      "t": "output",
+      "utf8": "]133;A\u0007\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> \u001b]133;B\u0007\u001b[?25l\u001b[37m\r\n>> \u001b[8;5H\u001b[?25h\u001b[m\u001b[?25l\u001b[92mexit\u001b[37m\r\n>> \r\n\u001b[?25h"
+    }
+  ],
+  "expected": {
+    "derivation": "Computed by an independent reimplementation of the OSC 133 locator, in JavaScript, from the captured bytes — not read back off the Rust scanner under test. See scratchpad pty27-mkfixture.js. Spans are the content between marks, excluding the marks.",
+    "derivation_notes": [
+      "There is NO leading orphan D here, and that is not an inconsistency with bash-three-commands. The tutorial PowerShell snippet guards its first D behind `$Global:__LastHistoryId -ne -1`; bash PS1 and CMD PROMPT emit D unconditionally and therefore DO produce a leading orphan. Both arithmetics are real and each has a fixture.",
+      "Every envelope has output: null, because no C was ever emitted. The echoed command line AND the command output are both inside the command span. This is the documented-profile caveat in daemon/spikes/osc133-powershell.md, pinned as data.",
+      "Each of the three closed envelopes carries a finish_without_execute report. On Windows with the documented profile this is the NORMAL shape, not a defect. The scanner still files it in the one anomaly queue and offers no aggregate health number: the variant is what tells a consumer which case this is, and deciding that PowerShell-without-C is 'healthy' is the consumer's call, not the scanner's.",
+      "OSC 9;9;\"<cwd>\" sits between A and the prompt text on every prompt, so the prompt span contains a foreign OSC string. It must not raise an anomaly and must not truncate the span; the expected prompt text below is the proof.",
+      "Terminators are BEL throughout — the PowerShell recipe uses $([char]07) while the bash and cmd recipes use ESC backslash. bash-three-commands covers the other one.",
+      "Chunk boundaries are placed inside escape sequences on purpose: three bytes into the first A payload, immediately before a BEL terminator, and immediately after a lone ESC. The generator asserts the chunks reassemble byte-identically before writing."
+    ],
+    "envelopes": [
+      {
+        "id": 1,
+        "prompt": "\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> ",
+        "command": "\u001b[?25l\u001b[93mecho \u001b[37mone\r\n\u001b[?25h\u001b[mone\r\n",
+        "output": null,
+        "exit": 0,
+        "outcome": "finished",
+        "spans_resize": false
+      },
+      {
+        "id": 2,
+        "prompt": "\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> ",
+        "command": "\u001b[?25l\u001b[37m\r\n>> \u001b[3;5H\u001b[?25h\u001b[m\u001b[?25l\u001b[93mcmd \u001b[37m/c exit \u001b[97m3\u001b[37m\r\n>> \r\n\u001b[?25h\u001b[m",
+        "output": null,
+        "exit": 3,
+        "outcome": "finished",
+        "spans_resize": false
+      },
+      {
+        "id": 3,
+        "prompt": "\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> ",
+        "command": "\u001b[?25l\u001b[37m\r\n>> \u001b[5;5H\u001b[?25h\u001b[m\u001b[?25l\u001b[93mWrite-Host \u001b[37mtwo\r\n>> \r\n\u001b[?25h\u001b[mtwo\r\n",
+        "output": null,
+        "exit": 0,
+        "outcome": "finished",
+        "spans_resize": false
+      },
+      {
+        "id": 4,
+        "prompt": "\u001b]9;9;\"C:\\Users\\AUser\\agentic-terminal-p2-osc\\crates\\manifoldd\"\u0007PS> ",
+        "command": "\u001b[?25l\u001b[37m\r\n>> \u001b[8;5H\u001b[?25h\u001b[m\u001b[?25l\u001b[92mexit\u001b[37m\r\n>> \r\n\u001b[?25h",
+        "output": null,
+        "exit": null,
+        "outcome": "open_at_end_editing",
+        "spans_resize": false
+      }
+    ],
+    "anomalies": [
+      "finish_without_execute",
+      "finish_without_execute",
+      "finish_without_execute"
+    ],
+    "stats": {
+      "resizes": 0,
+      "osc_strings": 16,
+      "marks": 11,
+      "envelopes_finished": 3,
+      "envelopes_incomplete": 1,
+      "anomalies": 3,
+      "dropped_envelopes": 0,
+      "dropped_anomalies": 0
+    }
+  }
+}
