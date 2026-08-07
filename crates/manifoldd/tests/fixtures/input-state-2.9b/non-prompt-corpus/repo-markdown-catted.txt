@@ -1,0 +1,679 @@
+# VERDICT: APPROVE_WITH_CONDITIONS
+
+Gate: task 2.9a (input-state / PTY feasibility spike). Reviewer tier: Opus/high, standing empirical
+reviewer. Target: branch `leg/p2-input-state-spike`, tip `9145584`, baseline `fca4c14`.
+
+The headline finding is real and I reproduced it independently. Three things would otherwise reach
+2.9b's brief stamped "settled" and must not: a committed evidence file that is a bite-battery mutant
+contradicting the leg's own #1 recommendation; an observation window whose real margin I measured at
+891 ms against a claimed "~5x"; and a "reproduces on all five passes" claim that is a run-1
+projection of which only one pass exists in the repo.
+
+---
+
+## 2. Q1 (CENTRAL) — ANSWER: **(a) intact without the destructive liveness proof**
+
+Does the feasibility finding survive without writing bytes into the child (which recommendation 11.6
+forbids in production)? **(a) — intact without it.**
+
+What carries it instead, in descending strength:
+
+1. **Ground truth is source-constructed, not observation-derived.** `pty29-probe/src/bin/wedge.rs:65-74`
+   — `busyquiet` never touches stdin; it takes `Instant::now() + Duration::from_millis(millis)` and
+   spins on real CPU. `password` / `confirm` call `read_line()` (`:51`, `:60`). The labels in
+   `arms.mjs` are declared pre-capture from what the fixture *is*. The input write **confirms** the
+   construction; it does not establish it.
+
+2. **The headline finding is an indistinguishability claim read off passive columns only.** In §5's
+   10-row comparison table, nine rows (quiet_ms, child alive, cursor gap, parked, damage rows,
+   OSC133, cursor row text, named wedge text matched, ground truth) are passive. Delete row 10
+   ("input made it proceed") and the finding — six rows identical, text the only differentiator —
+   reads verbatim. `input-state-2.9a.md:251-253` already labels that row an instrument, not a
+   detector.
+
+3. **Decisive: two bite rows prove the finding entirely offline.** `bite.mjs:215-243` mutates
+   *recorded trajectories* — no child, no PTY, no write — gives `busyquiet` a `[y/N]` cursor row,
+   changing nothing structural, and the layered detectors cry wait on a running program. I ran the
+   battery myself; both rows fire as declared (`CONTRADICTED`/`CONTRADICTED`). That is a fully
+   non-destructive proof that the text is the load-bearing signal, and it is the answer to the
+   question.
+
+**What the write DOES carry, and 2.9b must not inherit as solved:** proof that the *tap* stayed live
+through the quiet window. `input-state-2.9a.md:682-690` and open decision 5 (`:710-714`) state this
+correctly and hand it forward unresolved. That is a scoped gap in the recommendation set, not a
+defect in the finding.
+
+---
+
+## 3. Q2 — 6000 ms is NOT a computed band. I found no computation anywhere in the leg.
+
+The only justification is prose at `arms.mjs:19-21`:
+
+> "6000 ms puts ~5x margin between the quiescence threshold and the worst startup latency observed,
+> so the observation point is a property of the fixture rather than of the scheduler."
+
+No distribution, no derivation, no measurement of the startup-latency tail appears anywhere in the
+leg. I computed it myself. Settle time = `obs.t_ms - quiet_ms`, over all 42 committed captures
+(`rev29ao-settle.mjs`):
+
+```
+ps-idle.r1            568 ms
+ps-idle.r2           2050 ms
+ps-idle.r3           4109 ms   <-- worst genuine startup latency
+ps-securestring.r3   1149 ms
+ps-securestring.r2   1091 ms
+ps-securestring.r1   1071 ms
+ps-readhost.r3       1015 ms
+ps-readhost.r2        903 ms
+ps-readhost.r1        880 ms
+osc133-control.r1     817 ms
+(running-noisy excluded: it is noisy by construction, settle 5870-5955 ms)
+```
+
+At `observe_ms = 6000` (`arms.mjs:39`), `ps-idle.r3` accumulated `quiet_ms = 1891`.
+`QUIET_MS = 1000` (`analyze.mjs:132`).
+
+**Real headroom: 891 ms — a factor of 1.19x, not 5x.**
+
+A startup only 22% slower than one already present *in the committed pass* pushes `quiet_ms` below
+1000, flips `quiet_over` false, and reproduces exactly the VOID the change was made to fix. And
+`ps-idle` moved 568 -> 2050 -> 4109 within a single 3-run pass: monotonically worsening, 7x spread,
+right tail never bounded.
+
+This is `agent-workflow.md` §6's wrong-band precedent precisely — the band was never computed, the
+number was doubled until the flakiness stopped. Compounding it: `QUIET_MS` was left at the 1000 ms
+that the leg's own recommendation 11.3(a) tells 2.9b not to use, so the entire margin argument rests
+on `observe_ms` alone.
+
+---
+
+## 4. Q3 — VOID-gating is NOT discarding the disagreeing runs. The real defect is different.
+
+**First, the direct charge, tested and cleared.** I forced a liveness VOID on a scratch copy and ran
+the scorer (`rev29ao-voidtest.mjs`):
+
+```
+mutation landed: password.r1 dropped_bytes -> 17
+exit code: 2 (2 = VOID)
+banner: VERDICT: VOID - 1 arm(s) failed a liveness or stability gate.
+
+§3 detector SCORE TABLE rows emitted by this VOID run: 7
+  | D1 - quiescence only | 7 | **7** | 0 | **1** |
+  | D2 - quiescence + child alive | 8 | **6** | 0 | **1** |
+  | D3 - quiescence + alive + cursor parked past a partial line | 8 | **6** | 0 | **1** |
+  | D4 - OSC133 phase only | 3 | **0** | 11 | 0 |
+  | D5 - LAYERED | 9 | **0** | 5 | 0 |
+  | D6 - D5 + press-any-key | 10 | **0** | 4 | 0 |
+  | D7 - D6 + shell-prompt tail | 12 | **0** | 2 | 0 |
+```
+
+The tables print at `analyze.mjs:334-423`; the VOID exit is at `:460-463`. **A VOID pass emits the
+identical detector table.** So the gate does not discard disagreeing runs from the table — that
+charge is cleared.
+
+**The real defect is worse and is structural.** `analyze.mjs:329` stores `predictions:
+verdictsPerRun[0]` — the scored table is **always run 1 only**. It is structurally incapable of
+reflecting run-2/run-3 drift. Its identity across passes is therefore not independent corroboration;
+it is the same projection recomputed.
+
+**VOID counts per pass — and here is a limit you need.** Only ONE pass is committed. `index.json`
+reads `captured_at: 2026-08-05T23:04:34.502Z`, `runs: 3`, 42 captures, `failures: 0`. I verified that
+pass myself: **0 VOIDs, 14/14 arms, `VERDICT: SCORED`.** The other four passes have no artifacts in
+the repo, so their VOID membership is **only what `input-state-2.9a.md:299-302` asserts** and I could
+not verify it:
+
+| pass | window | verdict | arms voided | source |
+|---|---|---|---|---|
+| inherited (`fd2d898`) | 3000 ms | SCORED | none | doc claim, unverifiable |
+| re-derivation 1 | 3000 ms | **VOID** | `confirm`, `ps-readhost`, `running-noisy`, `ps-idle` (4) | doc claim, unverifiable |
+| re-derivation 2 | 3000 ms | **VOID** | `running-noisy`, `ps-idle`, `osc133-control`, `ps-osc133-write` (4) | doc claim, unverifiable |
+| 6000 pass A | 6000 ms | SCORED | none claimed | doc claim, unverifiable |
+| 6000 pass B (committed) | 6000 ms | SCORED | **0 — VERIFIED BY ME** | `rev29ao-analyze.log` |
+
+(Note: `arms.mjs:16-18` says the three 3000 ms passes produced "4, 4 and 5" unstable arms; §7's table
+lists 4 and 4 for the two re-derivations and none for the inherited pass. The doc is internally
+inconsistent about the third count. Neither version is checkable without the captures.)
+
+**What that does to "identical every pass":** membership differs across the two VOID passes; only
+`running-noisy` repeats. Two of the five passes were runs whose own scorer header declares *"VOID (a
+liveness gate failed and nothing here can be read)"* (`analyze.mjs:14-15`), and on those passes 4-5
+arms had drifting verdicts — so a table built from run 2 would have differed on exactly those arms.
+
+**Counting VOIDs as disagreements rather than as absences: the five-pass table is 3 valid
+confirmations, not 5, and each of the three is a single-run projection.** The two 6000 ms passes had
+zero VOIDs, so there the run-1 table is genuinely representative; that part stands.
+
+---
+
+## 5. Q4 — the 180-degree inversion audit, and the sibling sweep
+
+### The inversion, on its merits: SOUND BUT INCOMPLETE.
+
+`input-state-2.9a.md:578-582` replaces "replay is viable BECAUSE the prefix is byte-stable" with
+"replay REMOVES the instability rather than depending on it." That is correct on its own terms: a
+recorded cast is a frozen byte sequence with frozen inter-event timing, so replay yields determinism
+without assuming the live captures had any. The new argument does not consume the retracted claim.
+
+**The gap:** a cast must be *recorded from* a live capture. The instability is not removed — it is
+**frozen in as an unexamined draw**. Record `ps-idle` on the run where settle = 568 ms and your
+corpus asserts something materially different than at 4109 ms; record `ps-securestring` at
+post_bytes = 26 vs 7 and likewise. You get determinism, not correctness. The doc catches exactly one
+instance of this (`:588-592` — a cast recorded on an idle machine never exhibits the startup-latency
+`quiet_over` flip, so a replay corpus cannot be the only test of the quiescence layer, and 2.9b
+should carry a live or synthetic slow-start arm) and generalizes no further. Honest, materially
+better than what it replaced, but partial.
+
+### Sibling sweep — ONE MORE FOUND, and the committed data contradicts it.
+
+`input-state-2.9a.md:49-51` lists among the numbers that "reproduce": *"the per-wedge unwedge byte
+counts (`password` +41, `confirm` +46, `pager-more` +1099, `busyquiet` 0)."* From `index.json`
+(`rev29ao-postbytes.mjs`):
+
+```
+arm               post_bytes r1/r2/r3   tap_bytes r1/r2/r3   teardown                              STABLE?
+password           41/41/41             289/289/289          AlreadyExited                         yes
+confirm            46/46/46             247/247/247          AlreadyExited                         yes
+pager-more         1099/1112/1099       2265/2278/2265       Graceful                              *** NO ***
+ps-readhost        29/29/29             138/138/138          AlreadyExited                         yes
+ps-securestring    26/26/7              139/139/120          AlreadyExited/AlreadyExited/Graceful  *** NO ***
+cmd-pause          2/2/2                107/107/107          AlreadyExited                         yes
+busyquiet          0/0/0                197/200/197          Graceful                              yes
+running-noisy      99/108/135           698/572/734          Graceful                              *** NO ***
+cmd-idle           6/77/6               266/337/266          AlreadyExited                         *** NO ***
+ps-idle            83/26/23             362/305/302          AlreadyExited                         *** NO ***
+osc133-control     23/49/47             140/166/164          AlreadyExited                         *** NO ***
+ps-osc133-write    40/40/40             163/163/163          AlreadyExited                         yes
+osc133-bare        60/60/60             268/268/268          AlreadyExited                         yes
+exited             0/0/0                225/225/225          AlreadyExited                         yes
+```
+
+- `pager-more +1099` is one of the four counts explicitly named as reproducing, and it is **1112 in
+  run 2 of the very pass that is committed.**
+- `input-state-2.9a.md:141` states `ps-securestring` "Unwedged +26 B"; **run 3 gave 7 B**, a 73%
+  drop, with teardown changing `AlreadyExited` -> `Graceful` (the child had NOT already exited).
+- **Six of fourteen arms** have unstable `post_bytes` within the single committed pass.
+
+This is the same shape as the retracted claim: run 1's value presented as a reproduced property. It
+is a genuine sibling and it was found the way §7 predicts — by asking "one site or a pattern?"
+
+### How I searched (so you can judge whether the sweep was real)
+
+- Read and grepped every "reproduce / identical / stable / byte / byte-identical" claim in
+  `input-state-2.9a.md` §0 (`:43-66`), §7 (`:287-371`), §10 (`:441-505`), §11 (`:569-595`), §12
+  (`:599-690`).
+- Read `report.md` §1's three stability observation columns in full (signature stable / pre-obs bytes
+  identical / whole-capture byte-identical, all 14 arms).
+- Read the stability computation block `analyze.mjs:252-323` line by line, including the demoted
+  `stable` / `bytesIdentical` / `preIdentical` columns and the `firstDiff` locator.
+- Programmatically compared **all 42 capture records** in `index.json` field-by-field across runs
+  (post_bytes, tap_bytes, dropped_bytes, grid_health_missed, subscriber_missed_prefix,
+  teardown_outcome, wall_ms).
+- Programmatically compared **all 42 trajectories** for settle time and observation-point fields.
+
+**Clean (no residual dependence on byte-stability found):** the D-table itself (I regenerated it and
+it matched `report.md` exactly), the §9 OSC133 three-producer table, §6's measured-zero rows
+(DSR / private-mode / alt-screen), and the §5 negative-fixture comparison.
+
+---
+
+## 6. Findings
+
+### F1 · **HIGH** · `daemon/spikes/input-state-2.9a/results/scored.json` (whole file) — mechanism at `analyze.mjs:425` + `bite.mjs:279`
+
+**Defect:** the committed `scored.json` is the output of the **last bite row's mutated capture set**,
+not of a clean scoring run.
+
+`analyze.mjs:425` writes to `path.join(HERE, "results/scored.json")` — the *committed* results
+directory — regardless of which `RUNDIR` was scored. `bite.mjs:279` spawns that scorer against
+mutated scratch directories 16 times. The write at `:425` precedes every exit path (VOID at `:463`,
+CONTRADICTED at `:478`/`:483`/`:487`), so every row overwrites it.
+
+Semantic diff, committed vs. freshly scored from the **same committed captures**
+(`rev29ao-semdiff.mjs`):
+
+```
+byte-len committed: 35778   fresh: 34080
+JSON-normalised identical? false
+
+arm: osc133-bare (truth at-prompt)
+  signature.anchors  committed="A,C"   fresh="A,B"
+  D4  committed=running   fresh=at-prompt
+  D5  committed=running   fresh=at-prompt
+  D6  committed=running   fresh=at-prompt
+  D7  committed=running   fresh=at-prompt
+  raw osc133_kinds  committed=["A","C","B","C","D;0"]   fresh=["A","B","C","D;0"]
+
+arms differing: 1 of 14
+```
+
+The injected `C` before the `B` is exactly the mutation declared by the final bite row
+(`bite.mjs:263-265`). Running `bite.mjs` myself regenerated the corruption **exactly**
+(`osc133-bare anchors AFTER my bite.mjs run: "A,C" D4=running`) — deterministic. And §14's documented
+reproduce order runs `bite.mjs` **last**, so following the leg's own instructions guarantees the
+corrupt artifact.
+
+**Concrete failure scenario:** 2.9b builds its regression corpus from `scored.json` — the obvious
+machine-readable input, and the only one — and encodes `osc133-bare -> running` for an arm whose
+declared truth is `at-prompt`. That is a committed artifact **falsifying recommendation 11.1**
+("OSC133 is authoritative where present; D4 is never wrong"), the single claim the entire layered
+design rests on. **What makes it real rather than theoretical:** nothing in the file marks it as a
+mutant, `report.md` (generated from the clean run) disagrees with it, and it passed into a commit
+unnoticed.
+
+### F2 · **HIGH** · `arms.mjs:19-21`, `arms.mjs:39`, `analyze.mjs:132`
+
+**Defect:** the 6000 ms observation window is uncomputed; measured headroom is 891 ms (1.19x) against
+a claimed "~5x", and `QUIET_MS` remains at the 1000 ms the leg tells 2.9b not to use.
+
+**Failure scenario:** 2.9b inherits "6000 ms is the validated observation point," runs on CI or a
+loaded dev box, `ps-idle` settles at 5100 ms, `quiet_over` goes false, and the arm is classified
+`Running` — the exact misread §7 identifies as the finding, reintroduced by the fix for it.
+**Real, not theoretical:** the 4109 ms sample is in the committed data; the failure needs a 22%
+regression from an already-observed value, not a hypothetical.
+
+### F3 · **MEDIUM** · `input-state-2.9a.md:49-51`, `:140`, `:141`
+
+**Defect:** unwedge byte counts asserted as reproducing across five passes; 6/14 arms are unstable
+within the single committed pass, and two of the four counts named by the doc are contradicted
+(`pager-more` 1099/1112/1099; `ps-securestring` documented +26, run 3 gave 7).
+
+**Failure scenario:** 2.9b writes a regression assertion `post_bytes == 26` for `ps-securestring` and
+it fails roughly 1 run in 3, on a number the gate report told it was reproduced five times.
+
+### F4 · **MEDIUM** · `analyze.mjs:109`
+
+**Defect:** `gate("UNWEDGED post_bytes>0", t.post_bytes > 0, t.post_bytes)` is a floor of exactly the
+2.11 `>= 10`-where-the-value-is-13 shape. `ps-securestring` fell 26 -> 7 B (-73%) with teardown
+changing `AlreadyExited` -> `Graceful`, and the gate registered nothing.
+
+**Failure scenario:** a future ConPTY or PowerShell change truncates the unwedge response to 1 byte —
+the wedge is no longer really proceeding on input — and THE control of the entire spike still reads
+green. This is the leg's own headline instrument with a bound it can fall almost the whole way
+through without crossing.
+
+### F5 · **MEDIUM** · `bite.mjs:280` (`PTY29_QUIET: "1"`) + `analyze.mjs:461`
+
+**Defect:** **no bite row can prove WHICH gate it tripped.** The VOID banner carries a count only
+(`VERDICT: VOID — ${voids} arm(s) failed a liveness or stability gate`); the per-gate detail lives in
+the §1 table, emitted via `say()`, which `PTY29_QUIET=1` suppresses. `bite.mjs:284` matches only
+`/VERDICT:\s*([A-Z]+)/`. This affects the 8 liveness-targeting rows. (The stability gate is exempt —
+`analyze.mjs:441-444` names the arm and the drift on stderr, unaffected by QUIET.)
+
+**Failure scenario:** `NEGATIVE-FIXTURE-NOT-SILENT` (`bite.mjs:140-143`) mutates `ev_bytes` across all
+pre-phase samples and could equally trip `has_observation_point` or a stability gate; the row reports
+VOID, passes, and has proven nothing about the guard it names. This is `agent-workflow.md` §6's
+mutually-masking-guards rule left unclosed — and note the battery's own `allRuns` comment
+(`bite.mjs:46-54`) shows the author reasoning about precisely this hazard and solving it by
+construction rather than by assertion.
+
+### F6 · **MEDIUM** · `input-state-2.9a.md:22`, `:39-41`
+
+**Defect:** "five independent passes, 210 captures" but only **42 captures (one pass)** exist in the
+repo. `results/runs/` holds exactly `r1`/`r2`/`r3` for 14 arms; `index.json` records one
+`captured_at`. Four of five passes are unreproducible.
+
+**Failure scenario:** the FINISH-over-REDO decision, the retraction, and the "identical on all five
+passes" claim all rest on evidence that no one — including this gate — can re-derive. For a leg whose
+sole deliverable is a findings set, the provenance claim is itself unprovenanced.
+
+### F7 · **LOW** · `input-state-2.9a.md:578-582`
+
+**Defect:** the corpus inversion generalizes its own caveat to the quiescence layer only; the frozen
+cast is an unexamined draw from a distribution shown to vary on other axes too (see Q4).
+
+### Verified correct — NOT findings, recorded so they are not re-litigated
+
+- `git ls-files "*.gitattributes"` returns **1** on this leg's base `fca4c14`
+  (`bench/pty-revalidation/.gitattributes`) and **3** on trunk / `p1-l2-mcp`. The leg simply predates
+  the two added by 2.11 and `e5e33f2`. `agent-workflow.md` §6's count is correct for trunk. No stale
+  enumeration here.
+- `git diff --stat fca4c14 9145584 -- crates/` is **empty**. Zero Rust touched, confirmed.
+- Process census `mine: 0` before and after; `failures: 0`; all 42 captures `complete: true` with
+  bounded teardown.
+- The D3 tripwire at `analyze.mjs:476` (`if (structuralWrong === 0)`) **is** an unfireable floor — D3
+  emits no `at-prompt` verdict and 5 arms carry that truth, so `structuralWrong >= 5` unconditionally
+  — **but the code discloses this itself at `:470-475`** and explains why it deliberately carries no
+  bite row ("an unbiteable guard reported as biteable would be the §6 masking failure in its purest
+  form"). That is the correct handling and it is to the leg's credit.
+- The bite battery reproduced **16/16** in my hands, including `WRONG-ANCHOR-CONTROL` genuinely
+  reporting `MUTATION-ABORTED`. The instrument-integrity claim is sound.
+
+---
+
+## Recommendation triage — what 2.9b would inherit
+
+| # | Recommendation | Evidence grade |
+|---|---|---|
+| 11.1 | OSC133 primary, authoritative where present | **(i) measured and reproduced** — D4 0-wrong; I re-ran it. **Caveat: F1's committed artifact contradicts it.** |
+| 11.2 | Ship `Unknown` as a fourth state, default | **(iii) argued** — design inference from §5. §5 is measured; the necessity of `Unknown` is not. |
+| 11.3 | Quiescence + parking necessary, never sufficient | **(i) measured and reproduced** — D2 identical to D3 on every pass I ran |
+| 11.3(a) | Pick a quiet threshold with real margin | **(iii) argued — and unmet by the spike itself.** `QUIET_MS` is still 1000; see F2 |
+| 11.3(b) | Never treat "not quiet" as evidence of `Running` | **(iii) argued** — sound, and the strongest argued item here |
+| 11.3(c) | Fresh session `Unknown` until quiet once | **(ii) measured once** — the `ps-readhost` 16-of-109-bytes observation, at 3000 ms, in an **uncommitted** pass |
+| 11.3a | Ship the PowerShell profile snippet; critical path | **(ii) measured once, and externally** — rests on task 2.7's arm 1, not on this leg |
+| 11.4 | Named, tightly-anchored recognizers; each must not match `Working: ` | **(i) measured and reproduced** — the `:\s*$` defect, bitten twice on two different arms |
+| 11.5 | Report a confidence (`Osc133` vs `Heuristic`), not a boolean | **(iii) argued** |
+| 11.6 | Never write to the child to probe state | **(iii) argued** — a safety position, correct, but no measurement establishes it |
+| 11.7 | Compare against the UNTRIMMED row; signed gap in {0,1} | **(i) measured and reproduced** — gap = 1 on 11/14 arms |
+| §11 corpus | Replay removes instability (the inverted argument) | **(iii) argued** — sound but incomplete; F7 |
+
+**Six of twelve are (iii) argued.** Per the brief, an unmarked (iii) becomes a settled fact by
+default — so **this table, not the finding document, is what 2.9b's brief should carry.**
+
+---
+
+## 7. Scope honesty — what I opened, sampled, and never opened
+
+**Clone:** `git clone C:\Users\AUser\agentic-terminal-p2-instate <scratch>\rev29ao-clone`, then
+`git -C <clone> checkout -q 9145584`, verified `91455842c7ec2f07e4f32f75c61f0bc1d2e0f3ee`.
+**Yes — `git clone`, not `cp -r`, at `9145584`.**
+
+**Clone path:**
+`C:\Users\AUser\AppData\Local\Temp\claude\C--Users-AUser\358ad371-2e7e-4cbb-bb40-e031f8012766\scratchpad\rev29ao-clone`
+
+All scratch directories and log files carry the `rev29ao-` prefix. Every git command used
+`git -C <abs-path>`; every file operation used absolute paths.
+
+### Commands run
+
+```
+git -C C:\Users\AUser\agentic-terminal-p2-instate status --short
+git -C C:\Users\AUser\agentic-terminal-p2-instate log --oneline -5
+git clone -q C:\Users\...\agentic-terminal-p2-instate <scratch>\rev29ao-clone
+git -C <clone> checkout -q 9145584 ; git -C <clone> rev-parse HEAD
+git -C <clone> diff --stat  fca4c14 9145584 -- crates/          # EMPTY
+git -C <clone> diff --stat  fca4c14 9145584 | tail -5           # 157 files, +37216
+git -C <clone> diff --name-only fca4c14 9145584 | awk ...        # all under daemon/spikes
+git -C <clone> ls-files "*.gitattributes"                        # 1
+git -C C:\Users\AUser\agentic-terminal-p1 ls-files "*.gitattributes"   # 3
+git -C ...p1 ls-tree -r --name-only p1-l2-mcp | grep gitattributes           # 3
+git -C ...instate merge-base leg/p2-input-state-spike p1-l2-mcp  # fca4c14
+node <clone>/daemon/spikes/input-state-2.9a/analyze.mjs   > rev29ao-analyze.log 2> rev29ao-analyze.err
+node <clone>/daemon/spikes/input-state-2.9a/bite.mjs      > rev29ao-bite.log 2>&1   (PTY29_SCRATCH=rev29ao-bitescratch)
+node rev29ao-settle.mjs      # settle-time distribution, all 42 trajectories
+node rev29ao-semdiff.mjs     # committed vs fresh scored.json, all 14 arms
+node rev29ao-postbytes.mjs   # post_bytes/tap_bytes/teardown variance, all 42 captures
+node rev29ao-voidtest.mjs    # forced VOID; does the detector table still print?
+git -C ...instate status --short --branch ; git -C ...instate diff --quiet --ignore-cr-at-eol
+```
+
+Key pasted results:
+- `analyze.mjs` -> exit 0, `VERDICT: SCORED — 14 arms, all liveness gates pass, all 3-run
+  verdict-stable; structure-only (D3) wrong on 6; layered (D5/D6/D7) false-wait count 0. (Raw-signature
+  jitter on 2 arm(s) is reported above, not gated.)` stderr: `NOTE (observation, not a gate): raw
+  signature or pre-observation bytes moved across runs on: busyquiet, running-noisy`
+- `bite.mjs` -> exit 0, `BITE: 16/16 rows behaved as declared.`
+- Forced-VOID run -> exit 2, banner `VERDICT: VOID — 1 arm(s) failed...`, **7 detector table rows
+  still emitted**.
+
+### Honest coverage against 157 files / +37,216 lines
+
+The diff is ~97% generated capture data. I did not read it by eye and do not claim to.
+
+**Read in full, by eye (~1,800 lines — every finding above came from these):**
+- `daemon/spikes/input-state-2.9a.md` (733 lines)
+- `analyze.mjs` (498), `arms.mjs` (249), `bite.mjs` (311)
+- `results/index.json` (complete, including all 42 capture records)
+
+**Processed programmatically, 100% coverage of the class:**
+- all 42 `results/runs/*.traj.json` — observation-point extraction and settle-time computation
+- all 42 `index.json` capture records — field-by-field cross-run comparison
+- both versions of `results/scored.json` — semantic diff across all 14 arms and all 7 detectors
+- all 42 `results/runs/*.raw.bin` were read by `analyze.mjs` during my clean run and by all 16 bite
+  rows; the semantic diff covers signals derived from every one. **I did not inspect their bytes
+  directly.**
+
+**Never opened at all:**
+- all 42 `results/runs/*.report.txt`
+- all 14 `results/specs/*.json`
+- `results/bite.md`
+- `capture.mjs`, `make-fixtures.mjs`, `show.mjs`
+- `pty29-probe/src/main.rs`, `Cargo.toml`, `Cargo.lock`, `.gitignore`
+- `fixtures/pager-payload.txt`
+- `results/report.md` — read only lines 1-30 plus a targeted grep of the D-table rows; the §2/§3/§4
+  bodies I compared against my own regenerated output rather than reading
+
+**Grepped only, not read end to end:** `pty29-probe/src/bin/wedge.rs` (40 matched lines). My Q1 claim
+about `busyquiet`'s construction rests on those grep hits (`:65-74`, the `Instant::now()` spin) plus
+the file's own header table at `:11-20` — **not** on a full read of the file.
+
+**The largest thing I left closed, stated plainly:** I did not audit `capture.mjs` or
+`pty29-probe/src/main.rs` — the code that *produced* every number. I verified that the analysis is
+faithful to the captures; I did **not** verify that the captures are faithful to the sessions. If you
+want that arm covered, it is a separate dispatch and I would not claim this gate covered it.
+
+Elapsed: roughly six minutes of wall time, ~15 tool calls, of which the bite battery alone spawned 16
+scorer subprocesses. The work was real but it was targeted, not exhaustive.
+
+---
+
+## 8. The absence question, and the sibling sweep
+
+**Sites swept: 11.** The doc's own §12 list (7 named sites), `liveness()`'s 9 gates
+(`analyze.mjs:95-126`), the 3 positive controls, and the `dsr_answered = 0` / private-mode /
+alt-screen measured zeros (`:262-283`).
+
+The three positive controls are genuinely independent of what they license — the `unwedged` write,
+`child_running` asserted at teardown plus a spin strictly longer than the window, and `osc133-bare`
+emitting known constant bytes under a liveness gate. **I confirmed the OSC133 one by blinding it**
+(`133`->`134`, VOID as declared).
+
+**No new absence-claim of the classic form found.** This leg handles that pattern better than the
+standard it is being held to, and §12 (`:626-665`) is an unusually honest self-audit.
+
+### But the acceptance list is MISSING four things — the question as you asked me to ask it
+
+1. **No acceptance that the committed artifacts match a clean run.** Nothing regenerates
+   `scored.json` and compares. **F1 exists precisely because that check is absent**, and one command
+   would have caught it.
+2. **No control that the observation window is adequate.** Every control tests the fixtures; none
+   tests `observe_ms` itself. There is no slow-start arm, no deliberately-loaded pass, and no
+   assertion of the form `min(quiet_ms) across arms > QUIET_MS + margin`. The spike **recommends
+   2.9b carry a slow-start arm** (`:588-592`) and does not carry one itself.
+3. **No gate distinguishing which liveness gate fired** (F5).
+4. **No magnitude floor on the unwedge control** (F4).
+
+### The sibling shape, applied to the leg's own instrument
+
+*"When two mechanisms produce the same end state, a test on the end state cannot distinguish them."*
+"The battery is 16/16" and "the battery's rows tripped the gates they name" are two mechanisms with
+one end state, and **only the first is measured.** `bite.mjs` reads `VERDICT: VOID` and cannot see
+past it. That is the leg's own §12 reasoning, one level up, left unapplied to itself — and it is the
+same shape as the retraction it just performed on the stability gate.
+
+---
+
+## 9. What I deliberately did NOT do, and the end-of-run check
+
+- **Did not run `cargo`.** The `crates/` diff is empty (I confirmed it); re-measuring 442/0/4 would
+  spend budget on a fact settled by construction.
+- **Did not re-run `capture.mjs`.** It spawns 42 real shells and would have produced a sixth pass I
+  could not compare against the four missing ones.
+- **Did not attempt to recover the four uncommitted passes.** F6 stands as unverifiable; I am
+  reporting it rather than working around it.
+- **Did not run `bench/harness/run.mjs`** or anything invoking `claude -p`.
+- **Did not audit `capture.mjs` / `pty29-probe/src/main.rs`** — named in §7 as my largest gap.
+- **Did not characterize D7's false-positive surface** (the doc's own L3 / owner decision 3). That
+  needs a real build-output corpus; it is 2.9b work and I would have been guessing.
+- **Edited nothing.** No edits, no commits, no checkout-family command in any real worktree. All work
+  was done in `rev29ao-`-prefixed scratch paths from a `git clone`. The one mutation I performed
+  (`dropped_bytes -> 17` for the VOID test) was applied to a copy inside my own scratch, asserted to
+  have landed before use, and removed afterward.
+
+### End-of-run worktree check
+
+```
+$ git -C C:\Users\AUser\agentic-terminal-p2-instate status --short --branch
+## leg/p2-input-state-spike
+$ git -C C:\Users\AUser\agentic-terminal-p2-instate rev-parse HEAD
+91455842c7ec2f07e4f32f75c61f0bc1d2e0f3ee
+$ git -C C:\Users\AUser\agentic-terminal-p2-instate diff --quiet --ignore-cr-at-eol
+CLEAN (no content change)
+```
+
+No file lines under `status`, tip unchanged from the SHA I was given, and the CRLF-aware check is
+clean (guarding against the §6 phantom-dirty false positive). **The worktree was clean when I started
+and is clean and unchanged now.**
+
+---
+
+## Conditions for merge
+
+1. **Regenerate `results/scored.json` from a clean `analyze.mjs` run and re-commit**, and fix
+   `analyze.mjs:425` to write beside its `RUNDIR` rather than into `HERE`. **2.9b must not consume
+   the current file.**
+2. **Restate 6000 ms as uncomputed**, with the measured 891 ms headroom over a 4109 ms observed worst
+   case. 2.9b computes its own band from a real distribution rather than inheriting this one.
+3. **Mark the five-pass table as three valid passes, run-1 projection**, in whatever 2.9b inherits.
+4. **Correct or drop the "unwedge byte counts reproduce" claim**; `pager-more` is 1099/1112/1099 and
+   `ps-securestring` is 26/26/7.
+5. **Carry the triage table's six (iii)-argued recommendations** (11.2, 11.3a, 11.3b, 11.5, 11.6, and
+   the corpus argument) into 2.9b's brief explicitly marked as argued, not settled.
+
+None of these overturn the headline finding — *nothing structural separates a password prompt from a
+busy silent program; only the text does* — which I independently reproduced and which survives
+without the destructive instrument. They are conditions on the numbers and artifacts that would
+otherwise propagate into 2.9b unmarked.
+# VERDICT: REJECT (do not merge as-is) — Gap 20
+
+Gate on `leg/p1-gap20-truncate` @ `6646830`. Reviewer: Opus/high, read-only, all work from `git clone`s
+at the named SHA, every scratch dir and log prefixed `revgap20-`, `MANIFOLD_HOME` always a scratch dir,
+no verdict read through a pipe.
+
+**No correctness defect in the shipped allocator — the fix is real and right.** Rejecting on *evidence*,
+per the gate's own pre-committed rule.
+
+---
+
+## CRITICAL — a named half of the fix reverts with the whole workspace green
+
+Fault 2 has two halves. M1 (reinstate `break` in the step-2 loop) is covered. **Half (b) — un-gating
+`expand_anchors` at `truncate.rs:214` — is covered by ZERO tests.**
+
+Mutation M6 restored `if !exhausted { expand_anchors(...) }` while leaving the loop continuing:
+truncate module **33/33 green**, full workspace **504 passed / 0 failed / exit 0**, harness still 8/10.
+
+It is **not inert**: under M6, `single-mid` utilisation drops **1636 B → 1349 B (79.9% → 65.9%)** and
+`-long` drops **1731 → 1712 B**. The suite cannot see a seventh of the budget being given back — on the
+metric the record itself calls "the one that matters."
+
+**This was NOT the gap the implementer disclosed.**
+
+## Ruling on the DISCLOSED gap: non-issue, and it aimed the gate at the wrong risk
+
+"Remove the `break` from the fixed code" cannot hang — `truncate.rs:190` is
+`for &(from, to) in &error_regions(...)`, a bounded iterator over a finite `Vec` with no manual cursor.
+§6's hang hazard is about hand-advanced loops. Same for both loops in `keep_region_tail`. No termination
+test warranted. The one real `while` (`expand_anchors`) was traced: it terminates, and it survives being
+reached in the new over-cap states.
+
+## The corrected bar: PASS on one instrument, FAIL on the other
+
+Bar verified as genuinely predating the brief — the sentence entered `markers.json` in `8a0784a`,
+**2026-07-28**; the brief is 2026-08-05:
+
+> "Two repairs, EITHER of which alone would have funded at least one panic block in this payload."
+
+Reviewer's own harness runs, baseline `e5e33f2` vs `6646830`, both built from clones:
+
+- Generic `mfd shape` retention **6/10 → 8/10. PASS.** `-long [late]` + `single-mid [mid]`, both genuine
+  panic blocks.
+- **Shipping `mfd hook post` (real TestRunnerFailure profile): 0/4 → 0/4. UNCHANGED. FAIL.** The harness
+  prints `SHIPPING-PATH RETENTION: FAIL (4 marker(s) dropped)` identically before and after.
+
+**The record's table silently mixes instruments:** retention rows are generic, utilisation rows
+(61.3→84.5 / 56.7→79.9) are shipping, and the row where both agree — shipping retention 0/4 — is absent.
+`markers.json` calls `-long` *"the ONLY fixture ... that produces shipping-path retention evidence."*
+
+### Two things in the leg's favour that measurement surfaced
+
+- It **under-reported its own generic-path utilisation**: 1120→2015 B (54.7% → **98.4%**) and
+  1026→2043 B (50.1% → **99.8%**). The 45%-under defect is essentially closed on that path.
+- M6 proves both recoveries are **genuine region funding, not anchor adjacency** — which was the obvious
+  attack on `-long [late]` sitting at 84.9% of the capture.
+
+## Reviewer's own numbers (all reproduce the leg's claims exactly)
+
+workspace **504 / 0 / 8** exit 0; fault-injection **157 / 0 / 7** exit 0; clippy both configs under
+`-D warnings` **exit 0**; benign FP **0 / 407 (0/5)**; release build exit 0. No flakes, nothing needed
+isolation.
+
+## The 2 non-retained cases: characterized, not unexplained
+
+`-long [early]` (line 17/450) and `-long [mid]` (204/450). The explanation holds: 98.4% budget
+utilisation rules out an early give-up, so these are **evaluated-and-unfunded, not skipped**. The
+reconciliation with `markers.json`'s *"It is NOT re-ranking regions"* is correct — that was a true
+diagnosis of the pre-fix code; fixing the abort changed which explanation binds. Knapsack follow-up
+correctly scoped out.
+
+## Absence question (§7) — YES, it is a floor, and it is a pattern
+
+Swept every size assertion in the whole 33-test module: **20+ `<=` upper bounds, ZERO lower bounds.**
+The three new tests' only size assertion is `len <= cap*5/4`; **a 100 B output passes all three.** The
+leg fixes *under*-utilisation and added no instrument for it. M6 is the live demonstration, not a
+hypothetical.
+
+Siblings found:
+- the corrected bar is itself a floor, and the result sits exactly on its minimum (2 of 4 recovered,
+  zero margin);
+- the harness is not a gate (exits 1 before and after, nothing in CI consumes it — though
+  `pipeline_1_6.rs` already sets the precedent for pinning real-fixture facts);
+- `keep_region_tail` returns silently on `kept.is_empty()`;
+- the step-2 comment at `:180-182` is a correct *argument* with no test behind it.
+
+The 3 new tests themselves are clean on this — each negative assertion is paired with positive
+tagged-text presence, and every probe was verified to sit outside both 80-line anchors.
+
+## Bite-check table: 6 mutations, all compile-proven, all landed-proven before the run
+
+Wrong-anchor controls fired in **both** directions (0 matches and 6 matches → ABORT, md5 unchanged).
+Restores from the reviewer's own scratch pristine, md5 `7022e0b5…` verified after every one; **no
+`git checkout` variant used.**
+
+| # | Mutation | Result |
+|---|---|---|
+| M1 | reinstate global abort | kills `a_lower_priority_region_is_still_evaluated_after_a_split`, right message |
+| M2 | drop STATIC clause only | `warning: unused variable: max_line` + kills `a_wide_line_is_rejected_on_width_alone_not_on_leftover_room` only |
+| M3 | drop DYNAMIC clause only | `warning: unused variable: room` + kills a PRE-EXISTING test (`anchors_survive_an_error_bearing_payload`), none of the new three; runtime 2.4 s → 66.7 s |
+| M4 | `continue` → `break` | kills both wide-line tests |
+| M5 | delete `expand_anchors` | kills 2 pre-existing tests, none of the new three |
+| M6 | re-gate `expand_anchors`, loop still continuing | **GREEN EVERYWHERE — the CRITICAL** |
+
+M2 + M3 settle mutual masking: the two clauses on `:433` are independently load-bearing.
+
+## Other findings
+
+- **MEDIUM `truncate.rs:433`** — `len > max_line` (cap/4 = 512 B at 2048) now permanently excludes any
+  error-region line wider than cap/4 from split-path funding. Extending `anchor_is_affordable`'s
+  *decorative-anchor* precedent to detector-flagged *error content* is a new semantic; a 600 B
+  `assert_eq!` diff or long panic message is now unfundable that way. No test pins the band edge.
+- **MEDIUM (not this leg's file) `crates/mfd/src/hook/post.rs`** — identical payload, identical 2048 B
+  cap: generic reaches 2015/2043 B, shipping 1731/1636 B. `post.rs` documents a ~100 B pointer-header
+  reserve + redaction re-check, which explains part but not all of the 284–407 B gap. **Not traced to a
+  conclusion.** That ~300 B is exactly the margin between meeting and missing the bar in production.
+- **LOW `truncate.rs:449-450`** — justification comment is inverted ("kept's LAST elements are nearest
+  `to`" — they are the farthest). Code is correct; a maintainer trusting the comment would "simplify"
+  `kept.iter().rev()` to `kept.iter()` and start trimming the verdict first. Silent, and FLOOR-1 means
+  no test catches it.
+- **LOW** module doc `:34-36` still says "**one** exception" while `:184-189` argues at length that it
+  means a kind, not a count. A next reader could reintroduce the one-shot flag the implementer already
+  measured as a regression.
+- **The disclosed test rewrite is FINE** — read directly. Probe 150 lands at index ~165 of 330, outside
+  both 80-line anchors; the old probe had become non-discriminating precisely because the fix made
+  anchor expansion reach it. Nothing was weakened.
+
+## To convert to APPROVE (none require touching the algorithm)
+
+1. Close M6 — a test that fails when `expand_anchors` is re-gated while the loop still continues.
+2. One exact lower-bound utilisation assertion; M6 shows the discriminating band is ~287 B on
+   `single-mid`, so it is computable.
+3. Correct the session record: label each row's instrument, add the shipping-retention 0/4 → 0/4 row,
+   and add the generic utilisation figures (54.7→98.4%, 50.1→99.8%) — currently missing and the leg's
+   strongest result.
+4. Fix the inverted comment; reconcile the module doc.
+
+## End-of-run frozen-worktree check
+
+`git -C C:\Users\AUser\agentic-terminal-p1-gap20 status --porcelain=v1` returns empty,
+`diff --quiet --ignore-cr-at-eol` exit 0, HEAD still `664683063e44b874304c7643048c100f15a114de` on
+`leg/p1-gap20-truncate`. **Clean and unchanged.**

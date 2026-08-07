@@ -1,0 +1,2030 @@
+commit b1941d3d9a0ce307448ac4f72ee8869b3e0514ad
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 13:54:09 -0500
+
+    docs(RESUME): 2026-08-06 -- supersede 08-05; four legs merged, blockers discharged
+    
+    RESUME-2026-08-06.md is now the entry point and supersedes RESUME-2026-08-05.md
+    entirely: that file's 7 resume sequence, its 9 MERGE HOLD and its state table
+    are all discharged.
+    
+    State, orchestrator-measured post-merge: trunk ac58b28 clean, workspace
+    543/0/8 across two runs, fault-injection 192/0/7, clippy exit 0 both configs.
+    Only the trunk worktree exists; every leg branch retained. 49 commits, 4 merges.
+    
+    Carries: the TIER RULING (full tier = Opus/high, record-verified; Fable/xhigh
+    is the unsafe-surface arm only, with the escalation condition to use it); the
+    per-task next steps with every binding ruling already made for 2.9b round 2,
+    2.10 and 2.12; the standing ruling that Gap 20 does NOT close 12 criterion 3
+    and that post.rs is the real blocker; twelve banked method findings; and six
+    recorded orchestrator errors.
+    
+    Also: a session log at docs/sessions/2026-08-06-four-legs-merged.md.
+    
+    Two things the next session should not have to rediscover. First, probe model
+    availability rather than assuming -- a spawn succeeding proves nothing, since
+    the spend limit bites at the first API call and two agents died there having
+    touched nothing. Second, setting owner on a task delivers its description to
+    that agent as an assignment; four agents received stale ledger text as
+    instructions and all four refused rather than acting. Descriptions are now
+    marked LEDGER, owner is left unset, and dispatch goes through direct messages.
+    
+    All eight gate reports are committed under docs/reviews/ rather than left in
+    chat -- the 08-05 session lost three reviewers work to a volatile scratchpad.
+
+ docs/RESUME-2026-08-06.md                    | 252 +++++++++++++++++++++++++++
+ docs/sessions/2026-08-06-four-legs-merged.md | 173 ++++++++++++++++++
+ 2 files changed, 425 insertions(+)
+
+commit ac58b28054cd7e15573b691a1b430859dd3cb99d
+Merge: 7290d0f d10fbba
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 12:21:45 -0500
+
+    merge leg/p2-input-state-live: task 2.9b ROUND 1, gate APPROVE
+    
+    The first LIVE wiring in the daemon. Before this, nothing constructed a VtGrid,
+    Osc133Scanner or input-state for a live registry session -- 2.5, 2.7 and 2.11
+    all shipped as libraries with fixture tests only. Round 1 per the D6 ruling:
+    assembly + passive liveness instrument + three-valued instrumentation state,
+    NO detectors. Round 2 (detectors, computed quiet band, corpora) is gated
+    separately so that the pipeline is alive and the pipeline's verdicts are right
+    are never diffed as one claim.
+    
+    D4 RESOLVED (owner decision 5). A quiet grid and a dead pump produce a
+    byte-identical Snapshot, so input-state holds its OWN subscription and its OWN
+    counters and infers nothing from the grid. permits_verdict() is the single gate
+    -- one definition, one non-test call site, Liveness::Live constructed in exactly
+    one place. The residual gap (nothing passive proves the read syscall would have
+    delivered bytes had any arrived) is DISCLOSED in the module doc, not carried
+    quietly. The mandatory dead-reader test DISCRIMINATES, proved both directions:
+    opening the gate is caught, and CLOSING IT PERMANENTLY is caught at step 1,
+    because the AtPrompt the fixture must produce with a live reader never arrives.
+    
+    Gated once, then four fix rounds. Seven conditions:
+    C1 nothing pinned the pump's IDLE heartbeat -- moving tick() into the Ok arm
+       survived with the whole suite green; if that property broke, round 2's
+       detector layer becomes structurally unreachable.
+    C2 measured flakiness, ~4% over 45 full-suite runs.
+    C3 the ~0.1s teardown step asserted only against a 20x floor.
+    C4 the new teardown test did not assert the TeardownOutcome variant -- taken
+       alone, literally the 2.4 shape that let a dead cooperative-stop chain pass
+       416 green tests.
+    C5 ViewIncomplete permanently outranked a positively-measured Full: lagged is a
+       monotone fetch_max, so ONE overflow blinded 2.10 and 2.12 for the session's
+       life. Ruled FIX IN ROUND 1, overriding the reviewer's defer-to-2.10 framing:
+       the caution is sound for Uninstrumented, which is absence-derived, and does
+       NOT transfer to Full, which rests on a signal that WAS observed and that a
+       later hole cannot retract.
+    C6 a coverage nit inside the AtPrompt|Editing group.
+    C7 the session was reachable through Registry::get before the assembly
+       attached, contradicting the field's own invariant. I refused the offered
+       two-line reorder until the crux was measured -- does a panic between spawn
+       and insert leak a child, since no-orphan is a merged hard acceptance. Answer
+       vindicated the reorder for a reason NEITHER OF US NAMED: Session has no Drop
+       at all; the Windows job object is created with KILL_ON_JOB_CLOSE and the PTY
+       path adopts the console host into the same job, so dropping the locals makes
+       the OS reap the tree without the registry map. Measured by reading the OS
+       PROCESS TABLE rather than our own handles -- because a documented prior
+       orphan outlived every handle involved -- keyed on Name|CreationDate.Ticks
+       since Windows reuses pids.
+    
+    TEARDOWN: the bounded-by-construction claim was MEASURED, not accepted. stop()
+    stores its own flag BEFORE joining the grid pump, so both waits are concurrent
+    under one 100ms poll: 104.1964ms for both pumps, one poll not two. The reviewer
+    searched for a serialising ordering and found none. Trunk docs corrected at
+    7221d75 for the ~0.1s shift; kill still clears the under-2s acceptance.
+    
+    THE FLAKE WORK IS THE PART WORTH READING. The implementer built a HARSHER
+    instrument than the gate's (8 concurrent workspace loops) on the reasoning that
+    verifying a load-dependent fix needs MORE load, and it found four more --
+    including one its own fix had not closed. It then declined to treat 0-in-50 as
+    proof, noting that at ~4% it happens by chance ~13% of the time, and named the
+    STRUCTURAL claim as primary. The re-review audited that claim and found it
+    literally FALSE at one site, then proved the site dead weight. The orchestrator
+    then hit a SIXTH flake on the first verification run, isolated 3/3 clean --
+    root cause: a helper that waited on the GRID while every caller asserted the
+    INPUT-STATE pump's counters. That helper was the exemplar quoted as the model
+    when the cross-pump races were fixed: it explains one half of its own lesson
+    and violates the other, and three sweeps missed it because they searched the
+    tests and it was in the helper. Fixed and REPRODUCED DETERMINISTICALLY -- a 2s
+    pump delay yields a panic byte-identical to the orchestrator's -- which is
+    stronger evidence than any number of green repetitions.
+    
+    Orchestrator-verified at d10fbba on the machine that had failed twice:
+    workspace 543/0/8 exit 0 on 3/3 runs, fault-injection 192/0/7 on 2/2, clippy
+    exit 0 both configs.
+    
+    CARRIED FORWARD, named not buried: the anomaly tally covers 1 of 6 variants and
+    the other five are destroyed by the drain with no surviving count, so how many
+    malformed payloads answers zero indistinguishably from none happened;
+    Osc133Scanner::finish() is never called; A11/A16 met inside the daemon but not
+    on the wire, deferred to 2.12 with an owner; VtGrid has no signal-only stop,
+    which is why the step costs one poll.
+
+commit 7290d0f57bc5cc7926411dc2e103506c01d84404
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 12:21:44 -0500
+
+    docs(reviews): 2.9b round 1 delta re-review -- APPROVE at 0f07911
+
+ .../2026-08-06-task-2.9b-round1-rereview.md        | 610 +++++++++++++++++++++
+ 1 file changed, 610 insertions(+)
+
+commit d10fbbad25010dcdf8223f13f8617ed232d8425c
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 11:45:04 -0500
+
+    2.9b C3, fourth attempt, with the distributions measured instead of assumed
+    
+    Bite N7 also survived the min-based elapsed ceiling, which settles it: no elapsed statistic
+    works here. stop() costs "whatever remains of one poll" -- roughly uniform on (0, poll] --
+    so the shipped distribution and every regression's overlap, and load widens both. Measured,
+    two runs of nine samples per configuration with every rebuild positively proven:
+    
+      shipped     medians  78 / 97 ms   (individual samples to 157ms unloaded, 227ms loaded)
+      serialised  medians 184 / 213 ms
+      poll x4     medians 357 / 395 ms
+    
+    Three attempts, three failures: per-sample ceiling false-RED at 377ms, median false-RED at
+    152.6ms, minimum missed N6. So C3 now asserts the two things that ARE discriminable:
+    
+      - the ORDERING, on the flag's visibility latency, median of nine: shipped 1.6-9.4us vs
+        serialised 102.9-112.0ms. Four orders of magnitude. The median and not the minimum,
+        because the minimum is precisely what let N6 through.
+      - the POLL's value against the budget registry.rs's GRACE doc is sized off. Deterministic
+        where no timing bound could be, and it fails exactly when that paragraph stops being
+        true.
+    
+    The elapsed samples are still printed, as evidence, and explicitly not asserted.
+    
+    Also fixed the third appearance of the stale-binary trap, this time in my own measurement
+    harness: the `shipped` configuration writes no mutation, so nothing bumped the mtime, so
+    cargo reused the previous configuration's binary -- and I had only checked for a rebuild on
+    the first sample. The first "shipped" numbers I printed were N7's. A restore is not a
+    rebuild.
+
+ crates/manifoldd/tests/input_state_2_9b.rs | 112 +++++++++++++++--------------
+ 1 file changed, 58 insertions(+), 54 deletions(-)
+
+commit f885bd6636a7d71b05f43d2f742fd545c111937b
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 11:36:57 -0500
+
+    2.9b C3, corrected again: assert the ordering on a tight quantity, not on elapsed time
+    
+    Bite N6 -- the serialised-stop reorder -- SURVIVED this round after being caught twice.
+    That is the finding. My `min(elapsed) < 175ms` rested on a five-sample measurement where
+    the two distributions looked disjoint; at nine samples the serialised LOWER TAIL appears,
+    because the reorder makes the second join's phase uniform, so its total is roughly uniform
+    on (100,200]ms and one sample in nine dips under the bound. More samples make a minimum
+    better at estimating the construction bound and WORSE at catching a 2x regression -- the
+    opposite of what I wrote in that doc.
+    
+    So the ordering is now asserted on a quantity that is actually tight: how long after
+    stop() begins the stop flag becomes visible to another thread. Stored first it is
+    microseconds (measured 500ns-15ms over nine samples); stored after the grid join it is a
+    full grid poll (~95-100ms, tight, because the grid pump is freshly parked then). Roughly
+    20x separation, taken as the minimum so a descheduled watcher cannot false-fail.
+    
+    `InputState::stop_requested()` is the additive accessor that makes it observable, and its
+    doc says it is an ordering instrument so nobody deletes it as an unused getter. The elapsed
+    ceiling stays for systematic multiplication (N7's lengthened poll), also on the minimum.
+
+ crates/manifoldd/src/input_state.rs        |  15 ++++
+ crates/manifoldd/tests/input_state_2_9b.rs | 128 +++++++++++++++++++----------
+ 2 files changed, 99 insertions(+), 44 deletions(-)
+
+commit 2770b6cccdac4a07325b94a4063f55c5d5b488cc
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 11:25:45 -0500
+
+    2.9b: the sixth flake, and two more the calibrated sweep found
+    
+    The sixth flake was in wait_for_rendered itself -- the helper whose doc I had copied as
+    the MODEL for fixing the bridge half's cross-pump races. It waited on the grid while every
+    caller asserted the input-state pump's counters. `pump_ticks: 0` in the orchestrator's run
+    is the tell: not a counter running behind, but a pump thread that had not been scheduled
+    once while the grid's thread had already rendered the banner. It now waits for progress in
+    both components and is named for what it establishes.
+    
+    Then I re-ran the sweep with that instance as the calibration case, and with the rule
+    stated as "name the component each assertion READS, and check the preceding wait
+    established progress in THAT component" rather than as a description. It found two more:
+    
+      7. the dead-reader test asserts the bridge TAP grew, and nothing waited on the tap --
+         a 400ms sleep was standing in for it. The staleness sleep stays; that one is the
+         property under test, not a precondition.
+      8. the hole test drained the backlog by waiting for `events_applied` to stop changing,
+         which is the same descheduled-pump inference `Wedge::engage` exists to replace. It
+         now waits on the conservation law `applied + missed == PUBLISHED`, which is exact and
+         positive -- the same law vt_grid_2_5.rs asserts on the same mechanism.
+    
+    Three previous sweeps missed all three. What made this one different was having a concrete
+    failure to calibrate against instead of a description of the shape.
+
+ crates/manifoldd/tests/input_state_2_9b.rs | 87 +++++++++++++++++++-----------
+ 1 file changed, 55 insertions(+), 32 deletions(-)
+
+commit 0f079115323886df244e90a41fa5418e5cc4cc6d
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 10:11:41 -0500
+
+    2.9b C7: attach the assembly before the session becomes reachable
+    
+    The measurement the ruling asked for first, because the shape depended on it: does a
+    panic between the spawn and the insert leak a child if the session is not in the map?
+    
+      before the drop: child 26356 = "cmd.exe|639216077434902070",
+                       host Some(19892) = Some("conhost.exe|639216077434684530")
+      after the drop:  child gone, console host 19892 gone
+    
+    Both dead within the window, read from the OS process table with a positive control
+    first. The mechanism is KILL_ON_JOB_CLOSE plus the job handle living inside the
+    SessionControl the dropped Arc owns -- so orphan safety never depended on the insert
+    order, and the window the reorder widens (spawn returns a live child several statements
+    before any insert) was already there. That measurement now ships as a test.
+    
+    So the reorder is safe, and it is also strictly better on the panic path: the OLD order
+    leaves a live PTY session in the map with no assembly *permanently* if attach panics,
+    where the new one leaves nothing at all.
+    
+    C7 itself is closed by moving the insert after the attach, and pinned by a concurrent
+    observer: a watcher polling Registry::get while five real sessions are created counts any
+    session it can reach with a terminal and no assembly. 900,290 samples, 0 violations.
+
+ crates/manifoldd/src/registry.rs           |  35 +++++-
+ crates/manifoldd/tests/input_state_2_9b.rs | 193 +++++++++++++++++++++++++++++
+ 2 files changed, 226 insertions(+), 2 deletions(-)
+
+commit 274eea977698bfc5aff967e452565e14fa6542be
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:57:46 -0500
+
+    2.9b: sweep for waits weaker than the assertions they guard, and a serde round trip
+    
+    A full-workspace run under 8x load failed a round-1 test I had not touched:
+    `an_instrumented_shell_at_its_first_prompt...` waits for PendingFirstCommand, which the
+    A mark alone satisfies, and then asserts marks >= 2 with B still in flight. That is a
+    distinct shape from the cross-pump races C2 was about -- "the wait predicate is weaker
+    than the assertion after it" -- and my earlier sweep had not looked for it. Swept every
+    until() site for it and found three:
+    
+      - the first-prompt test (the one that actually failed);
+      - the partial-vs-full comparison, whose mark-count comparison can be read with two
+        thirds of the fixture still in flight;
+      - my own C5 test, which asserted an exact equality between two separate reads of a
+        counter the pump is still advancing.
+    
+    Each wait now carries the strength of what follows it, by chunk COUNT where the property
+    is about totals, and the C5 comparison is monotone rather than exact.
+    
+    Also closes a hole the gate flagged and left to 2.10/2.12: nothing serialised the new
+    protocol types. `InstrumentationReading`'s internally-tagged enum, all four variants, the
+    three state wire names and the non-defaulting accessor now round-trip in a test -- these
+    types are 2.9b's own additive surface, and the first thing to try them over the wire
+    should not be 2.12.
+
+ crates/manifoldd/tests/input_state_2_9b.rs | 68 +++++++++++++++++++---------
+ crates/protocol/src/daemon_msg.rs          | 72 ++++++++++++++++++++++++++++++
+ 2 files changed, 120 insertions(+), 20 deletions(-)
+
+commit 3fdbf047513d74e87d690fe4a8b4830dfafb50b8
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:50:22 -0500
+
+    2.9b: the loaded stress instrument found four flakes my C2/C3 fixes had not closed
+    
+    25 runs of the test binary against 8 concurrent workspace test loops -- a much harsher
+    instrument than the gate's 45 unloaded full-suite runs -- failed 3 times across 4 distinct
+    sites. All four are now closed by INSTRUMENTS rather than by longer waits:
+    
+      1. the dead-reader baseline still raced (`the pump kept ticking, left: 5, right: 4`)
+         even with the condition wait: "the tick counter stopped moving" does not prove the
+         pump is parked in the wedge, because a descheduled pump also stops ticking. The
+         Wedgeable source now counts wedge ENTRIES, written by the pump itself on the way in,
+         and `Wedge::engage` waits for that count. A positive read, not an inference.
+      2. the C1 silence window was not silent: the verdict wait returns after the first mark,
+         leaving two fed chunks in flight. It now waits for all three chunks BY COUNT.
+      3. + 4. both C3 timing statistics failed under load (per-sample ceiling at 377ms, median
+         at 152.6ms). Load can only inflate a wait, never shorten it, so every
+         upper-bound-on-a-sample statistic is really measuring the machine. The assertion is
+         now on the MINIMUM of nine samples against 175ms, which estimates the construction
+         bound itself: loaded best case 123ms passes, serialised best case 197ms and a
+         lengthened poll's 400ms both fail.
+    
+    Also removed the now-unused `settled` helper rather than leave a misleading one: it waited
+    for ticks to stop, and the idle pump ticks forever by design -- the property C1 pins.
+
+ crates/manifoldd/tests/input_state_2_9b.rs | 245 ++++++++++++++++-------------
+ 1 file changed, 140 insertions(+), 105 deletions(-)
+
+commit 82130ca07b9534dc09d2b98eb67d10fa10fe5f0d
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:43:05 -0500
+
+    2.9b C3, corrected: the overlap IS discriminable, and I measured that I was wrong
+    
+    I argued in the C3 doc that no timing bound could separate the overlapped stop from the
+    serialised one, because both are "one poll of a uniformly distributed wait". Then I
+    measured it with the rebuild positively proven, and the argument was wrong: overlapped is
+    98.9-101.2ms and serialised 197.0-220.8ms over five samples each, with nothing in
+    between. Both pumps are parked early in their poll when stop() arrives, so each join
+    costs nearly a FULL poll -- one of them overlapped, two serialised.
+    
+    So the assertion now discriminates instead of conceding: five samples, a per-sample
+    ceiling of 3 x HEARTBEAT_POLL (catches a systematic multiplication) and a MEDIAN bound of
+    1.5 x HEARTBEAT_POLL (catches the 2x serialisation, and survives one hiccup where a
+    single tight sample would not).
+    
+    The first attempt at that measurement reported ~400ms for the shipped code -- a stale
+    mutant binary from the previous bite row, since cargo did not consider the restored source
+    newer. Discarded and re-run requiring "Compiling manifoldd" in the output. Same trap as
+    "prove the mutant compiled", one level up: the run compiled and ran, it just was not the
+    code I thought I was measuring.
+
+ crates/manifoldd/tests/input_state_2_9b.rs | 143 +++++++++++++++++++++--------
+ 1 file changed, 103 insertions(+), 40 deletions(-)
+
+commit 86a0419e7b6b271148d29809c407ee573770daad
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:35:12 -0500
+
+    2.9b: correct ViewIncomplete's doc, which C5 made stale
+    
+    It said nothing can be concluded about a shell's integration from an incomplete view.
+    After the Full latch that is false, and a stale claim in the type a consumer matches on
+    is worse than no claim: the variant governs absence-derived states only, and a mark that
+    was observed before the hole still reports Full with the same missed count.
+
+ crates/protocol/src/daemon_msg.rs | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+commit d91faa5141581f309deaafb8e89a46320403943c
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:33:00 -0500
+
+    2.9b round 1 gate conditions C1-C6
+    
+    C1 — pin the idle heartbeat. The gate's R4 (tick() moved into the Ok arm) survived a
+    green suite, and its silent loss would put every quiet session behind a closed gate,
+    making round 2's detectors structurally unreachable. The new test asserts the GOAL
+    (a verdict established before 1.2s of silence is still served after it) and then the
+    mechanism as a read number with a computed floor.
+    
+    C2 — replace both measured-flaky picked intervals with condition waits, and fix the
+    third instance of the same shape that the sweep found rather than a flake:
+      - the dead-reader baseline now polls until the pump has settled (`settled()`);
+      - the two tests that waited on the input-state pump and then asserted the GRID now
+        wait on the grid's own progress. Independent subscribers, independent pumps.
+    
+    C3 — assert stop() against its own construction bound (3 x HEARTBEAT_POLL) instead of
+    the inherited 2s, which was a 20x floor. Stated honestly: this catches a systematic
+    multiplication, not the 2x overlapped-vs-serialised difference, which no single-sample
+    timing bound can distinguish.
+    
+    C4 — assert TeardownOutcome::Forced in the new teardown test.
+    
+    C5 — latch a positively observed C mark: `Full` is now decided before the hole check,
+    because an observation cannot be retracted by a later drop, while `Uninstrumented` and
+    `PartialNoCommandMark` still rest on an absence and stay suppressed. The hole is not
+    hidden — `InstrumentationEvidence` carries `missed` (additive).
+    
+    C6 — a fixture that reaches Phase::AtPrompt with no B, so both halves of the grouped
+    arm are proven alone.
+
+ crates/manifoldd/src/input_state.rs        |  39 +++-
+ crates/manifoldd/tests/input_state_2_9b.rs | 296 +++++++++++++++++++++++++++--
+ crates/protocol/src/daemon_msg.rs          |   9 +
+ 3 files changed, 327 insertions(+), 17 deletions(-)
+
+commit d6cc84cf0eb262dc8a4ca22c6739ef0e69ce581e
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:26:06 -0500
+
+    docs(workflow): correct the sixth gotcha -- it OVERCLAIMED, measured today
+    
+    The entry said the harness Edit tool SILENTLY REWRITES a CRLF file to pure LF.
+    That was written from one real occurrence (diff.rs and diff/tests.rs on the 2.8
+    fix round, caught and reverted). Later the same day I edited
+    docs/p1-step1-rulings.md -- pure CRLF, 2111/0 -- with the same tool and
+    measured afterwards: still 2111/0, CRLF preserved.
+    
+    So the conversion is real but NOT universal, and the rule as phrased would have
+    been falsified the first time anyone checked it. Softened to can, with both
+    measurements recorded.
+    
+    The rule that survives is the one that does not depend on knowing when it
+    happens: measure EOL at the byte level AFTER every edit, on every file, and
+    convert back if it moved. That rule caught both the original occurrence and
+    this correction.
+    
+    Recorded rather than quietly fixed. A section 6 entry that overclaims is
+    exactly the failure section 6 exists to catch, and this file has now gone stale
+    about itself twice -- the .gitattributes count warning above being the first.
+    I have spent the day telling subagents that an unenforced or overreaching claim
+    is worse than no claim; the standard applies to my own entries.
+
+ docs/agent-workflow.md | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+commit 7221d75f953326e1fd09d12e3038aa5dd97041ce
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:25:32 -0500
+
+    docs: correct the teardown worst cases -- 2.9b moved them by ~0.1s
+    
+    Two files quoted stop <=2.5s / kill <=1.5s as worst cases. Task 2.9b round 1
+    adds a stop step at the top of teardown, so the worst cases are now ~2.6s and
+    ~1.6s. The ENFORCED DEADLINES are unchanged at 2.5s/1.5s -- what moved is wall
+    time outside the deadline-governed region -- and kill still clears the under-2s
+    acceptance with ~0.4s of margin.
+    
+    The added step is bounded BY CONSTRUCTION rather than by a deadline, and the
+    round-1 gate measured that rather than accepting the claim: InputState::stop
+    stores its own flag BEFORE joining the grid pump, so both waits are concurrent
+    and both bounded by the same 100ms poll -- one poll, not two. Measured
+    104.1964ms for both pumps, 16.7795ms for teardown through cmd.exe, and 2.4
+    graceful drain still returns Graceful at ~166ms so the Graceful/Forced parity
+    is un-regressed. The gate searched for an ordering that would serialise the two
+    waits and found none: the grid pump does not take the mutex stop() holds.
+    
+    Corrected by the orchestrator because 2.9b brief does not give it docs/**. The
+    implementer reported the staleness and did NOT reach outside its ownership --
+    which is the behaviour the file-ownership rule exists to produce, and worth
+    recording as such rather than treating the correction as cleanup after a miss.
+
+ docs/p1-step1-rulings.md                         | 16 ++++++++++++++++
+ docs/sessions/2026-08-04-wave2-grid-hardening.md |  7 ++++++-
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+commit 588c3d89b98d08694a74cc6f56b4c3efbbd91bd5
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 09:23:47 -0500
+
+    docs(reviews): 2.9b round 1 gate -- APPROVE_WITH_CONDITIONS, six conditions
+    
+    The load-bearing thing is sound. D4's liveness instrument works,
+    permits_verdict() is genuinely the single gate (one definition, one non-test
+    call site, Liveness::Live constructed in exactly one place), the residual gap
+    is disclosed accurately in the right place, the D9(ii) accessor is genuinely
+    additive (zero deleted lines in vt_grid.rs), and round-1 scope is clean -- no
+    detector snuck in. Numbers reproduced exactly: 537/0/8 and 187/0/7, +14/+14.
+    
+    THE DEAD-READER TEST DISCRIMINATES, proved in BOTH directions. R1 removes the
+    gate (always true) -> CAUGHT. R2 closes it permanently (module can never
+    report anything) -> CAUGHT AT STEP 1, because the AtPrompt the fixture must
+    produce with a LIVE reader never arrives. That is the discrimination proof: if
+    the test were passing merely because no verdict is ever produced, a
+    permanently-closed gate would leave it green. So step 4's Unknown is a refusal
+    caused by the wedge, not a default.
+    
+    TEARDOWN: the bounded-by-construction claim is TRUE and MEASURED. stop() sets
+    its own flag FIRST, then joins the grid pump, so both waits are concurrent and
+    both bounded by a 100ms poll -- total one poll, not two. Measured 104.1964ms
+    for both pumps; teardown through cmd.exe 16.7795ms outcome Forced; 2.4's
+    graceful drain still Graceful at 166ms. The reviewer looked for a serialising
+    ordering and found none (the grid pump does not take the mutex stop() holds).
+    
+    HEARTBEAT constants RULED: ARGUED with a stated band, not COMPUTED --
+    acceptable for round 1, must not survive into round 2 unmeasured. Crucially
+    the reviewer separated the questions: R4/A5 does NOT apply because
+    HEARTBEAT_MAX_AGE is not the quiet band and the module says so emphatically in
+    the right place. 3x HEARTBEAT_POLL is a chosen multiple; nothing measures the
+    scheduling-jitter distribution its lower bound must clear.
+    
+    SIX CONDITIONS:
+    C1 MEDIUM-HIGH coverage -- nothing pins the pump's IDLE heartbeat. R4 (move
+       counters.tick() from the top of the loop into the Ok arm, so the pump ticks
+       only when an event arrives) SURVIVED with the whole suite green. The
+       reviewer then wrote a probe proving the idle heartbeat DOES work on shipped
+       code (ticks 2 -> 13 across 1.2s of silence), establishing this is a coverage
+       hole rather than a defect -- but if that property ever broke, round 2's
+       entire detector layer becomes structurally unreachable.
+    C2 MEDIUM measured flakiness -- 2 sites, 3 failures in 45 FULL-SUITE runs,
+       ~4% aggregate, both false REDs, both from timing preconditions with 50ms of
+       margin over a 100ms poll. Isolated reruns 0/25, so they are load-dependent
+       and bite hardest in exactly the full-workspace run every future agent starts
+       with. One is inside the A3 dead-reader test itself. The second is a real
+       cross-pump race: until() waits on the INPUT-STATE pump's counter, then
+       asserts the GRID's row 0, and VtGrid::stop() can exit with the event still
+       queued. This measurement is also the empirical half of the heartbeat ruling.
+    C3 MEDIUM coverage -- the ~0.1s teardown step is asserted only against the
+       inherited 2s, a 20x floor; R6 survived. Assert it against its own
+       construction bound.
+    C4 LOW-MEDIUM -- the new teardown test does not assert the TeardownOutcome
+       variant. Not a live hole (2.4's suite covers it under the new step, verified
+       in isolation), but taken alone it is literally the 2.4 shape.
+    C5 LOW-MEDIUM design -- ViewIncomplete PERMANENTLY outranks a
+       positively-measured Full. counters.lagged is a monotone fetch_max that never
+       resets, so ONE queue overflow makes instrumentation() return ViewIncomplete
+       for the rest of the session's life even after Full was established from an
+       observed C mark. The caution is sound for Uninstrumented, which is
+       absence-derived; it does NOT transfer to Full, which is derived from a
+       signal that WAS observed and that a later hole cannot retract.
+    C6 -- a coverage nit inside the AtPrompt|Editing group.
+    
+    Acceptance parity on TeardownOutcome: the 2.4 shape does NOT recur -- the
+    distinction is preserved and covered, though not by the new suite (C4).
+
+ docs/reviews/2026-08-06-task-2.9b-round1-gate.md | 719 +++++++++++++++++++++++
+ 1 file changed, 719 insertions(+)
+
+commit 9c27c73e4b1da9e3c501d7ffa6159626ff806178
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 08:50:16 -0500
+
+    2.9b round 1: record why the failed-create stop is not its own Drop (bite B9)
+
+ crates/manifoldd/src/registry.rs | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+commit b016da0bab4dc84b2fca90eaa3a21e62c89b65ba
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 08:46:11 -0500
+
+    2.9b round 1: the third match arm, the argued-grade markings, and a bounded wedge
+    
+    - The pump's Disconnected arm now mirrors the drop counter too. Found by sweeping
+      the match rather than by a test: the counter lives in an Arc that outlives the
+      sender, and the last thing a closing publisher may have done is drop an event,
+      so without it the final hole of a session is invisible for exactly the sessions
+      that have ended.
+    - Mark the two argued recommendations this depends on (11.2 Unknown-as-default,
+      11.6 never-write-to-probe) as argued in the source, per the brief's §2.
+    - The test harness's wedge is now bounded. Unbounded, a FAILING assertion under
+      the wedge hung in Drop (stop() joins a pump parked inside the source): the first
+      bite-check run was killed at its timeout, orphaned a test process holding the
+      test binary, and every later row reported LNK1104 instead of a verdict.
+
+ crates/manifoldd/src/input_state.rs        | 17 ++++++++++++++---
+ crates/manifoldd/tests/input_state_2_9b.rs | 17 ++++++++++++++++-
+ 2 files changed, 30 insertions(+), 4 deletions(-)
+
+commit 0b70a08fa125d709e07d9cc855242c61a3b8f23f
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 08:37:19 -0500
+
+    2.9b round 1: one liveness guard instead of two, and cover the executing mapping
+    
+    Two self-inflicted findings, both from asking what a mutation would catch:
+    
+    - `pump_ticks == 0 || age > MAX` was two conditions where the first was reachable
+      only inside a scheduling window — an untestable guard beside a testable one,
+      which is the mutually-masking shape. A never-ticked sentinel makes it one
+      comparison the dead-reader test already covers.
+    - Nothing asserted the Executing -> Running mapping; the instrumentation test only
+      read the capability. It now reads the activity between C and D, and pins both
+      producers of `Full` separately with the other's counter at zero.
+
+ crates/manifoldd/src/input_state.rs        | 37 +++++++++++++++++++--------
+ crates/manifoldd/tests/input_state_2_9b.rs | 40 ++++++++++++++++++++++++++++--
+ 2 files changed, 65 insertions(+), 12 deletions(-)
+
+commit 150649a20e25a4bb8cc138838b7ec9db06d31ccd
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 08:33:01 -0500
+
+    task 2.9b round 1: the live per-session assembly and its liveness instrument
+    
+    Ruling R1's wiring: every PTY-backed registry session now owns a VtGrid, an
+    Osc133Scanner and an input-state evaluator, fed from Session::terminal(). Nothing
+    on trunk constructed any of them for a live session; 2.5, 2.7 and 2.11 all shipped
+    as libraries with fixture tests.
+    
+    D6 scope: round 1 only. No detectors, no quiet band, no recognizers, no corpora.
+    
+    - input_state.rs: the assembly, its own subscription, its own pump, its own
+      counters, and the liveness gate every verdict passes through. The residual gap
+      a passive proof cannot close is written into the module docs.
+    - protocol: InstrumentationState / Evidence / Reading, additive (D9(i)).
+    - vt_grid: row_untrimmed, the narrow additive accessor granted by D9(ii).
+    - registry: OnceLock field, the attach in create, the shared abandon_create
+      cleanup both failure arms now need, and the monitor stop at the top of teardown
+      (with GRACE's budget arithmetic moved to match).
+
+ crates/manifoldd/src/input_state.rs        | 740 ++++++++++++++++++++++
+ crates/manifoldd/src/lib.rs                |   4 +
+ crates/manifoldd/src/registry.rs           | 172 +++--
+ crates/manifoldd/src/vt_grid.rs            |  34 +
+ crates/manifoldd/tests/input_state_2_9b.rs | 975 +++++++++++++++++++++++++++++
+ crates/protocol/src/daemon_msg.rs          |  98 +++
+ 6 files changed, 1980 insertions(+), 43 deletions(-)
+
+commit b46fd28df279fa0166578245ecd890db3ac44cef
+Merge: b9f0ed7 5b9f916
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:26:12 -0500
+
+    merge leg/p2-input-state-spike: task 2.9a feasibility spike, gate APPROVE at 5b9f916
+    
+    Input-state / PTY feasibility spike. Zero Rust touched -- the crates/ diff
+    against the base is EMPTY by construction, so the test baseline is untouched.
+    
+    HEADLINE FINDING, accepted and independently reproduced by the gate: nothing
+    structural separates a password prompt from a busy silent program -- only the
+    text does. The gate's central question came back (a): the finding is INTACT
+    WITHOUT the destructive liveness proof that recommendation 11.6 forbids in
+    production, carried instead by source-constructed ground truth and by bite rows
+    that mutate recorded trajectories offline. So 2.9b does not inherit a finding
+    proven with an instrument it may not use.
+    
+    Gated twice at Opus/high. Two HIGH in round 1:
+      F1 -- the committed scored.json was the output of the LAST BITE ROW'S MUTANT.
+      The scorer wrote to a fixed path regardless of which run it scored, the bite
+      battery spawns it 16 times, and the leg's own documented reproduce order runs
+      the battery LAST -- so following the instructions guaranteed the corrupt
+      artifact. It encoded a verdict falsifying recommendation 11.1, the claim the
+      whole layered design rests on, and 2.9b would have consumed it as its only
+      machine-readable input.
+      F2 -- the 6000ms observation window was uncomputed: claimed ~5x margin,
+      measured 891ms = 1.19x over an observed 4109ms worst case.
+    
+    Round 2 re-review: all seven conditions PASS, nothing softened, no number
+    re-tuned, the disputed unstable-arm count genuinely WITHDRAWN rather than
+    invented. One MEDIUM found INSIDE the new acceptance check -- it compared only
+    the fresh artifact's keys, so a fabricated committed field and a scorer that
+    stopped emitting predictions BOTH returned VERIFY: OK.
+    
+    Closed with a better fix than was ordered. The ruling was union-of-keys; the
+    implementer argued, correctly, that A KEY SET DERIVED FROM THE DATA CANNOT
+    NOTICE ITS OWN NARROWING -- once a narrowed artifact is committed both sides
+    agree and the check passes over 14 fields forever. So the contract is DECLARED
+    outside the data, and the field count is asserted rather than printed.
+    
+    Then a merge-blocker the orchestrator found by re-running the claim in a fresh
+    clone instead of trusting it: the regeneration proof was TRUE in the
+    implementer's worktree and FALSE in every fresh checkout, because the
+    generators write LF while the artifacts checked out CRLF, and its tree already
+    held the LF versions when it took the status. Fixed narrowly -- and the tidy
+    fix would have corrupted evidence. `** -text` re-materialises 25 of 42
+    raw.bin captures and flips cmd-idle.pre_obs_bytes_identical_obs true->false;
+    measured in a throwaway clone with a reverse control, not reasoned about. The
+    pin is anchored per file (/scored.json /report.md /bite.md) and the portability
+    limit it implies -- the raw corpus is reproducible only on Windows with
+    core.autocrlf=true, pre-existing, fixable only by re-capture -- is RECORDED
+    rather than silently papered over.
+    
+    Orchestrator-verified in a fresh clone at 5b9f916: artifacts materialise LF
+    (1718/130/37), analyze -> bite -> verify all exit 0, BITE 16/16, VERIFY OK at
+    16 declared fields both directions, and git status EMPTY. crates/ diff empty.
+    
+    The through-line the implementer named, worth more than any single fix: every
+    one of these defects was a verification whose evidence was produced by the
+    thing being verified -- a comparator keyed off the data it checks, cleanliness
+    proved in the tree the generator wrote, a pin proved by a status that a no-op
+    also produces. The instrument must be older, or elsewhere, or declared --
+    never downstream of the thing under test.
+
+commit b9f0ed7427ba51033e36663d72d87222154d6ff0
+Merge: c208c57 8c1f7d7
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:23:23 -0500
+
+    merge leg/p2-diff-since-mark: task 2.8 diff_since_mark, gate APPROVE at 8c1f7d7
+    
+    Byte-offset diff replay anchored on 2.7's CommandEnvelope spans. Four explicit
+    DiffOutcome variants plus InvertedSpan, so a caller physically cannot conflate
+    the ways of seeing nothing. Foundation for 2.12's MCP term_output(since).
+    
+    This leg was under a MERGE HOLD forbidding a gate below full tier, and the hold
+    was JUSTIFIED. Gated twice at Opus/high, the documented standing reviewer tier.
+    
+    Round 1: REJECT, two HIGH that 510 green tests could not see.
+      F1 -- a zero-width region (a silent command, which the module's own doc names
+      as legitimate) was reported Partial/truncated instead of Applied whenever no
+      further Output event followed the mark. Byte-identical input gave different
+      variants depending on PTY chunking. The suite's own test3 (zero-width ->
+      Applied) and test6 (chunk-invariance) could NOT BOTH HOLD.
+      F2 -- the changed_rows sized-to-the-longer guarantee, documented three times,
+      had zero enforcement. Mutating .max() to .min() left the ENTIRE WORKSPACE
+      green, because the covering assertion was a floor.
+    
+    Round 2: APPROVE_WITH_CONDITIONS. The fix had applied the position
+    discriminator to ONE ARM of the match. The None arm still concluded the
+    mechanism did not run from the absence of an Output event rather than from
+    position -- so the fix for the absence defect left an instance of the absence
+    defect, inside newly written prose that universally claimed it had not. And the
+    implementer's own discarded mutation M3 was the fix: re-run with a probe it
+    flips exactly the missed cases and no committed test could tell.
+    
+    Condition closed at 7e18548 by applying the discriminator to the whole tail.
+    Reachable class proven to be exactly one input shape (mark == end == 0 over a
+    zero-byte stream), where Applied is not a convention -- position 0 is reached
+    before any byte, so the grid as constructed genuinely IS the snapshot at mark,
+    which keeps the standing no-path-manufactures-a-snapshot-from-an-offset-alone
+    promise true.
+    
+    Orchestrator-verified at 8c1f7d7: workspace 517/0/8 exit 0, fault-injection
+    173/0/7 exit 0, clippy exit 0 both configs under -D warnings. Leg cumulative
+    9 -> 16 tests. Escalation condition negative throughout: no unsafe, no raw
+    pointers, no Win32 FFI, so the standing reviewer arm was the correct instrument.
+    
+    Disclosed and accepted: the new negative control shares the None-arm path with
+    mark_not_reached_when_the_stream_ends_before_it -- uniquely killed, unlike
+    round 1's test9, but constraining the same arm at a different offset. Named
+    rather than left to imply more independence than exists.
+    
+    Recorded, NOT fixed here: cargo fmt --check already fails repo-wide at this
+    leg's base with 258 pre-existing diffs. fmt is not gated; running it would be a
+    separate mechanical commit on trunk, never a rider on a leg.
+
+commit c208c57c52e689ad2e96ad03f5d1cb6433398393
+Merge: d4c6029 bee63f2
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:17:21 -0500
+
+    merge leg/p1-gap20-truncate: Gap 20 allocator fix, gate APPROVE at bee63f2
+    
+    truncate.rs stops abandoning regions on budget exhaustion and stops starving
+    small lines behind a wide one. One file, no algorithm change after 6646830.
+    
+    Gated twice. Round 1 REJECT on evidence (1 CRITICAL: fault 2 half (b),
+    un-gating expand_anchors, had ZERO coverage -- re-gating it left the whole
+    workspace green at 504/0/exit 0 while handing back a seventh of the budget).
+    Round 2 APPROVE_WITH_CONDITIONS after the fix; final condition closed at
+    b7c37d8 + bee63f2.
+    
+    Orchestrator-verified at bee63f2 from the leg worktree: workspace 507/0/8
+    exit 0 (predicted 507 from 501 + 3 + 2 + 1, matched exactly), fault-injection
+    157/0/7 exit 0, clippy exit 0 on both configs under -D warnings.
+    
+    RULING CARRIED INTO THE RECORD: this does NOT close 12 criterion 3. The bar
+    splits by instrument -- generic mfd shape retention 6/10 -> 8/10 PASS, shipping
+    mfd hook post retention 0/4 -> 0/4 UNCHANGED -- and markers.json says -long is
+    the only fixture producing shipping-path retention evidence. Merged as a
+    genuine allocator improvement, which it is: generic budget utilisation went
+    54.7% -> 98.4% and 50.1% -> 99.8%, a result the leg originally under-reported.
+    The remaining blocker is the 284-407B generic-vs-shipping gap in post.rs,
+    tracked separately.
+    
+    Three defects the two gates caught that 504 green tests did not: the uncovered
+    half of fault 2; a module with 20+ upper bounds and ZERO lower bounds, so a
+    100B output passed all three new tests on an UNDER-utilisation fix; and floors
+    that asserted bytes while never asserting the marker those bytes were supposed
+    to carry -- section 7's shape reappearing inside the fix for it, in two places,
+    because every_injected_marker_survives_truncation covers four fixtures and
+    neither workspace fixture is among them.
+    
+    Both new floors are COMPUTED, not chosen, and verified on both EOL
+    materialisations since the fixtures carry no .gitattributes: single-mid band
+    (1881, 2026] floor 1953; workspace-long band (1120, 2489] floor 1804.
+
+commit 8c1f7d785f4b6f002446e2192c74689811591f09
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:13:10 -0500
+
+    docs(2.8): round-2 leg record — the half-applied fix and the sibling-sweep lesson
+    
+    Records the measured before/after for the three probe cases, and the four-part
+    answer to what would have caught the arm next door. The load-bearing one: round-1
+    mutation M3 WAS this fix, verified by applying it to d82e630's diff.rs against the
+    new 16-test suite (16 passed). It survived because nothing covered the behaviour it
+    changed, and that was read as a bad isolator rather than as a coverage hole. A
+    surviving mutation is a claim about the suite, never by itself a claim about the
+    code -- so diff the behaviour on a probe input, not just the test outcome.
+
+ docs/sessions/2026-08-06-task-2.8-fix-round.md | 54 ++++++++++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+
+commit bee63f2d007ec407ad6e5497d78d2a29e7e5849d
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:11:59 -0500
+
+    test(shape): assert the workspace-long [late] recovery -- the second half of the same absence
+    
+    The sweep the delta re-review asked for, done over all 13 markers in
+    markers.json x both EOL materialisations x pre-fix and fixed. It confirms the
+    gap is exactly two sites and finds no third:
+    
+      every_injected_marker_survives_truncation covers 4 fixtures -- cargo-test-long,
+      jest-test-long, docker-build-fail, git-fail -- and NEITHER workspace fixture is
+      among them. Those two are precisely the ones this leg moved. All 9 markers in
+      the covered 4 were already retained before the fix and are already asserted;
+      the 2 uncovered newly-retained markers are single-mid's (closed in b7c37d8) and
+      workspace-long's [late] block, closed here. workspace-long's [early] and [mid]
+      markers are absent in BOTH states -- the evaluated-and-unfunded drops the record
+      already characterises -- so they are correctly not assertable as retained.
+    
+    The whole THREE-LINE block is asserted, not its heading. markers.json is explicit
+    that the multi-line span is the marker: the heading occurs exactly once but says
+    an equality assertion failed and not which values, so a heading-only probe could
+    score RETAINED off a mid-block cut. Stated honestly in the doc: in all three
+    states checked, heading and block agree, so that hazard was NOT reproduced -- the
+    block form is adopted because markers.json defines it that way and a stricter
+    probe cannot be weaker.
+    
+    CRs are normalised out of both sides; the fixture has no .gitattributes and
+    markers.json stores the block CRLF-joined. Verified present on both checkouts.
+    
+    The floor is derived differently here and the doc says why: the step-3 re-gate
+    moves this fixture not at all (2489 -> 2489), so no tighter band exists from it
+    and 1804 is the midpoint of (1120, 2489], the pre-fix regression this fixture
+    documents. Upper bound is the 5/4 CEILING, not the cap -- this fixture
+    legitimately uses the per-region overrun allowance at 2489 B.
+    
+    Bite-check, both assertions, floors satisfied and only the markers firing:
+    
+      no region funded -> single-mid 2035 B >= 1953, marker DROPPED -> marker fires
+      no region funded -> workspace-long 2045 B >= 1804, block DROPPED -> marker fires
+    
+    Landed-proof plus three compiler warnings (unreachable statement, unused `from`,
+    unused `to`) and `running 2 tests`. Restored from scratch pristine, md5-verified;
+    no git checkout variant.
+    
+    workspace 507 / 0 / 8 exit 0 (+1, predicted); fault-injection 157 / 0 / 7 exit 0;
+    clippy exit 0 both configs under -D warnings.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ crates/shape/src/stages/truncate.rs | 84 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 84 insertions(+)
+
+commit 5b9f9163a710dcf186cb57437c0b91285683fe12
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:10:12 -0500
+
+    2.9a R2b: pin the three GENERATED artifacts to LF, narrowly, and record why not wider
+    
+    The re-review verified R2 in a fresh clone and found the hole: my regeneration
+    proof was taken in the tree where the generator had already run, so node's own
+    prior output was what made it pass. In a fresh clone the artifacts materialise
+    CRLF, the first regeneration rewrites them LF, and `git status` shows three
+    modified files with `git diff --ignore-cr-at-eol` clean — a false positive on the
+    "someone is live in this worktree" alarm, and one `git add -A` away from
+    committing a whole-file EOL flip as camouflage.
+    
+    Fixed with a narrowly-scoped results/.gitattributes pinning `/scored.json`,
+    `/report.md` and `/bite.md` to `-text`. `git check-attr -a` reports `text: unset`
+    on all three; they re-materialise LF (1718 / 130 / 37 lines, 0 CRLF).
+    
+    NOT the precedent-wide `** -text`, and that is measured rather than argued.
+    `runs/*.raw.bin` are raw terminal bytes whose blobs are LF-normalised — 25 of 42
+    are EOL-converted on checkout — and the ORIGINAL captured bytes are the CRLF form
+    the autocrlf round-trip restores, not the LF form in the blob. Pinning `** -text`
+    in a scratch clone and re-materialising flips cmd-idle's
+    pre_obs_bytes_identical_obs true -> false and verify-artifacts.mjs FAILS. A wider
+    pin looks tidier and rewrites the evidence, so the captures are left exactly as
+    they are and the portability limit that implies is now L6 in the finding doc: the
+    raw-byte corpus is reproducible only on Windows with core.autocrlf=true, and no
+    re-capture was in scope to fix it.
+    
+    §14 also carries the general method lesson: prove a regeneration or idempotence
+    claim in a FRESH CLONE, never in the tree where the generator has already run, and
+    verify a .gitattributes positively with `git check-attr -a` — a pattern matching
+    nothing produces the same clean status as a working pin.
+    
+    No crates/ change; `git diff --stat fca4c14 -- crates/` remains empty.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ daemon/spikes/input-state-2.9a.md                  | 37 ++++++++++++++++++++++
+ .../spikes/input-state-2.9a/results/.gitattributes | 25 +++++++++++++++
+ 2 files changed, 62 insertions(+)
+
+commit 7e18548e3674672e0029804722d28d6e6c75c441
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:09:43 -0500
+
+    Task 2.8 condition: apply the position discriminator to the whole tail, not one arm
+    
+    The delta re-review (APPROVE_WITH_CONDITIONS) found the F1 fix half-applied. The
+    `pos >= end` check went into the `Some(before)` arm only, so the `None` arm still
+    concluded "the mechanism did not run" from the absence of a byte-carrying `Output`
+    event, without ever consulting `pos`. Two of the review gate's own F1
+    counterexamples were therefore unchanged, and the module doc claimed the sweep was
+    complete.
+    
+    Measured before-state, proven by writing the tests first and reading the failure:
+    
+        span(0,0) no events          -> MarkNotReached { mark: 0, stream_len: 0 }
+        span(0,0) zero-length events -> MarkNotReached { mark: 0, stream_len: 0 }
+        span(0,0) over ["abc"]       -> Applied(region_bytes = 0)
+    
+    Same span, and the variant still depended on whether the stream happened to carry
+    bytes. That is F1's sentence verbatim in the arm the first fix did not touch.
+    
+    The tail now applies one `pos >= end` check uniformly. Where `before` is `None`
+    and `pos >= end` -- reachable only for `mark == end == 0` over a zero-byte stream
+    -- position 0 is reached before any byte, so the grid as constructed genuinely IS
+    the snapshot at `mark` and `Applied` with `region_bytes: 0` is correct.
+    `span(0,5)` over a zero-byte stream still returns `MarkNotReached`, because
+    `pos (0) < end (5)`: the discriminator is the end of the region, not the mark.
+    
+    Three falsified prose claims fixed rather than softened, per the F7 ruling:
+    - the universal "Nothing ... every such conclusion is taken from `pos`" sentence
+      is now true, and states precisely what `before.is_none()` is still used for
+      (choosing whether a before/after pair can be handed back, after `pos` has
+      already settled whether the region replayed);
+    - sweep item 2 now covers both arms, and records that this item is the one the
+      sweep got wrong twice;
+    - `MarkNotReached`'s doc said the events ended "before reaching `mark`", which
+      equality falsified exactly as F8 said `Partial`'s did. Now `stream_len <= mark`
+      and strictly `stream_len < end`.
+    
+    16 lib tests (was 14). Workspace 517/0/8, fault-injection 173/0/7, clippy 0 both.
+
+ crates/manifoldd/src/diff.rs       | 94 +++++++++++++++++++++++++-------------
+ crates/manifoldd/src/diff/tests.rs | 55 ++++++++++++++++++++++
+ 2 files changed, 118 insertions(+), 31 deletions(-)
+
+commit d4c60299505d7d18d3adca0abd7928b7c5c60930
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:06:22 -0500
+
+    docs(workflow): seventh gotcha -- a regeneration proof must run in a FRESH CHECKOUT
+    
+    Not really about EOL. It is about WHERE a proof is run, and it was found by
+    the orchestrator verifying a merge-blocking claim in a clone instead of
+    trusting the implementer's paste.
+    
+    An implementer closed a condition requiring committed artifacts to be
+    regenerable, and proved it with git status empty after running the generators.
+    The proof was TRUE in its worktree and FALSE in every fresh checkout. Its
+    generators write pure LF; the artifacts check out CRLF under
+    core.autocrlf=true with no .gitattributes governing them. In the implementer's
+    tree the generators had ALREADY written the LF versions before the status was
+    taken, so it was legitimately clean there. In a fresh clone the first
+    regeneration dirties all three files -- and a fresh clone is what every new
+    agent, new machine and CI run starts from.
+    
+    Measured: fresh checkout CRLF 1718/130/37, after regeneration LF 1718/130/37,
+    and git diff --ignore-cr-at-eol exit 0 -- so the content was flawless and only
+    the proof was wrong.
+    
+    THE GENERAL RULE: an idempotence, regeneration or round-trip proof must be run
+    in a fresh checkout, never in the tree where the generator has already run --
+    otherwise the generator's own prior output is what makes the proof pass. That
+    is section 7 in its purest form: the thing proving the property is not
+    independent of the thing under test, it IS a leftover of the thing under test.
+    
+    The damage is not the dirty status. It is (a) a false positive on the
+    someone-is-live-in-this-worktree alarm this section already warns about, and
+    (b) the next agent following the documented steps, seeing modified artifacts,
+    running git add -A, and committing a whole-file EOL flip -- the same
+    camouflage the fmt-residue incident produced.
+    
+    Fix is the precedented narrowly-scoped .gitattributes pinning byte-evidence
+    artifacts to LF, verified POSITIVELY with git check-attr -a per file, since a
+    clean git status is also what a .gitattributes matching nothing produces.
+
+ docs/agent-workflow.md | 27 +++++++++++++++++++++++++++
+ 1 file changed, 27 insertions(+)
+
+commit b7c37d86b141b50ddfd5e98bb960e0ace1b7bff1
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:03:55 -0500
+
+    test(shape): the single-mid floor asserts the MARKER, not just the byte count
+    
+    Delta re-review condition. The byte floor measures the proxy; it cannot say the
+    budget was spent on the right thing. Filling 2 KB with passing-test filler while
+    dropping the one line that names the failure satisfied every numeric bound in
+    the test -- which is §7's own shape (two mechanisms, one end state, an instrument
+    that cannot tell which ran) reappearing inside the fix for it.
+    
+    The fixture's single marker, which markers.json records as measured LOST pre-fix
+    and which is retained now, is asserted verbatim. Deliberately the FULL string,
+    not a `Racecar` substring: the fixture also carries
+    `test lowercase_palindrome_racecar ... ok` at raw line 204, a PASSING test 13
+    lines above the marker at 217, so a shortened or case-insensitive probe would be
+    satisfied by that line alone and would stop discriminating. Noted in the doc so
+    nobody shortens it.
+    
+    The floor is kept, not replaced, and the two assertions are provably
+    non-overlapping -- each is uniquely load-bearing against a different regression:
+    
+      step 3 re-gated  -> 1881 B, marker RETAINED  -> the FLOOR fires
+      no region funded -> 2035 B, marker DROPPED   -> the MARKER fires
+    
+    Neither masks the other; dropping either would leave a degenerate test.
+    
+    Bite-check: the marker mutation was landed-proven (inserted `continue;` printed)
+    and compile-proven three ways -- `unreachable statement`, `unused variable: from`,
+    `unused variable: to`, plus `running 1 test`. Restored from scratch pristine,
+    md5-verified; no git checkout variant used.
+    
+    No new test, so the counts are unchanged: workspace 506 / 0 / 8 exit 0;
+    fault-injection 157 / 0 / 7 exit 0; clippy exit 0 both configs under -D warnings.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ crates/shape/src/stages/truncate.rs | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+commit 25e703bda01fc822639fb7c3f9440d5d4808a27c
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:02:14 -0500
+
+    docs(reviews): 2.8 delta re-review -- APPROVE_WITH_CONDITIONS, residual F1 in the None arm
+    
+    Delta ff1d497..d82e630. Six of eight findings CLOSED and independently
+    verified. F2's two-sided proof reproduced in the reviewer's own hands: the
+    .min() mutant survives 32 suites / 515 tests with the old floor assertion
+    restored, and dies immediately on the new equality -- so the ASSERTION closed
+    F2, not the five added tests, exactly as claimed. My pos >= end ruling
+    CONFIRMED, re-derived from the code rather than from either report, and the
+    implementer's sharper reachability claim proved independently: bound is mark
+    while before.is_none() and end afterwards, take is clamped to bound - pos, so
+    pos can never exceed end, hence the tail's pos >= end is pos == end and is
+    reachable ONLY for mark == end. The same derivation settles F4 -- pos == end
+    on every path reaching :222, so the change is provably indistinguishable.
+    
+    THE CONDITION: the fix added the position discriminator to the Some(before)
+    arm ONLY. diff.rs:233-237, the None arm, is unchanged and still concludes the
+    mechanism did not run from before.is_none() -- the absence of an Output event
+    carrying a byte -- without ever consulting pos. That is finding #2 of the
+    gate's own absence sweep, HALF-FIXED. Reachable class is narrow (mark == end
+    == 0 with a stream that fed zero bytes), which is why this is a condition and
+    not a REJECT.
+    
+    The sting, measured: span(0,0) with no events returns MarkNotReached{0,0}
+    while span(0,0) over [abc] returns Applied. For the SAME span the variant
+    still depends on whether the event stream happens to carry bytes -- a fact
+    about PTY chunking, not about position. That is F1's sentence verbatim, in the
+    arm the fix did not touch.
+    
+    Three NEW prose claims are falsified by that reachable output, including a
+    UNIVERSAL one at diff.rs:70-72: nothing in this module concludes the replay
+    did not complete from the absence of a further event; every such conclusion is
+    taken from pos. The None arm does exactly that. So the fix for the absence
+    defect left one instance of the absence defect inside the prose written to
+    certify it had not. F8's defect also migrated: Partial's doc is now correct
+    (strictly short) but MarkNotReached's doc is falsified by equality in the same
+    way.
+    
+    And the implementer's own M3 mutation FOUND this and misread it. Re-run with a
+    probe attached, M3 is not a no-op: it flips span(0,0) zero-byte cases to
+    Applied, preserves mark=5/stream_len=3 as MarkNotReached correctly, and NO
+    COMMITTED TEST CAN TELL THE DIFFERENCE. M3 was an accidental probe of the
+    residual gap and was classified as a bad isolator instead -- the one place
+    where the report's honesty, which is high, outran its analysis.
+    
+    API change confirmed safe: DiffOutcome has no references outside diff.rs and
+    diff/tests.rs, diff_since_mark has no callers yet, so nothing is satisfying an
+    exhaustive match via a catch-all arm. osc133.rs untouched.
+
+ docs/reviews/2026-08-06-task-2.8-rereview.md | 388 +++++++++++++++++++++++++++
+ 1 file changed, 388 insertions(+)
+
+commit ff0694d1bbe12520b21b66ea6bc842b68bfa45e1
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 02:00:29 -0500
+
+    2.9a R1/R2: make the acceptance check symmetric, and make the artifacts regenerable
+    
+    Re-review 2026-08-06 returned APPROVE_WITH_CONDITIONS with two items. Both were
+    found by mutating the previous round's own check, which is the right way to find
+    them.
+    
+    R1 — the comparison was one-sided and could pass vacuously. It iterated the FRESH
+    artifact's keys only, so (M8) a fabricated field in the committed file was never
+    looked at, and (M9, the serious half) a scorer that stopped emitting `predictions`
+    and `gates` narrowed the loop along with its output and the tool still reported
+    "reproduce exactly" — while no longer comparing the exact field that carried the
+    original HIGH. Three defences now, because a derived key set cannot notice its own
+    narrowing: REQUIRED_FIELDS is DECLARED and asserted on both sides, the semantic
+    diff runs over the union of both key sets plus the contract, and the arm-name sets
+    are compared in both directions. The field count is asserted rather than merely
+    printed.
+    
+    R2 — `report.md` had no executable producer. Its committed form is stdout then
+    stderr, but the source emits the stderr NOTE before the stdout banner, so the
+    obvious `node analyze.mjs > report.md 2>&1` interleaves them the other way and the
+    checker correctly rejected it: the documented reproduce step could not be performed.
+    `analyze.mjs` now buffers its transcript and writes report.md beside the run
+    directory it scored, on every exit path — so a VOID or CONTRADICTED run leaves a
+    complete report too. `bite.mjs` does the same for bite.md, which was the same trap
+    one file over. All three committed artifacts now come back byte-identical from
+    `node analyze.mjs` + `node bite.mjs` alone; `git status` after a rerun is the proof.
+    
+    The comparison was NOT loosened — it is what caught both regeneration mutants.
+    
+    No crates/ change; `git diff --stat fca4c14 -- crates/` remains empty.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ daemon/spikes/input-state-2.9a.md                  |  28 ++++-
+ daemon/spikes/input-state-2.9a/analyze.mjs         |  55 +++++++---
+ daemon/spikes/input-state-2.9a/bite.mjs            |  24 +++--
+ .../spikes/input-state-2.9a/verify-artifacts.mjs   | 120 +++++++++++++++++----
+ 4 files changed, 182 insertions(+), 45 deletions(-)
+
+commit 56ceb1665114bac4fbf46df772221ad5c79e49dc
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:58:41 -0500
+
+    docs(reviews): Gap 20 delta re-review -- APPROVE_WITH_CONDITIONS, C1/C2/C4 closed
+    
+    Delta 6646830..ade3acf. The reviewer re-verified every one of its own round-1
+    conditions rather than taking the implementer's word.
+    
+    C1 CLOSED: it reproduced its own M6 re-gate -- truncate module 33 passed /
+    2 failed, full workspace RED at exit 101, where it measured 504/0/exit 0 at
+    6646830. The implementer's 133/2/1 reproduces exactly. Crucially it also
+    killed the coverage with a DIFFERENTLY SHAPED revert (M5, delete the
+    expand_anchors call outright), proving the new test is not tuned to the one
+    mutation that motivated it.
+    C2 CLOSED: both computed floors re-measured independently -- all four states
+    of the single-mid band and both states of the synthetic band reproduce to the
+    byte. EOL premise settled by byte count, not by shell census, per the new
+    per-file rule: the fixture is governed by none of the 3 .gitattributes files
+    and genuinely materialises CRLF here, LF on POSIX.
+    C4 CLOSED: both comments now say something true.
+    
+    THE ONE CONDITION -- the new floor measures the PROXY, not the GOAL.
+    the_single_mid_fixture_keeps_the_budget_it_reclaimed asserts truncated,
+    >= 1953, <= 2048, and makes NO assertion about content. On this fixture the
+    strongest possible discriminator was sitting right there unasserted: the
+    marker is_palindrome_ignore_case(Racecar) is PRESENT in the fixed output and
+    was ABSENT pre-fix. A future change emitting 2000 B of filler while dropping
+    the marker passes this test. That is section 7's own shape -- two mechanisms
+    producing the same end state with the instrument unable to say which ran --
+    reappearing inside the fix for it. One-line content assertion; not held for
+    another gate round.
+    
+    Also verified: the new test's non-discriminating precondition works as
+    documented (under M6 the test failed on the HEAD_TAG_00 assertion, i.e. it got
+    PAST the precondition, so the split really is reached in the regressed state);
+    and the payload's separation of the three funding mechanisms is empirically
+    established by M6 rather than merely argued, since steps 1 and 2 still run
+    under M6 and HEAD_TAG_00 still died. It further checked whether HEAD_TAG_00 is
+    a weak probe at index 1 -- on its own yes, but paired with the 540 B floor the
+    two assertions together demand roughly five expansion steps, and dropping
+    either would leave a degenerate test.
+    
+    Method finding recorded separately: cargo test -- name1 name2 --exact printed
+    running 0 tests and exited 0. Read as an exit code alone that is two passing
+    tests that never ran.
+
+ docs/reviews/2026-08-06-gap20-rereview.md | 388 ++++++++++++++++++++++++++++++
+ 1 file changed, 388 insertions(+)
+
+commit 2b051a92557ce7ce87076ccb30ee89ad6b2d383f
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:53:54 -0500
+
+    docs(reviews): 2.9a delta re-review -- APPROVE_WITH_CONDITIONS, C1 closed two-sided
+    
+    Delta 9145584..46b5eaa. All seven conditions PASS, no condition softened, no
+    number re-tuned, the disputed count genuinely withdrawn rather than invented.
+    
+    C1 verified INDEPENDENTLY rather than accepted: the reviewer re-injected the
+    corruption itself and ran a 7-mutation battery against the new checker. Six
+    FAIL. The full 14 reproduce order (analyze -> bite -> verify) now leaves the
+    tree content-clean and scored.json md5 UNCHANGED across bite.mjs, which it
+    provably could not do before -- M6 reinstates the original defect
+    (SCORED_OUT back to HERE) and the check fires immediately, naming the defect
+    in its own failure message. M7 closes the ENOENT trap: a dead scorer reads as
+    FAIL, never as nothing-to-compare. Containment proven independently of the
+    md5 by sweeping for stray scored.json under the scratch root: none escape.
+    
+    R1 MEDIUM, the one substantive new finding, and it is inside the acceptance
+    check itself: verify-artifacts.mjs:82-90 iterates the FRESH artifact's keys
+    only, so anything the committed artifact carries that a clean run does not
+    produce is never compared, and a narrowing of the scorer's output silently
+    narrows the check. Measured twice at exit 0 -- M8 injected a fabricated claim
+    into the committed artifact and got VERIFY: OK; M9 made the scorer stop
+    emitting predictions and gates and still got VERIFY: OK at 14 fields per arm
+    instead of 16. M9 is the serious one: predictions is the exact field that
+    carried the original HIGH. Failure scenario is concrete, not theoretical --
+    2.9b's most likely first act is editing analyze.mjs, and a dropped or renamed
+    field leaves the checker green while the committed artifact quietly stops
+    being verified on it. Same shape as the defect the file was written to close.
+    
+    Frozen-provenance question RULED: the stdout-then-stderr ordering is real and
+    deterministic (spawnSync with separate buffers, so interleaving is
+    irrelevant), it is a full-file match rather than an inference, and it is
+    non-vacuous since M4 and M5 both fail it. But the implementer worried about
+    the wrong half -- the actual defect is that NOTHING regenerates report.md in
+    that order, and the natural command (node analyze.mjs > report.md 2>&1)
+    produces the two lines in the OPPOSITE order and is rejected by the check.
+    
+    Absence sweep: 9 sites, 8 closed, 1 open. The reviewer's own note is the
+    lesson -- site 6 is the sibling of sites 1-5, same file, same class, closed
+    five times and missed once, on the axis where a narrower comparison looks
+    identical to a complete one.
+
+ docs/reviews/2026-08-06-task-2.9a-rereview.md | 511 ++++++++++++++++++++++++++
+ 1 file changed, 511 insertions(+)
+
+commit f9d1b609dd7b0ce0b85c8f0f38067a8e82aab9cd
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:52:04 -0500
+
+    docs(briefs): rule all nine 2.9b decisions -- D6 splits the task, D9 grants an exception
+    
+    All nine ADOPTED as recommended. Three change scope:
+    
+    D6 SPLITS 2.9b into two gated rounds in one worktree. Round 1 = assembly +
+    liveness instrument + three-valued instrumentation state, NO detectors.
+    Round 2 = detectors + band + corpora. This is the honest answer to the
+    drafter's sizing finding (2.9b is an L, not an M, once R1's per-session
+    assembly is included). It puts a gate between the pipeline is alive and the
+    pipeline's verdicts are right -- two claims that must not blur -- and it
+    unblocks 2.10's dispatch precondition without waiting on detector work.
+    
+    D4 resolves owner decision 5: layered PASSIVE liveness proof, residual gap
+    DISCLOSED in the module doc, and a fault-injected dead-reader test proving
+    the module REFUSES to say AwaitingInput when the reader is dead. Option (b)
+    -- never emit AwaitingInput without OSC133 -- is REJECTED: it never fires on
+    the default uninstrumented Windows box, which is the silent degradation
+    p2-open-decisions 1 ruling 3 forbids and is indistinguishable from a dead
+    module. Possible only because Terminal::subscribe() supports independent
+    subscribers, so input-state holds its OWN stream and counters and infers
+    nothing from the grid -- a quiet grid and a dead pump produce a
+    byte-identical Snapshot.
+    
+    D9(ii) GRANTS 2.9b a narrow ADDITIVE untrimmed-row accessor on GridCore /
+    VtGrid -- an explicit recorded exception to vt_grid.rs is not yours, and the
+    reviewer must be told or it will correctly flag an ownership violation.
+    screen() trims trailing spaces AND skips WIDE_CHAR_SPACER cells, so its
+    length is a character count, not a column count: reconstructing rec 11.7's
+    signed gap from a trimmed row is off-by-N on any wide character, invisible to
+    every happy-path test.
+    
+    D1 is a roadmap acceptance amendment, recorded as such: Unknown ships as a
+    first-class fourth state and as the default.
+    D5 amended -- the constant is not what makes it safe (the right tail is
+    unbounded, so no constant is safe alone); 11.3(b) and 11.3(c) are, and both
+    are graded argued or measured-once, so each gets its own acceptance criterion
+    and its own test rather than shipping as design intent.
+    D3's non-prompt corpus is a HARD acceptance item, not a follow-up.
+    
+    RATIFIED: the brief quotes no measurement anywhere, citing where each number
+    lives instead. That is correct and deliberate -- section 6's fifth gotcha
+    exists because an orchestrator restated a measurement into a brief and was
+    wrong about the one file that mattered. A brief cites; it does not quote.
+
+ docs/briefs/p2-task-2.9b-input-state-live.md | 86 ++++++++++++++++++++++++++++
+ 1 file changed, 86 insertions(+)
+
+commit a3cf8ca55266b0a8403e5875382a539aea604def
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:47:57 -0500
+
+    docs(briefs): task 2.9b input-state on a live grid
+
+ docs/briefs/p2-task-2.9b-input-state-live.md | 532 +++++++++++++++++++++++++++
+ 1 file changed, 532 insertions(+)
+
+commit 5c1fd5f23154be9288523058580090cb6297e4bb
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:45:06 -0500
+
+    docs(gap20): correct the record -- label every instrument, add the row that decides the ruling
+    
+    Gate condition C3. The original table mixed three instruments silently:
+    retention rows were the generic mfd shape harness, utilisation rows were the
+    shipping mfd hook post path, and the ONE row where both instruments agree --
+    shipping-path retention -- was absent entirely.
+    
+    Corrected: every row now names its instrument, and the missing row is present.
+      shipping mfd hook post retention   0/4 -> 0/4  UNCHANGED
+    That row decides the ruling, and it is the row that was missing.
+    
+    ORCHESTRATOR RULING, now recorded in the file: Gap 20 does NOT close 12
+    criterion 3. Generic retention improved 6/10 -> 8/10; shipping retention did
+    not move, and markers.json says -long is the ONLY fixture producing
+    shipping-path retention evidence. Gap 20 is a genuine allocator improvement
+    and is recorded as exactly that. The remaining blocker is the 284-407B
+    generic-vs-shipping gap in post.rs, tracked as its own leg.
+    
+    Also added: the two generic utilisation rows the leg UNDER-reported, which are
+    its strongest result -- 54.7% -> 98.4% and 50.1% -> 99.8%. The 45%-under
+    defect is essentially closed on that path. They were surfaced by the gate's
+    independent measurement, not by the leg.
+    
+    Reconciliation the fix round measured, settling two ambiguities the gate left
+    open: -long is cargo-test-workspace-long (pre-fix direct figures reproduce the
+    gate's generic before numbers to the byte), and the generic harness is NOT the
+    raw stage -- they agree at 2043 on single-mid but the stage returns 2489B on
+    workspace-long and fit_to_budget retries it down to the 2015B the harness
+    reports. Quoting one as the other is the same category of error this table was
+    corrected for.
+    
+    Also recorded as MY error rather than quietly relaxed: the brief demanded
+    exit 0, 0 markers dropped, while markers.json already carried a weaker and
+    correct prediction written 2026-07-28, long before the brief. An acceptance
+    bar asserted without checking the artifact that already answers it is a claim,
+    not a criterion.
+
+ .../2026-08-05-gap20-truncate-allocation.md        | 348 +++++++++++++++------
+ 1 file changed, 257 insertions(+), 91 deletions(-)
+
+commit eb11bc6ea3ca81c8e70e946750caf8a3c1257078
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:42:37 -0500
+
+    docs(workflow): sixth EOL gotcha -- the Edit TOOL silently converts CRLF to LF
+    
+    Learned on the 2.8 fix round, and this one is the tooling rather than the
+    repo. The harness Edit tool rewrites a CRLF file to pure LF with no warning
+    and no failure: the requested edit lands correctly and every other line in
+    the file changes underneath it. Caught by the implementer, both files
+    converted back and verified -- diff.rs 287/0 and diff/tests.rs 367/0 pure
+    CRLF at the leg tip, ignore-cr-at-eol clean.
+    
+    Two consequences. A one-line edit becomes a whole-file diff, so a real change
+    hides inside hundreds of EOL-only hunks -- the same camouflage as the
+    fmt-residue incident. Worse: checksums stop being comparable across a tool
+    boundary. The 2.8 reviewer md5 of diff.rs did NOT match the implementer at
+    the same SHA ff1d497, purely from this. That is NOT tampering, but a future
+    round comparing checksums across a clone boundary -- which section 6
+    otherwise encourages for restore verification -- would conclude that it was.
+    When two agents checksums disagree at an identical SHA, check EOL before
+    alleging anything; the authority is git diff --ignore-cr-at-eol, not the hash.
+    
+    Grim symmetry with the fifth gotcha added earlier today: there the CENSUS
+    instrument lied about EOL, here the EDIT instrument changes it. Line endings
+    cannot be trusted from either end of the operation -- measure bytes before,
+    measure bytes after.
+
+ docs/agent-workflow.md | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+commit 67db281aad86007a29d8bf7c67575073fcbb8667
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:39:56 -0500
+
+    docs(workflow): fifth EOL gotcha -- EOL is per-FILE, and the usual census lies
+    
+    Learned on the 2.9a fix round, two failures stacked:
+    
+    1. One directory holds both. Byte-level census of
+       daemon/spikes/input-state-2.9a/: analyze.mjs is CRLF 576/0 while bite.mjs
+       (0/361) and arms.mjs (0/269) are pure LF, no .gitattributes involved.
+       Per-directory and per-leg assumptions are wrong by construction.
+    
+    2. A shell grep -c for trailing CR reported all four files as CRLF and was
+       WRONG on three. The implementer caught it only by re-counting bytes. The
+       census instrument and the thing it measures fail in the SAME direction: a
+       wrong census yields an anchor that silently matches nothing, which reads
+       exactly like a masked guard. Only a byte-level count settles EOL.
+    
+    And the orchestrator-facing half: MY dispatch brief asserted this leg's files
+    are largely LF. That was wrong for the one file the implementer had to patch
+    most heavily. Had it trusted the brief instead of measuring, the anchors would
+    have no-opd and the round would have reported a confident green having changed
+    nothing. Section 6 already says a brief must REFERENCE this file rather than
+    restate it -- restating a MEASUREMENT is worse than restating guidance,
+    because measurements are per-file and go stale the moment a brief is reused.
+    
+    Found by the implementer correcting the orchestrator, which is the third time
+    this phase that a subagent overrode a ruling and was right.
+
+ docs/agent-workflow.md | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+commit d82e6301532c5735651647ae46c25816c99b23f4
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:38:08 -0500
+
+    docs(2.8): leg record for the fix round, incl. the round-1 bite-check correction
+    
+    Corrects RESUME-2026-08-05.md §9's "all 9 tests individually proven" to the
+    supported claim (8 of 9), on this leg rather than on trunk, and records the two
+    results in this round that likewise cannot claim isolation: the escape-sequence
+    test (not isolable from the Partial-path test, no isolator invented) and F4's
+    region_bytes change (survives all 14 tests; justified structurally, not by
+    coverage).
+
+ docs/sessions/2026-08-06-task-2.8-fix-round.md | 54 ++++++++++++++++++++++++++
+ 1 file changed, 54 insertions(+)
+
+commit ade3acf85d6dc5a295fa6747f003cf3ea478ea24
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:36:10 -0500
+
+    test(shape): close the untested half of fault 2, and give truncate.rs its first byte FLOOR
+    
+    Gate conditions C1, C2 and C4 from docs/reviews/2026-08-06-gap20-gate.md. No
+    algorithm change -- the shipped allocator is untouched.
+    
+    C1 (CRITICAL). Fault 2 is two changes and only one had a test. Re-gating step
+    3's expand_anchors behind the old `if !exhausted`, with the step-2 loop still
+    continuing, kept the whole workspace green while handing back a seventh of the
+    budget on the real fixtures. New test
+    `anchor_expansion_still_runs_after_a_region_had_to_be_split` pins it: the split
+    marker is asserted first as a precondition (present in both states, so it proves
+    the mechanism was reached), and the discriminator is a HEAD_TAG line at index 1
+    that no other funding mechanism can reach. Two-sided: FAILS under the re-gate,
+    PASSES unmutated.
+    
+    C2. The module had 20+ `<=` size assertions and zero `>=`, so a 100 B output
+    passed all of them -- on a leg whose whole subject is UNDER-utilisation. New
+    test `the_single_mid_fixture_keeps_the_budget_it_reclaimed` asserts a 1953 B
+    floor on the leg's headline fixture. Computed, not chosen: the fixture has no
+    .gitattributes, so all four states were measured (CRLF fixed 2043 / re-gated
+    1881; LF fixed 2026 / re-gated 1847), the band discriminating on BOTH checkouts
+    is (1881, 2026], and 1953 is its midpoint -- 72 B and 73 B of margin.
+    
+    C4. `keep_region_tail`'s trim justification was inverted: `kept` is built by a
+    backward walk, so its FIRST element is nearest `to` and its last is farthest.
+    The code was right; a maintainer trusting the comment would drop the `.rev()`
+    and start trimming the verdict first, silently. Module doc's "**one** exception"
+    now says one KIND of exception and carries the measured one-shot-token
+    regression, reconciling it with the argument the step-2 loop already makes.
+    
+    workspace 506 / 0 / 8 exit 0 (+2, exactly the new tests); fault-injection
+    157 / 0 / 7 exit 0 (unchanged -- `-p manifoldd`, no shape tests); clippy exit 0
+    both configs under -D warnings.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ crates/shape/src/stages/truncate.rs | 138 ++++++++++++++++++++++++++++++++++--
+ 1 file changed, 132 insertions(+), 6 deletions(-)
+
+commit 46b5eaa622ef8244a6dde07b6cd9365c2d883ecd
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:33:36 -0500
+
+    2.9a: close the gate conditions — corrupt artifact, uncomputed band, single-pass numbers
+    
+    Review gate 2026-08-06 returned APPROVE_WITH_CONDITIONS. The headline finding is
+    untouched; these are the numbers and artifacts that would otherwise reach 2.9b
+    stamped settled.
+    
+    C1 (HIGH) the committed scored.json was a bite mutant. analyze.mjs wrote into HERE
+    regardless of which RUNDIR it scored, ahead of every exit path, so all 16 bite rows
+    overwrote it and the last one won — osc133-bare with anchors "A,C" and D4-D7
+    `running` against a declared truth of at-prompt, i.e. a committed artifact
+    falsifying recommendation 11.1. The scorer now writes beside the run directory it
+    actually scored, bite.mjs keeps its mutants inside the row's own removable dir, the
+    artifact is regenerated clean, and verify-artifacts.mjs is the acceptance check whose
+    absence let it through: it re-derives scored.json and report.md from the committed
+    captures and fails on any difference.
+    
+    C2 (HIGH) the 6000 ms window is documented as uncomputed. Measured headroom 891 ms
+    (1.19x) over an observed worst case of 4109 ms, not the claimed ~5x; ps-idle moved
+    568 -> 2050 -> 4109 within the committed pass; QUIET_MS is still the 1000 ms
+    recommendation 11.3(a) tells 2.9b not to use. Deliberately NOT re-tuned — the band is
+    2.9b's to compute from a real distribution. New §7a.
+    
+    C3 five passes restated as one committed verified pass plus four unverifiable ones,
+    with the structural point that predictions = verdictsPerRun[0] makes the scored table
+    run-1 only. The per-pass unstable-arm count disagreed across three sources and is
+    withdrawn rather than guessed.
+    
+    C4 the unwedge byte counts do not reproduce: 6 of 14 arms move post_bytes within the
+    single committed pass. Measured per-arm table replaces the assertion.
+    
+    C5 post_bytes > 0 stays a floor, and magnitude drift is DISCLOSED rather than gated —
+    tuning a constant against a distribution just proven unstable would repeat the
+    wrong-band error. New §1a in report.md, post_bytes_runs in scored.json.
+    
+    C6 every bite row now declares the exact gate set it must trip and fails if the
+    verdict is right for the wrong reason. Measured: each VOID row trips exactly its
+    named gate; NEGATIVE-FIXTURE-NOT-SILENT does not also trip has_observation_point.
+    
+    C7 the corpus caveat is generalized — a frozen cast is one unexamined draw, on
+    timing, on post_bytes and on the ConPTY prologue race alike.
+    
+    No crates/ change; `git diff --stat fca4c14 -- crates/` remains empty.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ daemon/spikes/input-state-2.9a.md                  | 225 +++++++++++++++++++--
+ daemon/spikes/input-state-2.9a/analyze.mjs         |  86 +++++++-
+ daemon/spikes/input-state-2.9a/arms.mjs            |  26 ++-
+ daemon/spikes/input-state-2.9a/bite.mjs            |  66 +++++-
+ daemon/spikes/input-state-2.9a/results/bite.md     |  36 ++--
+ daemon/spikes/input-state-2.9a/results/report.md   |  23 +++
+ daemon/spikes/input-state-2.9a/results/scored.json | 153 +++++++++++---
+ .../spikes/input-state-2.9a/verify-artifacts.mjs   | 118 +++++++++++
+ 8 files changed, 653 insertions(+), 80 deletions(-)
+
+commit 521a770aeabb0adc42170ca819b43536749b2f6d
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:29:13 -0500
+
+    Task 2.8 fix round: close the four collapsed-absence outcomes the gate found
+    
+    Review gate 2026-08-06 rejected this leg on two HIGH findings, both of which
+    made a wrong answer look like a legitimate empty result -- the one class of
+    failure this module exists to rule out.
+    
+    F1 (HIGH) -- a fully-replayed zero-width region was classified by whether a
+    further `Output` event followed the mark, not by position. Byte-identical
+    input therefore produced different `DiffOutcome` variants depending on PTY
+    chunking, so the suite's own test3 (zero-width -> `Applied`) and test6
+    (chunk-invariance) were not jointly satisfiable. The tail `match` now
+    discriminates on `pos >= end`. `mark == end` past the end of the stream is
+    still `MarkNotReached`; both directions are pinned.
+    
+    F2 (HIGH) -- the "sized to the longer of the two" guarantee on `changed_rows`
+    was covered only by a floor assertion that passes on an empty vector and
+    passes under the `.max()` -> `.min()` mutant. Replaced with the measured
+    equality `vec![0, 2, 3]`.
+    
+    F3 (MEDIUM) -- an inverted span returned a result byte-identical to a
+    legitimate zero-width `Applied`. `Span::new`'s clamp is private to `osc133`
+    while `Span`'s fields are `pub`, so task 2.12 cannot reach it. Named as a new
+    `DiffOutcome::InvertedSpan` rather than silently normalised.
+    
+    F4 (MEDIUM) -- `region_bytes` on the `Applied` path was computed from the
+    declared span width. Now measured from the replay's own `pos`.
+    
+    F5 (LOW) -- `contains_repaint`'s `false` direction is now asserted.
+    
+    F6 (MEDIUM) -- added the two multi-byte / escape-sequence tests the suite had
+    been justifying away by citing another module's doc comment.
+    
+    F7 (MEDIUM) -- the module header's sibling-sweep claim missed F1, F3 and F4.
+    Sweep redone; the claim now enumerates what it actually covers.
+    
+    F8 (LOW) -- falls out of F1: `Partial` can no longer report `stream_len == end`.
+    
+    14 lib tests (was 9). Workspace 515/0/8, fault-injection 171/0/7, clippy 0 both.
+
+ crates/manifoldd/src/diff.rs       |  79 +++++++++++++++++---
+ crates/manifoldd/src/diff/tests.rs | 146 ++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 212 insertions(+), 13 deletions(-)
+
+commit 64a378e2a4d141bbc14a8a410a1eceaf4dbfb35f
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:22:26 -0500
+
+    docs(reviews): Gap 20 gate -- REJECT on evidence, one CRITICAL
+    
+    Third full-tier gate of the day, third real defect. No correctness defect in
+    the shipped allocator: the fix is real and right. Rejected on EVIDENCE.
+    
+    CRITICAL: fault 2 has two halves and half (b) -- un-gating expand_anchors at
+    truncate.rs:214 -- has ZERO test coverage. Mutation M6 re-gated it while
+    leaving the loop continuing: truncate module 33/33 green, full workspace
+    504/0 exit 0, harness still 8/10. Not inert -- single-mid utilisation drops
+    1636B -> 1349B (79.9% -> 65.9%). The suite cannot see a seventh of the budget
+    being handed back, on the metric the record itself calls the one that matters.
+    This was NOT the gap the implementer disclosed.
+    
+    THE BAR SPLITS BY INSTRUMENT, and the record silently mixes them:
+      generic mfd shape retention   6/10 -> 8/10   PASS
+      shipping mfd hook post        0/4  -> 0/4    UNCHANGED, FAIL
+    markers.json calls -long the ONLY fixture producing shipping-path retention
+    evidence, and the row where both instruments agree (shipping 0/4) is absent
+    from the record's table. So Gap 20 does NOT close 12 criterion 3, which is
+    the owner-flagged question it exists to answer. It is still a real allocator
+    improvement and the leg UNDER-reported its own best result: generic
+    utilisation 54.7% -> 98.4% and 50.1% -> 99.8%.
+    
+    M6 also proves both recoveries are genuine region funding, not anchor
+    adjacency -- the obvious attack on -long [late] at 84.9% of the capture.
+    
+    Absence sweep: 20+ upper bounds across the whole 33-test module, ZERO lower
+    bounds. A 100B output passes all three new tests. The leg fixes UNDER-
+    utilisation and shipped no instrument for it; M6 is the live demonstration.
+    
+    The DISCLOSED gap was a non-issue and aimed the gate at the wrong risk:
+    truncate.rs:190 is a bounded for-loop over a finite Vec, so 6 hang hazard
+    (hand-advanced loops) does not apply.
+    
+    Carried forward as a separate blocker: post.rs shows a 284-407B budget gap
+    between generic and shipping on identical payload and cap, documented reserve
+    explains only part, not traced to a conclusion -- and that ~300B is exactly
+    the margin between meeting and missing the bar in production.
+
+ docs/reviews/2026-08-06-gap20-gate.md | 143 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 143 insertions(+)
+
+commit 925082ea50360c1e2eb5cfe0aa9da65eb9dce54a
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:19:37 -0500
+
+    docs(reviews): task 2.8 full gate -- REJECT, two HIGH
+    
+    The MERGE HOLD was justified. Full-tier Opus/high review from a clone at
+    ff1d497 found two HIGH defects that 510 green tests did not.
+    
+    F1 HIGH diff.rs:189-203 (root cause :170-176): a fully-replayed zero-width
+    region (mark == end) -- a silent command, which diff.rs:48-52 itself names as
+    legitimate and expected -- is reported Partial{end:N,stream_len:N} or
+    MarkNotReached instead of Applied, whenever no further Output event follows
+    the mark. The Applied return at :178 is reachable only from INSIDE the Output
+    arm; when rest is exhausted the inner loop exits, the after-snapshot is never
+    taken, and the fallthrough classifies on before alone without ever checking
+    pos >= end. That is the normal shape when diffing the MOST RECENT command,
+    i.e. exactly what term_output(since) will do in 2.12. Byte-identical input
+    yields different variants depending on PTY chunking -- which the suite own
+    test6 exists to assert is semantically irrelevant. test3 pins zero-width to
+    Applied and test6 pins chunk-invariance; those two committed properties
+    CANNOT BOTH HOLD, and the counterexample is test3 own byte stream with one
+    no-op Resized appended.
+    
+    F2 HIGH diff.rs:225 guarantee, tests.rs:201 non-assertion: changed_rows is
+    documented three times as sized to the LONGER of before/after so a resize
+    inside the region cannot hide rows outside the shorter viewport. Nothing
+    enforces it. The covering assertion is a floor -- all(|r| r < 4) -- which
+    passes on an empty vector and passes under the mutant. Mutating .max() to
+    .min() left the ENTIRE WORKSPACE green at 510/0/8. Measured truth is
+    changed_rows=[0,2,3]; under the mutant it is [0]. Rows 2 and 3 are precisely
+    the rows the guarantee exists to surface.
+    
+    F3 MEDIUM: an inverted span is byte-identical to legitimate zero-width, and
+    Span::new clamping is PRIVATE to osc133 while Span fields are pub -- so 2.12,
+    building a span from an untrusted MCP since offset, structurally cannot use
+    the clamping constructor. The clamp written to prevent this is unreachable
+    from the very caller the KEEP ruling is about.
+    
+    F4 MEDIUM: region_bytes, the field whose entire job is to defeat the absence
+    problem, is on the healthy Applied path derived from the DECLARED span width
+    rather than from the replay position.
+    
+    F7 MEDIUM: the module doc claims a sibling sweep was performed; it missed
+    three (F1, F3, F4). Same shape as 2.7 each-branch-bite-checked claim.
+    
+    Escalated 6.2 items ruled: (a) the record DOES overstate -- correct the
+    all-9-individually-proven sentence, do not manufacture a ninth mutation;
+    (b) test5 is ACCEPTABLE, overriding the pre-pass -- the real vacuous
+    assertion is in test8. Reviewer notes mutation coverage and assertion
+    strength are different measurements.
+    
+    No unsafe, no raw pointers, no Win32 FFI -- escalation condition negative,
+    this gate is the correct instrument. Worktree verified clean at ff1d497.
+
+ docs/reviews/2026-08-06-task-2.8-gate.md | 511 +++++++++++++++++++++++++++++++
+ 1 file changed, 511 insertions(+)
+
+commit 2996ac34833b714f67fdb130007c99eb961f3079
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:17:17 -0500
+
+    docs(reviews): task 2.9a full gate -- APPROVE_WITH_CONDITIONS, two HIGH
+    
+    Reviewer Opus/high from a clone at 9145584. Headline finding independently
+    reproduced and it SURVIVES without the destructive liveness proof: Q1 = (a),
+    carried by source-constructed ground truth (wedge.rs busyquiet never touches
+    stdin) and by two bite rows that mutate recorded trajectories offline. The
+    write-into-child only confirms; it does not establish.
+    
+    F1 HIGH: the committed results/scored.json is the output of the LAST BITE
+    ROW MUTANT, not of a clean run. analyze.mjs:425 writes into HERE regardless
+    of which RUNDIR was scored, and bite.mjs spawns it 16x; the write precedes
+    every exit path. Semantic diff vs a fresh scoring of the SAME captures differs
+    on osc133-bare: D4-D7 committed=running, fresh=at-prompt. That artifact
+    falsifies recommendation 11.1 (OSC133 authoritative, D4 never wrong) -- the
+    claim the whole layered design rests on -- and 2.9b would consume it as the
+    only machine-readable input. Reproduced deterministically; the leg own
+    documented reproduce order runs bite.mjs LAST, so following the instructions
+    guarantees the corrupt artifact.
+    
+    F2 HIGH: the 6000 ms window is uncomputed. Claimed ~5x margin; measured
+    headroom is 891 ms = 1.19x over an observed 4109 ms worst case, and ps-idle
+    moved 568->2050->4109 within one pass. A 22 percent regression from an
+    already-observed value reproduces the VOID the change was made to fix.
+    
+    Q3: the direct charge is CLEARED -- a forced VOID still emits the full
+    detector table. The real defect is structural and worse: analyze.mjs:329
+    stores predictions=verdictsPerRun[0], so the scored table is ALWAYS run 1 and
+    cannot reflect run-2/3 drift. Its identity across passes is the same
+    projection recomputed, not corroboration. Only ONE of the five claimed passes
+    has artifacts in the repo (F6).
+    
+    Sibling sweep found F3: unwedge byte counts asserted as reproducing are
+    contradicted by the committed data itself (pager-more 1099/1112/1099;
+    ps-securestring documented +26, run 3 gave 7). 6 of 14 arms unstable within
+    the single committed pass.
+    
+    Preserved into the repo immediately: the 08-05 session lost three reviewers
+    work to a volatile scratchpad.
+
+ docs/reviews/2026-08-06-task-2.9a-gate.md | 536 ++++++++++++++++++++++++++++++
+ 1 file changed, 536 insertions(+)
+
+commit 1b8953bb1312574fe633c68e4ff28e7a3730e640
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:08:42 -0500
+
+    docs(briefs): rule all seven 2.10 decisions -- D1 and D3 amended
+    
+    All seven ADOPTED. Two carry amendments that change what ships:
+    
+    D1: a cursor-addressed pull is only notify-don't-poll if the call BLOCKS.
+    GetEvents{since} as drafted can return nothing-yet, which is a poll
+    wearing a cursor -- the exact loop the product exists to kill. Requires
+    GetEvents{since, wait_ms} parking on a Condvar (D2b), as an acceptance
+    criterion: returning empty before wait_ms elapses FAILS the gate.
+    
+    D3: 2.9b owns the per-session assembly, so the ruling is binding on a
+    brief that does not exist yet. Recorded on the 2.9b task rather than
+    left to be rediscovered between briefs.
+    
+    D5 means 2.10 is NOT dispatchable until 2.8 and 2.9b merge; this brief
+    is deliberate prep.
+
+ docs/briefs/p2-task-2.10-background-monitors.md | 54 ++++++++++++++++++++++++-
+ 1 file changed, 53 insertions(+), 1 deletion(-)
+
+commit acc196552810c0c72d309d39d8c87667859cd7db
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 01:03:30 -0500
+
+    docs(briefs): task 2.10 background monitors — notify-don't-poll
+
+ docs/briefs/p2-task-2.10-background-monitors.md | 281 ++++++++++++++++++++++++
+ 1 file changed, 281 insertions(+)
+
+commit c12b4d95fe79c4daa958b4bf9aa7712946e06ed8
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 00:37:45 -0500
+
+    docs: kill the stale .gitattributes count at the class level, not the instance
+    
+    The docs sweep, re-run after a calibration correction, found five more copies of
+    the "two scoped .gitattributes" claim beyond the one already fixed -- one site
+    was a pattern, as it always is here.
+    
+    The worse half is that I created three of them the same evening, by pasting the
+    EOL warning out of agent-workflow.md before correcting it. One was the 2.8
+    review-gate brief, queued to be handed to a reviewer with the wrong count baked
+    in. Correcting the original did nothing for the copies, and a copy carries no
+    signal that it is one.
+    
+    Fixed as a class rather than five counts: the sites are now count-free pointers
+    to agent-workflow.md section 6, which is the single source of truth, with
+    git ls-files "*.gitattributes" as the one-command check. Added the rule to that
+    section: a brief should REFERENCE it, not restate it, because restating
+    duplicates staleness into exactly the documents agents act on without
+    cross-checking.
+    
+    Also verified: the auditor's first finding (agent-workflow.md itself) was
+    already fixed at 04f5e0e and it had carried the finding forward without
+    re-checking -- it disclosed that, and the disclosure is what let me catch it.
+    vault-archive.md section B is confirmed EXECUTED AND VERIFIED 2026-07-29, so
+    CLAUDE.md's "finish section B" caveat is satisfied, not outstanding.
+
+ docs/RESUME-2026-08-05.md                     |  6 ++++--
+ docs/agent-workflow.md                        | 23 +++++++++++++++++++----
+ docs/briefs/p1-gap20-truncate-allocation.md   |  5 +++--
+ docs/briefs/p2-task-2.8-diff-since-mark.md    |  4 +++-
+ docs/briefs/p2-task-2.8-mechanical-prepass.md |  5 +++--
+ docs/briefs/p2-task-2.8-review-gate.md        |  6 ++++--
+ 6 files changed, 36 insertions(+), 13 deletions(-)
+
+commit a5511d58b44b191de1b0ada28e245031748067cc
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 00:35:28 -0500
+
+    docs(gap20): fold in the re-run evidence -- retention 6/10 -> 8/10, and a disclosed bite-check gap
+    
+    The cleaner headline than "4 -> 2 dropped": retention over genuinely-at-risk
+    markers goes 6/10 -> 8/10 (80.0%), against the same denominator the recorded
+    Phase 1 invariant used.
+    
+    Adds the exact change sites (static bound at truncate.rs:428 applied at :433,
+    extending anchor_is_affordable at :481-483; loop at :190-208; anchor expansion
+    at :214 no longer gated on !exhausted).
+    
+    Records two reusable instrument techniques: a compiler "unused variable" warning
+    as positive proof a mutation reached the compiled binary (stronger than
+    "running N tests", which only proves something compiled), and running the killed
+    test with its sibling in one invocation so independence is a single observation
+    rather than an inference across runs.
+    
+    Flags for the gate a gap the implementer disclosed rather than hid: it did not
+    mutate the shipped no-break loop, arguing the suite completing without a hang
+    covers it. Sound argument, but an argument rather than a bite-check, on exactly
+    the control-flow shape flagged as a hang risk.
+
+ .../2026-08-05-gap20-truncate-allocation.md        | 34 ++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
+
+commit d39ba69654296ac2edd59af771be85da14e15690
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 00:30:31 -0500
+
+    docs(gap20): record the leg, and correct the brief's acceptance bar as an orchestrator error
+    
+    Both diagnosed faults fixed at 6646830. Budget utilisation 61.3 -> 84.5 pct on
+    -long and 56.7 -> 79.9 pct on single-mid; that is the structural waste being
+    reclaimed and it is the instrument that matters. Markers dropped 4 -> 2, benign
+    FPs still 0/407, suites 504/0/8 and 157/0/7, clippy clean both configs.
+    
+    The brief demanded 0 markers dropped. markers.json, written 2026-07-28 and so
+    predating the brief, predicts either repair alone would fund AT LEAST ONE panic
+    block. Delivered single-mid 1/1 and -long 1/3, which meets the record. The bar
+    was wrong when set, not relaxed afterwards; recorded as my error.
+    
+    The remaining 2 drops are a distinct finding needing its own leg: post-fix, the
+    binding constraint is last-first-greedy allocation, which markers.json correctly
+    ruled out as the cause of the ORIGINAL bug because nothing after the first
+    region was reached at all. Fixing the abort changed which explanation is
+    operative. Implementer declined to redesign unscoped, which was right.
+    
+    NOT MERGED, NOT GATED.
+
+ docs/briefs/p1-gap20-truncate-allocation.md        |  17 +++-
+ .../2026-08-05-gap20-truncate-allocation.md        | 105 +++++++++++++++++++++
+ 2 files changed, 121 insertions(+), 1 deletion(-)
+
+commit 5e1ae9c0ccae53c3be49260af55c5a8e65077af5
+Author: Dev User <dev@example.com>
+Date:   2026-08-06 00:28:02 -0500
+
+    docs(CLAUDE): version-agnostic RESUME pointer -- stop duplicating state that goes stale daily
+
+ CLAUDE.md | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+commit 04f5e0ebe2c6150d2efb42806f955d6e53dc486c
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 22:52:29 -0500
+
+    docs: close three staleness findings -- the EOL section had gone stale about itself
+
+ docs/NEXT-STEPS.md        |  8 ++++++++
+ docs/RESUME-2026-08-05.md |  9 +++++++--
+ docs/agent-workflow.md    | 24 ++++++++++++++++++++----
+ 3 files changed, 35 insertions(+), 6 deletions(-)
+
+commit 664683063e44b874304c7643048c100f15a114de
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 22:51:46 -0500
+
+    fix(shape): truncate.rs stops abandoning regions and starving small lines on a wide one
+    
+    Gap 20 -- two structural faults in error-region budget allocation, both diagnosed by
+    instrumentation prior to this change:
+    
+    1. keep_region_tail's backward walk had a cumulative-only check with no per-line width
+       bound, so a single very wide line (an ~800 B rustdoc/Running invocation, the measured
+       case) could consume all remaining room and fund nothing else from the region -- or,
+       with only a dynamic "does it fit what's left" check, get funded anyway on the accident
+       of sitting early in the backward walk, at the expense of smaller, more valuable lines
+       still ahead of it. Fixed by extending the existing anchor-width precedent
+       (cap / ANCHOR_MAX_SHARE_DEN) into this function: a line wider than that share is
+       rejected on width alone, not on how much room happened to remain when the walk reached
+       it, and skipped rather than treated as the end of the walk.
+    
+    2. The step-2 allocation loop set `exhausted = true; break;` the instant any region could
+       not be fully funded, which (a) skipped anchor expansion entirely and (b) abandoned
+       every lower-priority region -- including every panic block before the tail -- without
+       ever measuring whether room remained for them. Fixed by letting the loop continue
+       (each subsequent region's trial is a superset of a `keep` already at or near cap, so a
+       genuinely exhausted budget makes every later attempt a cheap no-op) and always running
+       anchor expansion afterward.
+    
+    Verified: bench/injected-errors/harness.mjs improves from RED/4 dropped to RED/2 dropped
+    (cargo-test-workspace-single-mid's marker and cargo-test-workspace-long's [late] marker
+    now retained; budget utilisation on those fixtures rose from ~55-61% to ~80-95%).
+    cargo-test-workspace-long's [early]/[mid] markers remain dropped -- traced to a separate,
+    unchanged property (the existing last-first region ranking lets the highest-priority
+    region's own numerous small lines consume most of the budget before lower-priority
+    regions are ever reached), not a residual defect in either fix above; flagged for the
+    reviewing tier rather than addressed here, per the two-fault scope in
+    docs/briefs/p1-gap20-truncate-allocation.md.
+    
+    cargo test --workspace: 504/0/8 (was 501/0/8, +3 new tests, 0 regressions).
+    cargo test -p manifoldd --features win32-fault-injection: 157/0/7 (unchanged).
+    cargo clippy, both configs, -D warnings: clean.
+    benign false positives: 0/407 (unchanged).
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+ crates/shape/src/stages/truncate.rs | 239 +++++++++++++++++++++++++++++++-----
+ 1 file changed, 208 insertions(+), 31 deletions(-)
+
+commit ac919d44bb37f91f036f493790f28856f003f8d2
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 22:46:33 -0500
+
+    docs(briefs): docs staleness audit -- read-only sweep for contradicted and unexecutable claims
+
+ docs/briefs/docs-staleness-audit.md | 115 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 115 insertions(+)
+
+commit adc456b868dd6e8b257dd38cfb49669f5cb9e167
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 22:06:56 -0500
+
+    docs(briefs): Gap 20 -- truncate.rs abandons earlier regions on budget exhaustion
+
+ docs/briefs/p1-gap20-truncate-allocation.md | 141 ++++++++++++++++++++++++++++
+ 1 file changed, 141 insertions(+)
+
+commit e5e33f2834e2d6362ea9eb382678883fa78fddb4
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 21:54:21 -0500
+
+    bench(corpus): pin fixtures to LF -- checksum gate 23 failures -> exit 0 on Windows
+    
+    Resolves the parked owner item by running the prerequisite measurement it named,
+    which disproved its premise. The claimed tension -- that the CRLF worktree bytes
+    are what harness.mjs reads -- is wrong about which files: harness.mjs reads
+    bench/injected-errors and bench/benign; the gate covers bench/corpus/fixtures.
+    Disjoint sets.
+    
+    manifest.json sha256s were computed over LF all along, which is WHY Windows
+    checkouts fail, so pinning makes the checkout match the manifest that is already
+    committed. No manifest regeneration, no content change.
+    
+    Measured: LF-normalizing corpus leaves harness output byte-identical; the gate
+    passes with the existing manifest; profile_1_5 -- the only Rust consumer, and it
+    reads manifest.json source-command strings rather than fixture bytes -- stays
+    17/17; 23 files, 841 CRLF pairs. Scope verified contained: crates/ still CRLF,
+    fixtures pure LF.
+    
+    Gotcha recorded: adding .gitattributes does NOT repair an existing checkout,
+    because git checkout against the stat cache is a no-op. Fresh clones are correct
+    automatically; existing worktrees need delete-then-checkout.
+    
+    Gap 20 is untouched and still red -- separate standing owner item.
+
+ bench/corpus/fixtures/.gitattributes | 15 ++++++++++
+ docs/p1-step1-rulings.md             | 57 +++++++++++++++++++++++++++++++++++-
+ 2 files changed, 71 insertions(+), 1 deletion(-)
+
+commit 3639c557b40e9ea00f81430800565838a78eecd3
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 21:47:25 -0500
+
+    docs(briefs): review-gate brief for task 2.9a -- the gate that never ran
+    
+    Carries the four questions from RESUME 4 (central: does feasibility survive
+    without the destructive liveness proof; is 6000ms computed or just bigger; is
+    VOID-gating discarding the disagreeing runs; audit the argument inversion and
+    sweep for siblings), plus a recommendation-by-recommendation evidence triage
+    because 2.9bs brief will be written from it.
+    
+    Records that owner decision 4 NARROWS the central question rather than closing
+    it: a Full-instrumentation shell gives a non-destructive liveness signal free,
+    so the question now applies to the Uninstrumented and Partial states.
+
+ docs/briefs/p2-task-2.9a-review-gate.md | 149 ++++++++++++++++++++++++++++++++
+ 1 file changed, 149 insertions(+)
+
+commit e4f49ab2f8dd7571b45b4fe247ac256cfa424636
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 21:14:38 -0500
+
+    docs(RESUME): point the amendment at the banked 2.8 mechanical pre-pass and the per-tier limit finding
+
+ docs/RESUME-2026-08-05.md | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+commit 555e3280bac3d145b88355914a243bec92ce8cf7
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 21:14:18 -0500
+
+    docs(2.8): mechanical pre-pass banked -- 8/9 isolated, two findings routed to the gate
+    
+    Sonnet ran the bite-check half (fable/opus spend-limited; tiering probed, not
+    assumed). 8 of 9 tests have clean single-purpose isolators with landed+compiled
+    proof; the mutation instrument is controlled in BOTH directions (0-match and
+    2-match through one !== 1 comparison, md5 unchanged). MarkNotReached <-> Partial
+    corroborated independently as two disjoint kills.
+    
+    Two items need full-tier judgment and are now in the gate brief: test9 cannot be
+    isolated from test6 (shared before-phase clamp) while the record claims all 9
+    individually proven -- not reproduced is not false, but the record over-claims;
+    and test5s independent guard is narrower than its name.
+    
+    New agent-workflow.md 6 hazard: removing a return inside the replay loop HANGS
+    instead of failing, so a mutation timeout is an aborted run, not a kill.
+    
+    2.8 does not merge on this. Verdict remains reserved for full tier.
+
+ docs/agent-workflow.md                             |  13 ++
+ docs/briefs/p2-task-2.8-review-gate.md             |  34 +++++
+ docs/sessions/2026-08-05-2.8-mechanical-prepass.md | 142 +++++++++++++++++++++
+ 3 files changed, 189 insertions(+)
+
+commit c8a76f527fccc5a198d9f6a12dd6fbcfb153e8dc
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 20:51:52 -0500
+
+    docs(briefs): 2.8 mechanical pre-pass -- bite-check reproduction, verdict RESERVED
+    
+    Tier probe: fable/opus are spend-limited, sonnet and haiku are alive. The MERGE
+    HOLD forbids GATING 2.8 below full tier, but the 2.9a precedent (mechanical half
+    passed, judgment questions reserved) allows splitting off the laborious half so
+    the full-tier reviewer spends its budget on judgment. Absence sweep, slicing
+    interrogation, acceptance parity and docs-vs-code are explicitly reserved.
+
+ docs/briefs/p2-task-2.8-mechanical-prepass.md | 114 ++++++++++++++++++++++++++
+ 1 file changed, 114 insertions(+)
+
+commit 87fc68a2e76a0fcae55da6b2c38928cf0b1ba966
+Author: Dev User <dev@example.com>
+Date:   2026-08-05 20:49:59 -0500
+
+    docs(decisions): resolve owner decision 4 -- ship the PS snippet, and REPORT instrumentation state
+    
+    Re-ran 2.7's three ignored spike arms (3 passed): arm1 0 marks on a proven-live
+    byte stream, arm2 11 marks with 3 FinishWithoutExecute and output=<absent> on
+    every envelope, arm3 19 marks / 0 anomalies / output populated. Independently
+    confirms 2.7's arm-3 numbers on a second day.
+    
+    The decisive column is `output`, not the mark count: the missing C mark is what
+    makes 2.8's diff_since_mark return NoOutputSpan for every PowerShell command, so
+    2.7's snippet decision and 2.9b's are one decision. Rejects the either/or framing
+    -- arm2 announces partial instrumentation via its anomaly counter, so state is
+    measurable, not inferred. 2.8 needs no change and stays frozen at ff1d497.
+    
+    Phase 2 decisions now live in docs/p2-open-decisions.md instead of a RESUME
+    section that is superseded daily.
+
+ docs/RESUME-2026-08-05.md                          |  27 +++++-
+ docs/p2-open-decisions.md                          | 102 +++++++++++++++++++++
+ .../2026-08-05-powershell-osc133-rerun.log         |  78 ++++++++++++++++
+ 3 files changed, 202 insertions(+), 5 deletions(-)

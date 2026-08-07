@@ -1,0 +1,120 @@
+{
+  "measured_at_unix": 1786087945,
+  "os_version": "Microsoft Windows [Version 10.0.26200.8875]",
+  "conpty_host": "os-kernel32 (C:\\WINDOWS\\System32\\KERNEL32.DLL)",
+  "load_threads": 28,
+  "rule": "band = max(ceil_to_500ms(max over all runs of max_intra_gap_ms x 3), 10 x HEARTBEAT_MAX_AGE)",
+  "margin": 3.0,
+  "round_to_ms": 500,
+  "floor_in_heartbeats": 10,
+  "heartbeat_max_age_ms": 300,
+  "arms": {
+    "cmd": {
+      "program": "cmd.exe",
+      "args": [],
+      "loaded": false,
+      "asserts": "the default Windows shell; the shortest startup burst in the set",
+      "runs": [
+        {
+          "max_intra_gap_ms": 43,
+          "settle_ms": 133,
+          "output_events": 3,
+          "output_bytes": 245
+        },
+        {
+          "max_intra_gap_ms": 23,
+          "settle_ms": 66,
+          "output_events": 3,
+          "output_bytes": 245
+        },
+        {
+          "max_intra_gap_ms": 27,
+          "settle_ms": 79,
+          "output_events": 3,
+          "output_bytes": 245
+        }
+      ]
+    },
+    "powershell": {
+      "program": "powershell.exe",
+      "args": [],
+      "loaded": false,
+      "asserts": "profile loading, which is where 2.9a measured its 4109 ms outlier",
+      "runs": [
+        {
+          "max_intra_gap_ms": 171,
+          "settle_ms": 340,
+          "output_events": 4,
+          "output_bytes": 264
+        },
+        {
+          "max_intra_gap_ms": 217,
+          "settle_ms": 407,
+          "output_events": 4,
+          "output_bytes": 264
+        },
+        {
+          "max_intra_gap_ms": 236,
+          "settle_ms": 459,
+          "output_events": 4,
+          "output_bytes": 264
+        }
+      ]
+    },
+    "powershell-loaded": {
+      "program": "powershell.exe",
+      "args": [],
+      "loaded": true,
+      "asserts": "D5's deliberately loaded arm: the same startup with every core contended",
+      "runs": [
+        {
+          "max_intra_gap_ms": 1924,
+          "settle_ms": 4012,
+          "output_events": 5,
+          "output_bytes": 250
+        },
+        {
+          "max_intra_gap_ms": 1890,
+          "settle_ms": 4233,
+          "output_events": 5,
+          "output_bytes": 250
+        },
+        {
+          "max_intra_gap_ms": 2489,
+          "settle_ms": 5154,
+          "output_events": 6,
+          "output_bytes": 300
+        }
+      ]
+    },
+    "powershell-noprofile": {
+      "program": "powershell.exe",
+      "args": [
+        "-NoProfile"
+      ],
+      "loaded": false,
+      "asserts": "the same host without profile work, to separate host startup from profile startup",
+      "runs": [
+        {
+          "max_intra_gap_ms": 187,
+          "settle_ms": 348,
+          "output_events": 4,
+          "output_bytes": 264
+        },
+        {
+          "max_intra_gap_ms": 168,
+          "settle_ms": 334,
+          "output_events": 4,
+          "output_bytes": 264
+        },
+        {
+          "max_intra_gap_ms": 165,
+          "settle_ms": 323,
+          "output_events": 4,
+          "output_bytes": 264
+        }
+      ]
+    }
+  },
+  "derived_band_ms": 7500
+}

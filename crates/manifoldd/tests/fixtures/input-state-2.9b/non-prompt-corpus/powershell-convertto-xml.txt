@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Objects>
+  <Object>
+    <Property Name="Name">agent_ovpnconnect</Property>
+    <Property Name="Id">5428</Property>
+    <Property Name="WorkingSet">10616832</Property>
+    <Property Name="CPU">0.15625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">AggregatorHost</Property>
+    <Property Name="Id">11212</Property>
+    <Property Name="WorkingSet">18870272</Property>
+    <Property Name="CPU" />
+  </Object>
+  <Object>
+    <Property Name="Name">AppActions</Property>
+    <Property Name="Id">6992</Property>
+    <Property Name="WorkingSet">50475008</Property>
+    <Property Name="CPU">11.96875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">ApplicationFrameHost</Property>
+    <Property Name="Id">32320</Property>
+    <Property Name="WorkingSet">63229952</Property>
+    <Property Name="CPU">8.734375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">AppProvisioningPlugin</Property>
+    <Property Name="Id">28448</Property>
+    <Property Name="WorkingSet">35033088</Property>
+    <Property Name="CPU" />
+  </Object>
+  <Object>
+    <Property Name="Name">AppVShNotify</Property>
+    <Property Name="Id">48280</Property>
+    <Property Name="WorkingSet">11411456</Property>
+    <Property Name="CPU">0.0625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">AutoHotkey64</Property>
+    <Property Name="Id">11880</Property>
+    <Property Name="WorkingSet">14704640</Property>
+    <Property Name="CPU">68.71875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">bash</Property>
+    <Property Name="Id">6824</Property>
+    <Property Name="WorkingSet">8445952</Property>
+    <Property Name="CPU">0.046875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">bash</Property>
+    <Property Name="Id">32900</Property>
+    <Property Name="WorkingSet">10686464</Property>
+    <Property Name="CPU">0.125</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">bash</Property>
+    <Property Name="Id">38072</Property>
+    <Property Name="WorkingSet">6774784</Property>
+    <Property Name="CPU">0.0625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">BatteryWidgetHost</Property>
+    <Property Name="Id">17220</Property>
+    <Property Name="WorkingSet">56889344</Property>
+    <Property Name="CPU">8.390625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">BioIso</Property>
+    <Property Name="Id">47524</Property>
+    <Property Name="WorkingSet">35287040</Property>
+    <Property Name="CPU" />
+  </Object>
+  <Object>
+    <Property Name="Name">BrightnessControl</Property>
+    <Property Name="Id">3872</Property>
+    <Property Name="WorkingSet">13484032</Property>
+    <Property Name="CPU" />
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">2544</Property>
+    <Property Name="WorkingSet">76636160</Property>
+    <Property Name="CPU">476.0625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">2768</Property>
+    <Property Name="WorkingSet">145158144</Property>
+    <Property Name="CPU">39.890625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">2916</Property>
+    <Property Name="WorkingSet">50806784</Property>
+    <Property Name="CPU">11.671875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">5380</Property>
+    <Property Name="WorkingSet">153444352</Property>
+    <Property Name="CPU">48.921875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">8436</Property>
+    <Property Name="WorkingSet">23199744</Property>
+    <Property Name="CPU">16.3125</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">9612</Property>
+    <Property Name="WorkingSet">74469376</Property>
+    <Property Name="CPU">2.765625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">10356</Property>
+    <Property Name="WorkingSet">86581248</Property>
+    <Property Name="CPU">22.484375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">11000</Property>
+    <Property Name="WorkingSet">118829056</Property>
+    <Property Name="CPU">20.46875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">11740</Property>
+    <Property Name="WorkingSet">67784704</Property>
+    <Property Name="CPU">1.21875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">11824</Property>
+    <Property Name="WorkingSet">137515008</Property>
+    <Property Name="CPU">36.21875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">16900</Property>
+    <Property Name="WorkingSet">177979392</Property>
+    <Property Name="CPU">5.984375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">17772</Property>
+    <Property Name="WorkingSet">139943936</Property>
+    <Property Name="CPU">32.71875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">18460</Property>
+    <Property Name="WorkingSet">346263552</Property>
+    <Property Name="CPU">256.890625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">18532</Property>
+    <Property Name="WorkingSet">480518144</Property>
+    <Property Name="CPU">1924.109375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">20256</Property>
+    <Property Name="WorkingSet">10022912</Property>
+    <Property Name="CPU">1.75</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">20608</Property>
+    <Property Name="WorkingSet">97026048</Property>
+    <Property Name="CPU">8.03125</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">20824</Property>
+    <Property Name="WorkingSet">338345984</Property>
+    <Property Name="CPU">2332.875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">21452</Property>
+    <Property Name="WorkingSet">63913984</Property>
+    <Property Name="CPU">6.359375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">22356</Property>
+    <Property Name="WorkingSet">200871936</Property>
+    <Property Name="CPU">57.109375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">24176</Property>
+    <Property Name="WorkingSet">22265856</Property>
+    <Property Name="CPU">17.8125</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">26172</Property>
+    <Property Name="WorkingSet">105943040</Property>
+    <Property Name="CPU">4.890625</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">33412</Property>
+    <Property Name="WorkingSet">132079616</Property>
+    <Property Name="CPU">108.453125</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">38048</Property>
+    <Property Name="WorkingSet">147726336</Property>
+    <Property Name="CPU">84</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">39448</Property>
+    <Property Name="WorkingSet">107352064</Property>
+    <Property Name="CPU">2.703125</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">39944</Property>
+    <Property Name="WorkingSet">100339712</Property>
+    <Property Name="CPU">2.59375</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">40164</Property>
+    <Property Name="WorkingSet">67899392</Property>
+    <Property Name="CPU">0.921875</Property>
+  </Object>
+  <Object>
+    <Property Name="Name">chrome</Property>
+    <Property Name="Id">41516</Property>
+    <Property Name="WorkingSet">118517760</Property>
+    <Property Name="CPU">5.953125</Property>
+  </Object>
+</Objects>

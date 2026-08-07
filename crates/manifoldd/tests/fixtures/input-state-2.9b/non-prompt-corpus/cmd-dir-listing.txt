@@ -1,0 +1,310 @@
+ Volume in drive C is Windows
+ Volume Serial Number is 06B2-F454
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:57 AM    <DIR>          ..
+08/07/2026  01:56 AM    <DIR>          manifoldd
+08/07/2026  01:56 AM    <DIR>          mfd
+08/07/2026  01:56 AM    <DIR>          mfd-mcp
+08/07/2026  01:56 AM    <DIR>          protocol
+08/07/2026  01:56 AM    <DIR>          shape
+               0 File(s)              0 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM              5084 Cargo.toml
+08/07/2026  02:10 AM    <DIR>          src
+08/07/2026  01:56 AM    <DIR>          tests
+08/07/2026  01:56 AM    <DIR>          testsupport
+               1 File(s)           5084 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\src
+
+08/07/2026  02:10 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM              3664 bounded.rs
+08/07/2026  01:56 AM             12879 cli.rs
+08/07/2026  01:56 AM    <DIR>          diff
+08/07/2026  01:56 AM             19386 diff.rs
+08/07/2026  01:56 AM             15180 faults.rs
+08/07/2026  01:56 AM             40755 input_state.rs
+08/07/2026  01:56 AM              9130 ipc.rs
+08/07/2026  02:10 AM              3592 lib.rs
+08/07/2026  01:56 AM               242 main.rs
+08/07/2026  01:56 AM    <DIR>          osc133
+08/07/2026  01:56 AM             42459 osc133.rs
+08/07/2026  01:56 AM             22786 recorder.rs
+08/07/2026  01:56 AM             52642 registry.rs
+08/07/2026  01:56 AM             16346 server.rs
+08/07/2026  01:56 AM    <DIR>          spawn
+08/07/2026  01:56 AM             32145 vt_grid.rs
+08/07/2026  02:16 AM    <DIR>          wedge_detectors
+              13 File(s)         271206 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\src\diff
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  02:10 AM    <DIR>          ..
+08/07/2026  01:56 AM             20084 tests.rs
+               1 File(s)          20084 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\src\osc133
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  02:10 AM    <DIR>          ..
+08/07/2026  01:56 AM             32209 tests.rs
+               1 File(s)          32209 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\src\spawn
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  02:10 AM    <DIR>          ..
+08/07/2026  01:56 AM             17031 mod.rs
+08/07/2026  01:56 AM    <DIR>          pty
+08/07/2026  01:56 AM              5149 unix.rs
+08/07/2026  01:56 AM             12526 windows.rs
+               3 File(s)          34706 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\src\spawn\pty
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             54964 bridge.rs
+08/07/2026  01:56 AM             19346 mod.rs
+08/07/2026  01:56 AM              2785 unix.rs
+08/07/2026  01:56 AM            100452 windows.rs
+               4 File(s)         177547 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\src\wedge_detectors
+
+08/07/2026  02:16 AM    <DIR>          .
+08/07/2026  02:10 AM    <DIR>          ..
+08/07/2026  02:16 AM             29180 mod.rs
+               1 File(s)          29180 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             24425 daemon_2_3.rs
+08/07/2026  01:56 AM             43314 daemon_2_4.rs
+08/07/2026  02:17 AM    <DIR>          fixtures
+08/07/2026  01:56 AM             80325 input_state_2_9b.rs
+08/07/2026  01:56 AM             25504 osc133_2_7.rs
+08/07/2026  01:56 AM             17763 osc133_powershell_spike.rs
+08/07/2026  01:56 AM             31330 recorder_2_11.rs
+08/07/2026  01:56 AM             28575 vt_grid_2_5.rs
+               7 File(s)         251236 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests\fixtures
+
+08/07/2026  02:17 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM    <DIR>          casts
+08/07/2026  02:17 AM    <DIR>          input-state-2.9b
+08/07/2026  01:56 AM    <DIR>          osc133
+08/07/2026  01:56 AM    <DIR>          vt
+               0 File(s)              0 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests\fixtures\casts
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  02:17 AM    <DIR>          ..
+08/07/2026  01:56 AM               391 .gitattributes
+08/07/2026  01:56 AM               337 .gitignore
+08/07/2026  01:56 AM              1796 cmd-short-session.cast
+08/07/2026  01:56 AM              3378 player-replay.md
+08/07/2026  01:56 AM               902 provenance.md
+08/07/2026  01:56 AM              4575 replay-check.mjs
+               6 File(s)          11379 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests\fixtures\input-state-2.9b
+
+08/07/2026  02:17 AM    <DIR>          .
+08/07/2026  02:17 AM    <DIR>          ..
+08/07/2026  02:19 AM    <DIR>          non-prompt-corpus
+               0 File(s)              0 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests\fixtures\input-state-2.9b\non-prompt-corpus
+
+08/07/2026  02:19 AM    <DIR>          .
+08/07/2026  02:17 AM    <DIR>          ..
+08/07/2026  02:19 AM              2821 cargo-clippy.txt
+08/07/2026  02:17 AM             51670 cargo-test-workspace.txt
+08/07/2026  02:17 AM              9500 cargo-tree.txt
+08/07/2026  02:19 AM                 0 cmd-dir-listing.txt
+08/07/2026  02:19 AM            115437 git-log-stat.txt
+08/07/2026  02:19 AM              8508 powershell-convertto-xml.txt
+               6 File(s)         187936 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests\fixtures\osc133
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  02:17 AM    <DIR>          ..
+08/07/2026  01:56 AM              5604 bash-three-commands.json
+08/07/2026  01:56 AM              7903 powershell-wt-profile.json
+               2 File(s)          13507 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\tests\fixtures\vt
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  02:17 AM    <DIR>          ..
+08/07/2026  01:56 AM              2358 plain-output.json
+08/07/2026  01:56 AM             15369 reflow-conpty.json
+08/07/2026  01:56 AM              2952 resize-epoch.json
+08/07/2026  01:56 AM              3506 sgr-cursor-soup.json
+               4 File(s)          24185 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd\testsupport
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM              3986 test_child.rs
+08/07/2026  01:56 AM              4864 tty_probe.rs
+               2 File(s)           8850 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM              1084 Cargo.toml
+08/07/2026  01:56 AM    <DIR>          spikes
+08/07/2026  01:56 AM    <DIR>          src
+08/07/2026  01:56 AM    <DIR>          tests
+               1 File(s)           1084 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd\spikes
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             29060 parser-eval.md
+               1 File(s)          29060 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd\src
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM    <DIR>          hook
+08/07/2026  01:56 AM             36028 init.rs
+08/07/2026  01:56 AM               284 lib.rs
+08/07/2026  01:56 AM             12061 main.rs
+               3 File(s)          48373 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd\src\hook
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             13330 classify.rs
+08/07/2026  01:56 AM               797 mod.rs
+08/07/2026  01:56 AM             42469 post.rs
+08/07/2026  01:56 AM              3743 pre.rs
+08/07/2026  01:56 AM             17297 profile.rs
+08/07/2026  01:56 AM             24511 prune.rs
+08/07/2026  01:56 AM             12019 store.rs
+               7 File(s)         114166 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd\tests
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             13952 contract.rs
+08/07/2026  01:56 AM              9711 dist_1_8.rs
+08/07/2026  01:56 AM             19926 failopen_1_7.rs
+08/07/2026  01:56 AM    <DIR>          fixtures
+08/07/2026  01:56 AM             28624 init_1_8.rs
+08/07/2026  01:56 AM             10594 no_rewrite_in_l2.rs
+08/07/2026  01:56 AM            106791 pipeline_1_6.rs
+08/07/2026  01:56 AM              7944 post_0_5.rs
+08/07/2026  01:56 AM             22454 profile_1_5.rs
+08/07/2026  01:56 AM             23154 prune_1_7.rs
+08/07/2026  01:56 AM              6312 rewrite_quoting.rs
+08/07/2026  01:56 AM              6391 smoke_0_1.rs
+08/07/2026  01:56 AM             33812 store_1_3.rs
+08/07/2026  01:56 AM             11409 wrinkles.rs
+              13 File(s)         301074 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd\tests\fixtures
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             11001 post-failure-payload-large.json
+08/07/2026  01:56 AM               806 post-failure-payload-small.json
+08/07/2026  01:56 AM               866 post-payload-background.json
+08/07/2026  01:56 AM             31626 post-payload-large.json
+08/07/2026  01:56 AM               807 post-payload-sample.json
+08/07/2026  01:56 AM              1083 post-payload-stderr-only.json
+               6 File(s)          46189 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd-mcp
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM              2484 Cargo.toml
+08/07/2026  01:56 AM             15510 smoke.mjs
+08/07/2026  01:56 AM    <DIR>          src
+               2 File(s)          17994 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd-mcp\src
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM              3243 main.rs
+08/07/2026  01:56 AM             85392 tools.rs
+               2 File(s)          88635 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM               599 Cargo.toml
+08/07/2026  01:56 AM    <DIR>          src
+               1 File(s)            599 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol\src
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             12014 buf.rs
+08/07/2026  01:56 AM             34644 daemon_msg.rs
+08/07/2026  01:56 AM             14831 envelope.rs
+08/07/2026  01:56 AM              1141 lib.rs
+08/07/2026  01:56 AM             18101 redact.rs
+               5 File(s)          80731 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\shape
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM               487 Cargo.toml
+08/07/2026  01:56 AM    <DIR>          src
+               1 File(s)            487 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\shape\src
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             40469 lib.rs
+08/07/2026  01:56 AM             23909 opts.rs
+08/07/2026  01:56 AM    <DIR>          stages
+               2 File(s)          64378 bytes
+
+ Directory of C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\shape\src\stages
+
+08/07/2026  01:56 AM    <DIR>          .
+08/07/2026  01:56 AM    <DIR>          ..
+08/07/2026  01:56 AM             17524 ansi.rs
+08/07/2026  01:56 AM             11390 dedup.rs
+08/07/2026  01:56 AM             46176 detector.rs
+08/07/2026  01:56 AM              1358 mod.rs
+08/07/2026  01:56 AM             18336 monotonic.rs
+08/07/2026  01:56 AM             16243 progress.rs
+08/07/2026  01:56 AM             92900 truncate.rs
+               7 File(s)         203927 bytes
+
+     Total Files Listed:
+             102 File(s)        2063806 bytes
+              86 Dir(s)    526776213504 bytes free

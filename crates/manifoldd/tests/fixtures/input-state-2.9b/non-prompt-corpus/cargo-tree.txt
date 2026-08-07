@@ -1,0 +1,214 @@
+manifoldd v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd)
+├── alacritty_terminal v0.26.0
+│   ├── base64 v0.22.1
+│   ├── bitflags v2.13.1
+│   ├── home v0.5.12
+│   │   └── windows-sys v0.61.2
+│   │       └── windows-link v0.2.1
+│   ├── libc v0.2.189
+│   ├── log v0.4.33
+│   ├── miow v0.6.1
+│   │   └── windows-sys v0.61.2 (*)
+│   ├── parking_lot v0.12.5
+│   │   ├── lock_api v0.4.14
+│   │   │   └── scopeguard v1.2.0
+│   │   └── parking_lot_core v0.9.12
+│   │       ├── cfg-if v1.0.4
+│   │       ├── smallvec v1.15.2
+│   │       └── windows-link v0.2.1
+│   ├── piper v0.2.5
+│   │   ├── atomic-waker v1.1.2
+│   │   ├── fastrand v2.5.0
+│   │   └── futures-io v0.3.33
+│   ├── polling v3.11.0
+│   │   ├── cfg-if v1.0.4
+│   │   ├── concurrent-queue v2.5.0
+│   │   │   └── crossbeam-utils v0.8.22
+│   │   ├── pin-project-lite v0.2.17
+│   │   └── windows-sys v0.61.2 (*)
+│   ├── regex-automata v0.4.16
+│   │   ├── aho-corasick v1.1.4
+│   │   │   └── memchr v2.8.3
+│   │   ├── memchr v2.8.3
+│   │   └── regex-syntax v0.8.11
+│   ├── unicode-width v0.2.2
+│   ├── vte v0.15.0
+│   │   ├── arrayvec v0.7.8
+│   │   ├── bitflags v2.13.1
+│   │   ├── cursor-icon v1.2.0
+│   │   ├── log v0.4.33
+│   │   └── memchr v2.8.3
+│   └── windows-sys v0.59.0
+│       └── windows-targets v0.52.6
+│           └── windows_x86_64_msvc v0.52.6
+├── interprocess v2.4.3
+│   ├── doctest-file v1.1.1 (proc-macro)
+│   ├── recvmsg v1.0.0
+│   ├── widestring v1.2.1
+│   └── windows-sys v0.61.2 (*)
+├── protocol v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol)
+│   ├── regex v1.13.1
+│   │   ├── aho-corasick v1.1.4 (*)
+│   │   ├── memchr v2.8.3
+│   │   ├── regex-automata v0.4.16 (*)
+│   │   └── regex-syntax v0.8.11
+│   ├── serde v1.0.229
+│   │   ├── serde_core v1.0.229
+│   │   └── serde_derive v1.0.229 (proc-macro)
+│   │       ├── proc-macro2 v1.0.107
+│   │       │   └── unicode-ident v1.0.24
+│   │       ├── quote v1.0.47
+│   │       │   └── proc-macro2 v1.0.107 (*)
+│   │       └── syn v3.0.3
+│   │           ├── proc-macro2 v1.0.107 (*)
+│   │           ├── quote v1.0.47 (*)
+│   │           └── unicode-ident v1.0.24
+│   └── serde_json v1.0.151
+│       ├── indexmap v2.14.0
+│       │   ├── equivalent v1.0.2
+│       │   └── hashbrown v0.17.1
+│       ├── itoa v1.0.18
+│       ├── memchr v2.8.3
+│       ├── serde_core v1.0.229
+│       └── zmij v1.0.23
+├── serde v1.0.229 (*)
+├── serde_json v1.0.151 (*)
+└── windows-sys v0.61.2 (*)
+[dev-dependencies]
+└── protocol v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol) (*)
+
+mfd v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd)
+├── protocol v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol) (*)
+├── serde_json v1.0.151 (*)
+└── shape v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\shape)
+    ├── avt v0.15.1
+    │   ├── rgb v0.8.53
+    │   │   └── bytemuck v1.25.2
+    │   └── unicode-width v0.1.14
+    ├── memchr v2.8.3
+    └── vte v0.13.1
+        ├── arrayvec v0.7.8
+        ├── utf8parse v0.2.2
+        └── vte_generate_state_changes v0.1.2 (proc-macro)
+            ├── proc-macro2 v1.0.107 (*)
+            └── quote v1.0.47 (*)
+
+mfd-mcp v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd-mcp)
+├── protocol v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol) (*)
+├── regex v1.13.1 (*)
+├── rmcp v2.2.0
+│   ├── async-trait v0.1.91 (proc-macro)
+│   │   ├── proc-macro2 v1.0.107 (*)
+│   │   ├── quote v1.0.47 (*)
+│   │   └── syn v3.0.3 (*)
+│   ├── chrono v0.4.45
+│   │   ├── num-traits v0.2.19
+│   │   │   [build-dependencies]
+│   │   │   └── autocfg v1.5.1
+│   │   └── serde v1.0.229 (*)
+│   ├── futures v0.3.33
+│   │   ├── futures-channel v0.3.33
+│   │   │   ├── futures-core v0.3.33
+│   │   │   └── futures-sink v0.3.33
+│   │   ├── futures-core v0.3.33
+│   │   ├── futures-executor v0.3.33
+│   │   │   ├── futures-core v0.3.33
+│   │   │   ├── futures-task v0.3.33
+│   │   │   └── futures-util v0.3.33
+│   │   │       ├── futures-channel v0.3.33 (*)
+│   │   │       ├── futures-core v0.3.33
+│   │   │       ├── futures-io v0.3.33
+│   │   │       ├── futures-macro v0.3.33 (proc-macro)
+│   │   │       │   ├── proc-macro2 v1.0.107 (*)
+│   │   │       │   ├── quote v1.0.47 (*)
+│   │   │       │   └── syn v2.0.119
+│   │   │       │       ├── proc-macro2 v1.0.107 (*)
+│   │   │       │       ├── quote v1.0.47 (*)
+│   │   │       │       └── unicode-ident v1.0.24
+│   │   │       ├── futures-sink v0.3.33
+│   │   │       ├── futures-task v0.3.33
+│   │   │       ├── memchr v2.8.3
+│   │   │       ├── pin-project-lite v0.2.17
+│   │   │       └── slab v0.4.12
+│   │   ├── futures-io v0.3.33
+│   │   ├── futures-sink v0.3.33
+│   │   ├── futures-task v0.3.33
+│   │   └── futures-util v0.3.33 (*)
+│   ├── pastey v0.2.3 (proc-macro)
+│   ├── pin-project-lite v0.2.17
+│   ├── rmcp-macros v2.2.0 (proc-macro)
+│   │   ├── darling v0.23.0
+│   │   │   ├── darling_core v0.23.0
+│   │   │   │   ├── ident_case v1.0.1
+│   │   │   │   ├── proc-macro2 v1.0.107 (*)
+│   │   │   │   ├── quote v1.0.47 (*)
+│   │   │   │   ├── strsim v0.11.1
+│   │   │   │   └── syn v2.0.119 (*)
+│   │   │   └── darling_macro v0.23.0 (proc-macro)
+│   │   │       ├── darling_core v0.23.0 (*)
+│   │   │       ├── quote v1.0.47 (*)
+│   │   │       └── syn v2.0.119 (*)
+│   │   ├── proc-macro2 v1.0.107 (*)
+│   │   ├── quote v1.0.47 (*)
+│   │   ├── serde_json v1.0.151
+│   │   │   ├── itoa v1.0.18
+│   │   │   ├── memchr v2.8.3
+│   │   │   ├── serde_core v1.0.229
+│   │   │   └── zmij v1.0.23
+│   │   └── syn v2.0.119 (*)
+│   ├── schemars v1.2.1
+│   │   ├── chrono v0.4.45 (*)
+│   │   ├── dyn-clone v1.0.20
+│   │   ├── ref-cast v1.0.26
+│   │   │   └── ref-cast-impl v1.0.26 (proc-macro)
+│   │   │       ├── proc-macro2 v1.0.107 (*)
+│   │   │       ├── quote v1.0.47 (*)
+│   │   │       └── syn v3.0.3 (*)
+│   │   ├── schemars_derive v1.2.1 (proc-macro)
+│   │   │   ├── proc-macro2 v1.0.107 (*)
+│   │   │   ├── quote v1.0.47 (*)
+│   │   │   ├── serde_derive_internals v0.29.1
+│   │   │   │   ├── proc-macro2 v1.0.107 (*)
+│   │   │   │   ├── quote v1.0.47 (*)
+│   │   │   │   └── syn v2.0.119 (*)
+│   │   │   └── syn v2.0.119 (*)
+│   │   ├── serde v1.0.229 (*)
+│   │   └── serde_json v1.0.151 (*)
+│   ├── serde v1.0.229 (*)
+│   ├── serde_json v1.0.151 (*)
+│   ├── thiserror v2.0.19
+│   │   └── thiserror-impl v2.0.19 (proc-macro)
+│   │       ├── proc-macro2 v1.0.107 (*)
+│   │       ├── quote v1.0.47 (*)
+│   │       └── syn v3.0.3 (*)
+│   ├── tokio v1.53.1
+│   │   ├── bytes v1.12.1
+│   │   ├── pin-project-lite v0.2.17
+│   │   └── tokio-macros v2.7.1 (proc-macro)
+│   │       ├── proc-macro2 v1.0.107 (*)
+│   │       ├── quote v1.0.47 (*)
+│   │       └── syn v2.0.119 (*)
+│   ├── tokio-util v0.7.19
+│   │   ├── bytes v1.12.1
+│   │   ├── futures-core v0.3.33
+│   │   ├── futures-sink v0.3.33
+│   │   ├── pin-project-lite v0.2.17
+│   │   └── tokio v1.53.1 (*)
+│   └── tracing v0.1.44
+│       ├── pin-project-lite v0.2.17
+│       ├── tracing-attributes v0.1.31 (proc-macro)
+│       │   ├── proc-macro2 v1.0.107 (*)
+│       │   ├── quote v1.0.47 (*)
+│       │   └── syn v2.0.119 (*)
+│       └── tracing-core v0.1.36
+│           └── once_cell v1.21.4
+├── schemars v1.2.1 (*)
+├── serde v1.0.229 (*)
+├── serde_json v1.0.151 (*)
+└── tokio v1.53.1 (*)
+[dev-dependencies]
+└── mfd v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd) (*)
+
+protocol v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol) (*)
+
+shape v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\shape) (*)

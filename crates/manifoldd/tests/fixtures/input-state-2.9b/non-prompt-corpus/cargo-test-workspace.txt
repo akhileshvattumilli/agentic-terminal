@@ -1,0 +1,852 @@
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.47
+   Compiling memchr v2.8.3
+   Compiling serde_core v1.0.229
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.229
+   Compiling itoa v1.0.18
+   Compiling hashbrown v0.17.1
+   Compiling serde_json v1.0.151
+   Compiling equivalent v1.0.2
+   Compiling regex-syntax v0.8.11
+   Compiling arrayvec v0.7.8
+   Compiling pin-project-lite v0.2.17
+   Compiling windows-link v0.2.1
+   Compiling bytemuck v1.25.2
+   Compiling futures-io v0.3.33
+   Compiling utf8parse v0.2.2
+   Compiling unicode-width v0.1.14
+   Compiling aho-corasick v1.1.4
+   Compiling indexmap v2.14.0
+   Compiling rgb v0.8.53
+   Compiling windows-sys v0.61.2
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling crossbeam-utils v0.8.22
+   Compiling parking_lot_core v0.9.12
+   Compiling cfg-if v1.0.4
+   Compiling libc v0.2.189
+   Compiling smallvec v1.15.2
+   Compiling scopeguard v1.2.0
+   Compiling avt v0.15.1
+   Compiling lock_api v0.4.14
+   Compiling fastrand v2.5.0
+   Compiling log v0.4.33
+   Compiling atomic-waker v1.1.2
+   Compiling regex-automata v0.4.16
+   Compiling windows-targets v0.52.6
+   Compiling cursor-icon v1.2.0
+   Compiling bitflags v2.13.1
+   Compiling concurrent-queue v2.5.0
+   Compiling parking_lot v0.12.5
+   Compiling windows-sys v0.59.0
+   Compiling piper v0.2.5
+   Compiling syn v3.0.3
+   Compiling syn v2.0.119
+   Compiling vte_generate_state_changes v0.1.2
+   Compiling vte v0.15.0
+   Compiling widestring v1.2.1
+   Compiling recvmsg v1.0.0
+   Compiling base64 v0.22.1
+   Compiling unicode-width v0.2.2
+   Compiling vte v0.13.1
+   Compiling doctest-file v1.1.1
+   Compiling futures-sink v0.3.33
+   Compiling futures-core v0.3.33
+   Compiling autocfg v1.5.1
+   Compiling ident_case v1.0.1
+   Compiling miow v0.6.1
+   Compiling home v0.5.12
+   Compiling polling v3.11.0
+   Compiling shape v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\shape)
+   Compiling num-traits v0.2.19
+   Compiling strsim v0.11.1
+   Compiling futures-channel v0.3.33
+   Compiling interprocess v2.4.3
+   Compiling futures-task v0.3.33
+   Compiling regex v1.13.1
+   Compiling alacritty_terminal v0.26.0
+   Compiling slab v0.4.12
+   Compiling ref-cast v1.0.26
+   Compiling bytes v1.12.1
+   Compiling thiserror v2.0.19
+   Compiling darling_core v0.23.0
+   Compiling serde_derive_internals v0.29.1
+   Compiling once_cell v1.21.4
+   Compiling dyn-clone v1.0.20
+   Compiling tracing-core v0.1.36
+   Compiling rmcp v2.2.0
+   Compiling pastey v0.2.3
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.26
+   Compiling thiserror-impl v2.0.19
+   Compiling async-trait v0.1.91
+   Compiling futures-macro v0.3.33
+   Compiling tokio-macros v2.7.1
+   Compiling tracing-attributes v0.1.31
+   Compiling schemars_derive v1.2.1
+   Compiling darling_macro v0.23.0
+   Compiling tokio v1.53.1
+   Compiling futures-util v0.3.33
+   Compiling darling v0.23.0
+   Compiling rmcp-macros v2.2.0
+   Compiling tracing v0.1.44
+   Compiling protocol v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\protocol)
+   Compiling chrono v0.4.45
+   Compiling futures-executor v0.3.33
+   Compiling schemars v1.2.1
+   Compiling mfd v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd)
+   Compiling manifoldd v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\manifoldd)
+   Compiling tokio-util v0.7.19
+   Compiling futures v0.3.33
+   Compiling mfd-mcp v0.0.1 (C:\Users\AUser\agentic-terminal-p1-29b-r2\crates\mfd-mcp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 39.09s
+     Running unittests src\lib.rs (C:/t/i29b/tgt\debug\deps\manifoldd-7d23ab280fe2650e.exe)
+
+running 109 tests
+test diff::tests::a_non_empty_region_no_event_ever_reached_is_still_mark_not_reached ... ok
+test diff::tests::an_empty_region_the_stream_never_reached_is_still_mark_not_reached ... ok
+test bounded::tests::returns_the_value_when_it_finishes_in_time ... ok
+test diff::tests::a_mark_past_the_true_command_start_produces_a_visibly_wrong_before_snapshot ... ok
+test diff::tests::a_mark_splitting_a_multi_byte_glyph_reassembles_it_across_the_cut ... ok
+test diff::tests::a_mark_inside_an_escape_sequence_reassembles_it_and_renders_no_escape_bytes ... ok
+test bounded::tests::a_panicking_call_is_a_timeout_not_a_propagated_panic ... ok
+test diff::tests::a_resize_inside_the_region_does_not_panic_and_changed_rows_covers_the_longer_viewport ... ok
+test diff::tests::a_reached_empty_region_is_applied_no_matter_how_the_stream_is_chunked ... ok
+test diff::tests::a_reached_empty_region_is_applied_even_when_no_event_ever_carried_a_byte ... ok
+test diff::tests::an_inverted_span_is_named_rather_than_normalised_into_a_zero_width_applied ... ok
+test diff::tests::applied_diffs_exactly_the_declared_region_and_nothing_past_end ... ok
+test diff::tests::contains_repaint_carries_the_envelopes_flag_through_unchanged ... ok
+test diff::tests::empty_region_is_applied_with_no_change_not_absent ... ok
+test diff::tests::mark_and_end_can_fall_on_either_side_of_a_chunk_boundary ... ok
+test diff::tests::mark_not_reached_when_the_stream_ends_before_it ... ok
+test diff::tests::no_output_span_is_explicit_not_an_empty_diff ... ok
+test diff::tests::partial_when_the_stream_ends_between_mark_and_end ... ok
+test ipc::tests::the_endpoint_is_never_a_tcp_address ... ok
+test ipc::tests::the_tag_is_stable_and_separates_homes ... ok
+test osc133::tests::a_133_payload_with_no_kind_is_malformed ... ok
+test osc133::tests::a_b_or_c_arriving_in_a_phase_that_cannot_accept_it_is_reported_and_not_applied ... ok
+test osc133::tests::a_b_without_an_a_still_captures_the_command ... ok
+test osc133::tests::a_c1_osc_introducer_is_text_not_a_mark ... ok
+test osc133::tests::a_c_directly_after_an_a_closes_the_prompt_and_leaves_the_command_unmarked ... ok
+test osc133::tests::a_d_that_closes_an_envelope_which_never_executed_says_so_and_still_emits_it ... ok
+test osc133::tests::a_d_with_no_open_envelope_is_an_orphan_and_produces_no_envelope ... ok
+test osc133::tests::a_nested_a_abandons_the_open_envelope_with_a_reason_naming_the_phase_it_died_in ... ok
+test osc133::tests::a_resize_marks_the_envelope_it_interrupts_and_does_not_move_the_offsets ... ok
+test osc133::tests::a_secondary_prompt_continues_the_command_instead_of_starting_a_new_one ... ok
+test osc133::tests::a_shell_with_no_integration_is_distinguishable_from_a_scanner_that_never_ran ... ok
+test osc133::tests::an_abandoned_executing_envelope_keeps_the_output_it_did_produce ... ok
+test osc133::tests::a_sequence_split_at_any_offset_scans_identically_to_one_that_arrived_whole ... ok
+test osc133::tests::an_empty_exit_field_is_unparsable_and_not_silently_the_abort_form ... ok
+test osc133::tests::an_envelope_that_never_closes_is_readable_while_it_is_still_open ... ok
+test osc133::tests::an_osc_still_open_when_the_stream_ends_is_reported_rather_than_forgotten ... ok
+test osc133::tests::an_unknown_133_kind_is_reported_and_changes_nothing ... ok
+test osc133::tests::an_oversized_osc_is_bounded_reported_and_does_not_break_the_next_sequence ... ok
+test osc133::tests::an_unterminated_osc_is_reported_and_the_next_sequence_still_parses ... ok
+test osc133::tests::anomaly_text_is_truncated_on_a_character_boundary ... ok
+test osc133::tests::apply_and_feed_agree_on_the_same_bytes ... ok
+test osc133::tests::both_terminators_produce_the_same_envelope ... ok
+test osc133::tests::can_and_sub_cancel_an_osc_the_way_escape_does ... ok
+test osc133::tests::end_of_stream_emits_the_open_envelope_rather_than_dropping_it ... ok
+test osc133::tests::one_byte_at_a_time_scans_identically ... ok
+test osc133::tests::output_interleaved_between_every_mark_does_not_disturb_the_envelope ... ok
+test osc133::tests::spans_are_the_content_between_the_marks_and_exclude_the_marks_themselves ... ok
+test osc133::tests::a_sequence_split_at_every_pair_of_offsets_scans_identically ... ok
+test osc133::tests::succeeded_never_guesses ... ok
+test osc133::tests::the_anomaly_queue_drops_the_oldest_and_counts_it ... ok
+test osc133::tests::the_four_exit_status_shapes_are_distinguished ... ok
+test osc133::tests::the_spans_slice_the_original_stream_back_into_prompt_command_and_output ... ok
+test osc133::tests::the_envelope_queue_drops_the_oldest_and_counts_it ... ok
+test recorder::tests::a_character_split_across_two_chunks_is_recorded_once_intact ... ok
+test recorder::tests::a_chunk_that_is_only_a_partial_character_writes_no_event ... ok
+test recorder::tests::a_clock_that_goes_backwards_is_clamped_and_counted ... ok
+test recorder::tests::a_marker_carries_its_label_and_an_empty_label_is_valid ... ok
+test recorder::tests::a_resize_is_recorded_as_cols_x_rows ... ok
+test osc133::tests::an_unterminated_osc_cannot_grow_without_bound ... ok
+test recorder::tests::a_truncated_character_at_end_of_stream_is_flushed_by_finish ... ok
+test recorder::tests::control_bytes_are_json_escaped ... ok
+test recorder::tests::error_diffusion_carries_the_rounding_error_into_the_next_interval ... ok
+test recorder::tests::genuinely_invalid_bytes_become_replacement_characters_and_do_not_panic ... ok
+test recorder::tests::intervals_are_deltas_from_the_previous_event_not_absolute_times ... ok
+test recorder::tests::the_header_is_the_first_line_and_declares_version_3 ... ok
+test recorder::tests::error_diffusion_does_not_drift_over_a_thousand_sub_millisecond_events ... ok
+test registry::tests::a_cooperative_session_tears_down_gracefully_and_is_still_force_killed ... ok
+test registry::tests::state_records_a_self_exit_differently_from_a_termination ... ok
+test server::tests::a_daemon_that_could_not_bind_conpty_says_what_failed_and_what_still_works ... ok
+test registry::tests::kill_skips_the_grace_window_entirely ... ok
+test registry::tests::ids_are_never_reused_and_exited_sessions_are_retained ... ok
+test registry::tests::force_kill_runs_before_release_on_every_path_because_a_live_console_stalls_release ... ok
+test registry::tests::drain_reports_every_session ... ok
+test registry::tests::tearing_down_an_already_exited_session_still_reaps_the_tree ... ok
+test spawn::pty::bridge::tests::a_failing_pty_resize_moves_neither_side ... ok
+test spawn::pty::bridge::tests::a_needle_straddling_the_taps_internal_slices_is_found ... ok
+test spawn::pty::bridge::tests::degenerate_sizes_are_clamped_before_they_reach_the_pty ... ok
+test spawn::pty::bridge::tests::a_query_split_across_two_reads_is_still_answered ... ok
+test spawn::pty::bridge::tests::closing_the_publisher_does_not_wait_for_a_thread_holding_the_sequencer ... ok
+test spawn::pty::bridge::tests::subscribers_copy_the_stream_rather_than_stealing_from_it ... ok
+test spawn::pty::bridge::tests::a_dsr_reply_that_cannot_be_queued_is_dropped_and_counted_not_waited_on ... ok
+test spawn::pty::bridge::tests::the_dsr_query_is_answered_from_the_daemons_own_write_path ... ok
+test spawn::pty::bridge::tests::a_subscriber_that_never_reads_is_dropped_from_with_a_count_not_stalled_over ... ok
+test spawn::pty::bridge::tests::writing_after_shutdown_is_an_error_not_a_silent_success ... ok
+test spawn::pty::bridge::tests::the_tap_counts_what_it_drops ... ok
+test spawn::pty::tests::a_command_line_joins_program_and_arguments ... ok
+test spawn::pty::tests::arguments_are_quoted_the_way_commandlinetoargvw_parses_them ... ok
+test vt_grid::tests::a_csi_split_across_two_events_is_still_one_sequence ... ok
+test vt_grid::tests::a_degenerate_size_is_clamped_rather_than_panicking ... ok
+test vt_grid::tests::a_fresh_grid_reports_a_read_zero_rather_than_no_report ... ok
+test vt_grid::tests::a_lag_is_monotonic_and_never_healed_by_later_events ... ok
+test vt_grid::tests::damage_is_reported_once_and_reset ... ok
+test vt_grid::tests::output_that_was_in_flight_at_the_resize_is_tolerated ... ok
+test vt_grid::tests::the_dsr_reply_is_the_real_cursor_and_is_one_based ... ok
+test vt_grid::tests::the_grid_resizes_between_events_and_not_around_them ... ok
+test vt_grid::tests::the_resize_marker_moves_the_grid_and_records_its_epoch ... ok
+test registry::tests::bounding_the_force_kill_did_not_flatten_the_graceful_forced_distinction ... ok
+test registry::tests::a_session_that_ignores_the_stop_request_is_forced ... ok
+test server::tests::the_plain_spawner_still_works_on_a_daemon_with_no_conpty_host ... ok
+test spawn::pty::bridge::tests::shutdown_returns_while_the_writer_is_wedged_and_the_write_queue_is_full ... ok
+test spawn::pty::platform::tests::release_returns_on_a_wedged_session_because_of_the_order_it_uses ... ok
+test spawn::pty::bridge::tests::the_consumer_exits_after_shutdown_so_a_torn_down_session_leaks_no_threads ... ok
+test bounded::tests::gives_up_on_a_call_that_never_returns ... ok
+test spawn::pty::bridge::tests::suppressing_the_reply_leaves_the_query_unanswered ... ok
+test spawn::pty::bridge::tests::a_resize_marker_lands_in_the_stream_in_order ... ok
+test registry::tests::a_request_stop_that_never_returns_does_not_strand_the_session ... ok
+test registry::tests::a_release_that_never_returns_does_not_hang_teardown ... ok
+test registry::tests::a_session_that_ignores_even_the_kill_is_abandoned_not_waited_out ... ok
+test registry::tests::a_force_kill_that_never_returns_does_not_strand_the_session_on_either_path ... ok
+
+test result: ok. 109 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.14s
+
+     Running unittests src\main.rs (C:/t/i29b/tgt\debug\deps\manifoldd-2141cffefc65ca65.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests testsupport\test_child.rs (C:/t/i29b/tgt\debug\deps\manifoldd_test_child-802c9223c17f6111.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests testsupport\tty_probe.rs (C:/t/i29b/tgt\debug\deps\manifoldd_tty_probe-32ea2e776cce41f3.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\daemon_2_3.rs (C:/t/i29b/tgt\debug\deps\daemon_2_3-78e27d1ebd9db4cc.exe)
+
+running 10 tests
+test status_is_nonzero_and_explains_itself_when_no_daemon_is_running ... ok
+test a_client_speaking_the_wrong_protocol_version_is_told_so ... ok
+test a_malformed_frame_is_answered_with_bad_request_and_ends_that_connection_only ... ok
+test a_connect_per_request_client_is_a_first_class_client ... ok
+test killing_an_unknown_session_is_an_error_not_a_crash ... ok
+test status_is_zero_against_a_fresh_daemon_and_the_daemon_persists ... ok
+test a_cooperative_session_is_drained_gracefully_rather_than_forced ... ok
+test kill_force_terminates_a_wedged_child_in_under_two_seconds ... ok
+test stop_drains_every_session_and_leaves_no_orphan ... ok
+test the_process_tree_check_can_see_a_process_it_should ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.98s
+
+     Running tests\daemon_2_4.rs (C:/t/i29b/tgt\debug\deps\daemon_2_4-92adcd4f8e97a529.exe)
+
+running 20 tests
+test a_module_that_is_not_a_conpty_implementation_is_refused ... ok
+test a_relative_sideload_path_is_refused_rather_than_searched_for ... ok
+test a_sideloaded_host_is_pinned_when_it_is_asked_for_and_reported_as_such ... ok
+test the_pinned_host_is_the_os_implementation_not_whatever_the_search_path_finds ... ok
+test the_substitution_hazard_is_live_on_this_machine ... ok
+test a_degenerate_resize_is_clamped_rather_than_handed_to_conpty ... ok
+test size_without_pty_is_a_usage_error_rather_than_a_silently_ignored_flag ... ok
+test a_default_session_reaches_a_prompt_with_no_cursor_position_handshake_at_all ... ok
+test resizing_moves_the_pty_and_the_recorded_size_together_and_the_child_sees_it ... ok
+test cmd_echoes_a_command_back_through_the_pty ... ok
+test session_create_pty_through_the_daemon_runs_a_real_shell_and_names_its_host ... ok
+test with_inherit_cursor_the_handshake_returns_and_the_daemon_answers_it ... ok
+test a_write_into_an_exited_session_is_an_error_even_though_conpty_would_accept_it ... ok
+test the_child_sees_the_new_size_after_a_resize ... ok
+test the_same_program_sees_a_console_under_the_pty_spawner_and_not_under_the_plain_one ... ok
+test powershell_echoes_a_command_back_through_the_pty ... ok
+test killing_a_wedged_pty_session_takes_under_two_seconds ... ok
+test a_pty_session_that_reads_its_input_is_drained_gracefully_not_force_killed ... ok
+test a_pty_session_leaves_no_orphan_including_its_console_host ... ok
+test without_the_dsr_reply_the_shell_wedges_and_teardown_still_leaves_nothing_behind ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 25.55s
+
+     Running tests\input_state_2_9b.rs (C:/t/i29b/tgt\debug\deps\input_state_2_9b-7015166868aaf0a4.exe)
+
+running 19 tests
+test a_closed_stream_is_reported_as_closed_rather_than_as_a_quiet_session ... ok
+test both_halves_of_the_at_prompt_group_are_reached_separately ... ok
+test a_child_that_has_gone_is_not_a_session_waiting_for_input ... ok
+test an_uninstrumented_shell_is_measured_and_not_inferred_from_silence ... ok
+test an_instrumented_shell_at_its_first_prompt_is_pending_rather_than_partial ... ok
+test a_hole_in_our_own_view_blocks_an_instrumentation_reading ... ok
+test the_untrimmed_row_is_column_space_where_screen_is_character_space ... ok
+test session::a_pipe_exec_session_has_no_assembly_and_that_is_not_a_degradation ... ok
+test session::a_live_registry_session_owns_the_assembly_and_observes_its_real_child ... ok
+test a_shell_with_marks_but_no_command_mark_reads_partial_even_with_more_marks_than_a_full_one ... ok
+test a_hole_cannot_retract_an_observed_command_mark ... ok
+test the_assembly_observes_the_session_and_reports_it_as_a_read_number ... ok
+test session::teardown_stops_the_assembly_and_the_pump_reports_that_it_exited ... ok
+test session::an_uninstrumented_powershell_session_reads_uninstrumented_not_unknown ... ok
+test session::a_pty_session_is_never_reachable_before_its_assembly_is_attached ... ok
+test the_module_refuses_a_verdict_when_its_own_reader_is_dead ... ok
+test stopping_the_assembly_is_bounded_idempotent_and_positively_reported ... ok
+test a_quiet_session_keeps_its_verdict_because_the_heartbeat_does_not_need_traffic ... ok
+test session::dropping_a_spawned_session_before_it_is_registered_leaves_no_process ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.35s
+
+     Running tests\osc133_2_7.rs (C:/t/i29b/tgt\debug\deps\osc133_2_7-6b494e6439ad1360.exe)
+
+running 8 tests
+test captured_provenance_missing_host_fails_to_load - should panic ... ok
+test blank_provenance_note_fails_the_check - should panic ... ok
+test unknown_provenance_kind_panics - should panic ... ok
+test the_committed_spans_reconstruct_the_session_transcript ... ok
+test the_captured_powershell_session_yields_the_same_three_envelopes_without_any_c ... ok
+test three_bash_commands_yield_three_bounded_envelopes_with_correct_exit_codes ... ok
+test the_acceptance_holds_at_every_chunk_boundary ... ok
+test the_captured_powershell_session_holds_at_every_chunk_boundary ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests\osc133_powershell_spike.rs (C:/t/i29b/tgt\debug\deps\osc133_powershell_spike-63fb73a2ea7a7822.exe)
+
+running 3 tests
+test arm1_bare_powershell_emits_no_osc133 ... ignored, spike: spawns a real powershell.exe; run with --ignored --nocapture
+test arm2_the_documented_wt_profile_emits_a_b_and_d_but_never_c ... ignored, spike: spawns a real powershell.exe; run with --ignored --nocapture
+test arm3_a_psreadline_enter_handler_supplies_the_missing_c ... ignored, spike: spawns a real powershell.exe; run with --ignored --nocapture
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\recorder_2_11.rs (C:/t/i29b/tgt\debug\deps\recorder_2_11-2118450f59863311.exe)
+
+running 6 tests
+test regenerate_the_sample_cast ... ignored, spawns a real ConPTY session and rewrites the committed fixture
+test the_smallest_possible_recording_is_a_header_and_nothing_else ... ok
+test the_validator_accepts_a_cast_built_straight_from_the_spec_example ... ok
+test a_recording_validates_against_the_v3_schema ... ok
+test the_validator_rejects_each_way_a_cast_can_be_malformed ... ok
+test the_committed_sample_cast_is_a_valid_v3_recording ... ok
+
+test result: ok. 5 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\vt_grid_2_5.rs (C:/t/i29b/tgt\debug\deps\vt_grid_2_5-b259f945a41baf22.exe)
+
+running 11 tests
+test every_committed_fixture_is_covered_by_a_test ... ok
+test fixture_plain_output ... ok
+test fixture_sgr_cursor_soup ... ok
+test fixture_resize_epoch ... ok
+test fixture_reflow_conpty ... ok
+test nothing_in_the_daemon_uses_alacrittys_own_pty_module ... ok
+test a_degenerate_size_is_clamped_on_the_real_attach_path_too ... ok
+test a_starved_subscriber_surfaces_a_counted_hole_instead_of_rendering_silently ... ok
+test a_grid_stops_its_pump_and_does_not_outlive_the_session ... ok
+test the_healthy_path_reports_a_read_zero_and_the_grid_really_did_receive_the_events ... ok
+test a_lagged_grid_stays_lagged_when_the_session_goes_quiet ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running unittests src\lib.rs (C:/t/i29b/tgt\debug\deps\mfd-10010e5dd0ed4451.exe)
+
+running 16 tests
+test hook::store::tests::under_the_cap_is_untouched ... ok
+test init::tests::a_registration_from_a_moved_binary_is_still_recognized_as_ours ... ok
+test init::tests::every_if_is_a_single_rule_string ... ok
+test init::tests::the_allowlist_is_exactly_the_four_measured_prefixes ... ok
+test init::tests::the_command_path_uses_forward_slashes_and_quotes_only_when_it_must ... ok
+test init::tests::stripping_the_only_hooks_removes_the_containers_too ... ok
+test init::tests::merging_twice_yields_exactly_one_registration ... ok
+test init::tests::merging_preserves_a_users_own_hooks_and_stripping_gives_them_back ... ok
+test init::tests::the_failure_hook_ships_without_a_predicate ... ok
+test init::tests::the_if_predicate_is_on_the_hook_entry_and_never_on_the_matcher_group ... ok
+test hook::store::tests::over_the_cap_is_tail_truncated_with_a_marker ... ok
+test init::tests::an_unparseable_settings_file_is_refused_rather_than_overwritten ... ok
+test init::tests::mcp_state_distinguishes_absent_current_and_stale ... ok
+test hook::store::tests::the_cap_does_not_split_a_utf8_code_point ... ok
+test hook::prune::tests::an_uncommitted_directory_is_skipped_not_evicted ... ok
+test hook::prune::tests::the_floor_is_never_breached ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running unittests src\main.rs (C:/t/i29b/tgt\debug\deps\mfd-911fa4cdf2965352.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\contract.rs (C:/t/i29b/tgt\debug\deps\contract-a1c03c15e75ad8a1.exe)
+
+running 9 tests
+test an_unrecognized_error_first_line_yields_no_exit_code ... ok
+test p1_stderr_is_folded_into_stdout ... ok
+test p3_background_launch_has_empty_output_and_a_task_id ... ok
+test p1_large_output_is_clamped_and_separately_persisted ... ok
+test duration_ms_is_tool_scoped_not_child_runtime ... ok
+test p5_success_payloads_carry_no_exit_field_because_the_event_implies_zero ... ok
+test every_fixture_carries_the_required_field_set ... ok
+test p7_failure_payload_carries_error_with_a_parseable_exit_code ... ok
+test p7_failure_error_carries_combined_output_and_is_elided_when_large ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\dist_1_8.rs (C:/t/i29b/tgt\debug\deps\dist_1_8-1d2dadd4ece8742d.exe)
+
+running 5 tests
+test the_dist_config_emits_all_three_installers ... ok
+test the_dist_config_ships_both_binaries ... ok
+test the_npm_wrapper_ships_both_binaries_by_both_routes ... ok
+test the_postinstall_fallback_verifies_what_it_downloads ... ok
+test the_postinstall_fallback_actually_refuses_a_tampered_archive ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.90s
+
+     Running tests\failopen_1_7.rs (C:/t/i29b/tgt\debug\deps\failopen_1_7-42bbd0eee79094c3.exe)
+
+running 7 tests
+test non_utf8_output_is_stored_byte_identically_and_does_not_crash ... ok
+test the_kill_switch_suppresses_the_failure_record_too ... ok
+test an_unwritable_store_root_shapes_nothing ... ok
+test an_unwritable_buffer_file_shapes_nothing ... ok
+test the_kill_switch_shapes_nothing_and_stores_nothing ... ok
+test malformed_payloads_pass_through_without_guessing ... ok
+test a_backtracking_bomb_completes_and_still_shapes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests\init_1_8.rs (C:/t/i29b/tgt\debug\deps\init_1_8-778b77dc2f5b09a0.exe)
+
+running 20 tests
+test init_never_writes_project_local_config ... ok
+test init_registers_both_events_with_the_ruled_asymmetry ... ok
+test the_registered_command_has_no_backslashes ... ok
+test a_users_non_empty_bash_group_is_still_adopted ... ok
+test uninstall_does_not_reformat_a_differently_indented_file ... ok
+test uninstall_does_not_delete_a_file_whose_only_content_is_the_users_empty_arrays ... ok
+test uninstall_does_not_delete_an_empty_settings_file_it_did_not_create ... ok
+test uninstall_leaves_an_empty_hooks_object_alone ... ok
+test uninstall_leaves_a_users_empty_post_tool_use_array_alone ... ok
+test uninstall_removes_a_registration_from_a_moved_binary ... ok
+test a_users_empty_bash_group_survives_a_round_trip ... ok
+test init_run_twice_leaves_exactly_one_registration ... ok
+test a_file_holding_only_an_empty_bash_group_survives_a_round_trip ... ok
+test init_preserves_a_users_empty_arrays_and_uninstall_gives_the_file_back ... ok
+test uninstall_removes_only_the_matcher_group_it_emptied ... ok
+test init_refuses_a_settings_file_whose_hook_keys_are_the_wrong_type ... ok
+test uninstall_without_an_install_touches_nothing ... ok
+test uninstall_leaves_the_buffer_store_alone_and_prints_the_path ... ok
+test uninstall_removes_a_settings_file_it_created ... ok
+test uninstall_reverts_a_populated_settings_file_byte_for_byte ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+     Running tests\no_rewrite_in_l2.rs (C:/t/i29b/tgt\debug\deps\no_rewrite_in_l2-364c6a6a13073505.exe)
+
+running 6 tests
+test strip_comments_is_string_literal_aware ... ok
+test the_classify_call_check_does_not_fire_on_similarly_named_functions ... ok
+test the_archive_exclusion_is_anchored_to_the_archive_directory ... ok
+test the_archived_classifier_still_exists ... ok
+test profile_imports_only_the_tokenizing_half_of_the_classifier ... ok
+test the_shipped_l2_path_never_constructs_a_rewrite ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests\pipeline_1_6.rs (C:/t/i29b/tgt\debug\deps\pipeline_1_6-895554c333490098.exe)
+
+running 26 tests
+test every_fixture_profile_matches_the_real_classifier ... ok
+test each_marker_carries_a_fact_that_appears_exactly_once ... ok
+test every_markers_json_line_count_matches_its_capture ... ok
+test the_control_still_matches_task1s_construction ... ok
+test the_decline_reason_vocabulary_still_matches_what_the_harness_hardcodes ... ok
+test a_zero_width_space_forgery_is_left_bare_while_real_markers_are_stamped ... ok
+test the_generic_profile_still_matches_what_the_harness_hardcodes ... ok
+test a_payload_cannot_forge_a_manifold_marker ... ok
+test the_profile_table_still_matches_what_the_harness_hardcodes ... ok
+test the_reserve_band_probe_is_still_in_the_reserve_band ... ok
+test each_refusal_is_load_bearing::a_reply_that_stays_over_budget_is_refused ... ok
+test the_workspace_fixtures_sit_in_the_only_band_that_yields_shipping_path_evidence ... ok
+test truncates_min_lines_still_matches_what_the_harness_hardcodes ... ok
+test each_refusal_is_load_bearing::a_reply_that_would_grow_a_small_payload_is_refused ... ok
+test bytes_shaped_is_exactly_what_the_model_receives ... ok
+test every_marker_manifold_emits_names_the_buffer ... ok
+test an_unrecognized_command_still_shapes_under_generic ... ok
+test small_output_is_silent_passthrough ... ok
+test redaction_growth_cannot_push_the_reply_past_the_budget ... ok
+test one_ansi_code_cannot_flip_a_huge_single_line_into_a_larger_reply ... ok
+test the_detector_flags_every_marker_in_the_workspace_fixtures ... ok
+test the_command_selects_the_profile ... ok
+test the_whole_reply_fits_the_budget_in_both_bands ... ok
+test detect_reports_the_flagged_line_numbers_the_harness_expects ... ok
+test the_header_states_the_true_reply_size ... ok
+test every_decline_reason_is_reachable_and_named ... ok
+
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+
+     Running tests\post_0_5.rs (C:/t/i29b/tgt\debug\deps\post_0_5-93b50eae5307f4f0.exe)
+
+running 9 tests
+test hook_post_fail_open_missing_tool_response ... ok
+test hook_post_fail_open_wrong_type_tool_response ... ok
+test hook_post_fail_open_malformed_json ... ok
+test hook_post_fail_open_non_string_stdout_field ... ok
+test hook_post_fail_open_truncated_json ... ok
+test hook_post_ignores_non_bash_tools ... ok
+test hook_post_passthrough_on_the_real_captured_fixture ... ok
+test hook_post_truncates_a_large_stdout_and_emits_updated_tool_output ... ok
+test shape_reduces_the_docker_build_canonical_fixture ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+
+     Running tests\profile_1_5.rs (C:/t/i29b/tgt\debug\deps\profile_1_5-0449d4f4e602500c.exe)
+
+running 17 tests
+test a_launched_program_missing_from_the_table_is_a_table_gap_not_a_launcher_gap ... ok
+test an_unknown_launched_program_and_a_misread_flag_value_both_deny_by_default ... ok
+test a_launcher_with_no_program_denies_by_default ... ok
+test a_long_flags_value_is_not_mistaken_for_a_subcommand ... ok
+test commands_the_tokenizer_refuses_degrade_to_generic ... ok
+test compound_and_env_prefixed_commands_find_the_real_tool ... ok
+test launcher_handling_does_not_disturb_ordinary_package_manager_commands ... ok
+test only_the_test_runner_profile_protects_its_failure_summary ... ok
+test every_command_maps_to_its_expected_class ... ok
+test launchers_classify_the_program_they_launch ... ok
+test path_qualified_and_windows_named_tools_are_recognized ... ok
+test profile_of_is_total_and_denies_by_default ... ok
+test quoted_operators_do_not_split_a_command ... ok
+test shape_opts_carries_the_profile_and_varies_thresholds ... ok
+test the_pinned_fixture_capture_command_is_a_test_runner_failure ... ok
+test the_table_covers_at_least_thirty_real_commands ... ok
+test corpus_coverage_is_measured_and_reported ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests\prune_1_7.rs (C:/t/i29b/tgt\debug\deps\prune_1_7-be43ed5312e26511.exe)
+
+running 10 tests
+test the_session_index_sits_outside_the_frozen_buffer_layout ... ok
+test the_session_index_is_written_atomically_and_leaves_no_temp_file ... ok
+test the_index_sweeper_removes_a_dead_session_but_not_an_in_flight_temp_file ... ok
+test an_unidentifiable_session_disables_pruning_rather_than_guessing ... ok
+test buffers_from_an_earlier_session_are_evicted_oldest_first ... ok
+test no_buffer_from_the_current_session_is_ever_evicted ... ok
+test the_most_recent_floor_outranks_the_count_cap ... ok
+test a_prune_pass_leaves_the_store_below_the_cap ... ok
+test a_pass_leaves_byte_headroom_as_well_as_count_headroom ... ok
+test a_write_into_the_headroom_a_pass_left_runs_no_pass_at_all ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s
+
+     Running tests\rewrite_quoting.rs (C:/t/i29b/tgt\debug\deps\rewrite_quoting-d7986b20112d2505.exe)
+
+running 4 tests
+test generated_string_shape ... ok
+test env_prefix_reaches_the_child_and_nothing_else ... ok
+test fixture_commands_round_trip_through_bash ... ok
+test nasty_argv_arrives_byte_exact ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.78s
+
+     Running tests\smoke_0_1.rs (C:/t/i29b/tgt\debug\deps\smoke_0_1-02863374aa834d22.exe)
+
+running 12 tests
+test exec_missing_program_is_127 ... ok
+test fail_open_fixture_1_malformed_json ... ok
+test fail_open_fixture_2_forced_internal_error ... ok
+test exec_passthrough_propagates_exit_code ... ok
+test hook_pre_ignores_non_bash_tools ... ok
+test hook_pre_passthrough_emits_nothing ... ok
+test fail_open_fixture_3_panic_is_nonblocking ... ok
+test hook_pre_rewrites_a_leaf_command ... ok
+test shape_is_byte_identical ... ok
+test kill_switch_is_verbatim_noop ... ok
+test version_runs ... ok
+test exec_resolves_windows_pathext_shims ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+     Running tests\store_1_3.rs (C:/t/i29b/tgt\debug\deps\store_1_3-df2492781b822cc1.exe)
+
+running 23 tests
+test background_launch_passes_through_without_writing_a_buffer ... ok
+test a_large_failure_error_is_summarized_not_archived ... ok
+test a_store_failure_shapes_nothing_and_passes_through ... ok
+test an_unparseable_error_degrades_to_null_exit_rather_than_guessing ... ok
+test envelope_carries_exactly_the_pinned_field_set ... ok
+test failure_writes_a_meta_only_record_and_no_replacement ... ok
+test falls_back_to_the_handed_bytes_when_the_persisted_file_is_unreadable ... ok
+test exit_is_zero_and_observed_by_partition ... ok
+test header_does_not_claim_full_when_the_source_was_truncated_upstream ... ok
+test a_failure_record_cannot_overwrite_a_committed_buffer ... ok
+test kill_switch_writes_no_buffer_at_all ... ok
+test malicious_osc_sequences_are_neutralized_in_the_replacement ... ok
+test ingests_ccs_persisted_file_when_offered ... ok
+test meta_json_is_written_and_is_the_commit_marker ... ok
+test an_implausible_persisted_path_falls_back_instead_of_being_read ... ok
+test planted_secret_is_absent_from_the_replacement_and_present_in_the_store ... ok
+test redaction_can_be_opted_out ... ok
+test stores_raw_bytes_byte_identically_before_shaping ... ok
+test pointer_header_is_first_and_only_present_when_shaped ... ok
+test never_overwrites_an_existing_committed_buffer ... ok
+test the_background_guard_is_what_prevents_the_buffer_not_the_empty_output ... ok
+test a_path_traversing_tool_use_id_is_refused ... ok
+test every_probe_fixture_yields_a_known_exit_status ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.32s
+
+     Running tests\wrinkles.rs (C:/t/i29b/tgt\debug\deps\wrinkles-f0edfe15d931476c.exe)
+
+running 4 tests
+test cut_rule_pipe_bg_detach_is_total ... ok
+test classify_is_total_and_never_panics ... ok
+test probes::adversarial_probes ... ok
+test tier_a_fixtures_match_the_0_2_contract ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src\main.rs (C:/t/i29b/tgt\debug\deps\mfd_mcp-a2a88a7ba7c868d3.exe)
+
+running 29 tests
+test tools::tests::a_sub_character_server_cap_terminates_instead_of_looping ... ok
+test tools::tests::a_traversing_id_is_refused ... ok
+test tools::tests::a_zero_or_tiny_limit_cannot_stall_paging ... ok
+test tools::tests::an_absurd_context_lines_is_bounded ... ok
+test tools::tests::an_invalid_pattern_reports_itself_instead_of_erroring ... ok
+test tools::tests::an_uncapped_buffer_whose_output_ends_in_the_marker_text_is_left_bare ... ok
+test tools::tests::a_failure_record_returns_its_summary_and_never_hunts_for_raw_out ... ok
+test tools::tests::a_match_too_big_for_the_cap_is_reported_as_truncated_not_as_absent ... ok
+test tools::tests::page_window_always_advances ... ok
+test tools::tests::a_page_stays_under_the_cap_even_when_redaction_expands_the_text ... ok
+test tools::tests::an_unknown_id_is_a_structured_result_not_an_error ... ok
+test tools::tests::each_page_is_capped_and_carries_a_continuation_hint ... ok
+test tools::tests::a_secret_inside_an_over_long_line_is_not_split_across_pages ... ok
+test tools::tests::a_secret_near_a_page_boundary_is_still_redacted ... ok
+test tools::tests::a_server_cap_below_the_page_floor_is_bounded_rather_than_a_panic ... ok
+test tools::tests::every_tool_response_is_redacted_while_the_store_stays_raw ... ok
+test tools::tests::fetch_full_pages_a_large_buffer_and_reassembles_it ... ok
+test tools::tests::list_recent_redacts_the_command_line_too ... ok
+test tools::tests::paging_multibyte_text_does_not_introduce_replacement_characters ... ok
+test tools::tests::list_recent_returns_committed_buffers_only_and_does_not_error ... ok
+test tools::tests::naming_a_nonexistent_stream_explains_rather_than_failing ... ok
+test tools::tests::search_context_never_returns_key_material_without_its_header ... ok
+test tools::tests::search_returns_matching_lines_with_context ... ok
+test tools::tests::tail_returns_the_end_of_the_buffer ... ok
+test tools::tests::tails_front_cut_does_not_strand_an_unmatched_secret_body ... ok
+test tools::tests::the_buffer_cap_marker_is_bound_to_the_id_and_a_forgery_is_not ... ok
+test tools::tests::the_byte_cap_is_configurable_and_bounded ... ok
+test tools::tests::the_kill_switch_yields_empty_results_not_errors ... ok
+test tools::tests::the_server_never_writes_to_the_store ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s
+
+     Running unittests src\lib.rs (C:/t/i29b/tgt\debug\deps\protocol-423f7b961c5c3927.exe)
+
+running 28 tests
+test daemon_msg::tests::a_2_3_session_info_frame_still_deserialises ... ok
+test daemon_msg::tests::a_2_3_create_session_frame_still_deserialises ... ok
+test daemon_msg::tests::a_degenerate_terminal_size_is_clamped_rather_than_passed_on ... ok
+test daemon_msg::tests::empty_stream_is_clean_eof_not_an_error ... ok
+test daemon_msg::tests::a_length_one_byte_over_the_cap_is_rejected_before_the_allocation ... ok
+test daemon_msg::tests::oversize_length_prefix_is_rejected_from_the_header ... ok
+test daemon_msg::tests::frame_round_trips ... ok
+test daemon_msg::tests::partial_reads_are_reassembled ... ok
+test daemon_msg::tests::session_id_round_trips_through_display_and_parse ... ok
+test daemon_msg::tests::several_frames_share_one_stream ... ok
+test daemon_msg::tests::truncated_header_is_unexpected_eof ... ok
+test daemon_msg::tests::every_instrumentation_reading_round_trips_and_carries_its_tag ... ok
+test daemon_msg::tests::truncated_body_is_unexpected_eof ... ok
+test daemon_msg::tests::unknown_variant_is_invalid_data_not_a_panic ... ok
+test envelope::tests::a_record_written_without_the_optional_fields_still_parses ... ok
+test envelope::tests::no_field_is_both_required_and_optional ... ok
+test redact::tests::an_unterminated_osc_does_not_swallow_the_rest_of_the_output ... ok
+test redact::tests::an_unterminated_osc_stops_at_the_first_newline ... ok
+test redact::tests::defangs_osc8_hyperlink_and_title_write ... ok
+test redact::tests::escape_free_text_does_not_copy ... ok
+test buf::tests::a_directory_without_meta_json_is_not_committed ... ok
+test buf::tests::reserve_dir_suffixes_around_a_committed_buffer_but_reuses_an_abandoned_one ... ok
+test redact::tests::no_match_does_not_copy ... ok
+test buf::tests::list_committed_skips_half_written_buffers ... ok
+test redact::tests::leaves_ordinary_output_alone ... ok
+test redact::tests::read_time_pass_applies_both ... ok
+test redact::tests::redacts_representative_credentials ... ok
+test redact::tests::patterns_compile ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running unittests src\lib.rs (C:/t/i29b/tgt\debug\deps\shape-0687ec61271dc93a.exe)
+
+running 137 tests
+test opts::tests::a_31_kb_test_runner_failure_is_eligible_for_shaping ... ok
+test opts::tests::no_profile_byte_threshold_reaches_the_persistence_floor ... ok
+test opts::tests::every_profile_is_listed ... ok
+test opts::tests::no_profile_is_unreachable_from_the_chain ... ok
+test opts::tests::no_profile_max_shaped_bytes_reaches_the_persistence_floor ... ok
+test opts::tests::test_runner_failure_keeps_the_highest_bar ... ok
+test opts::tests::the_budget_is_clamped_only_above_the_persistence_floor ... ok
+test stages::ansi::tests::non_utf8_input_does_not_panic ... ok
+test stages::ansi::tests::passthrough_when_there_is_nothing_to_strip ... ok
+test stages::ansi::tests::preserves_carriage_return_for_the_next_stage ... ok
+test stages::ansi::tests::preserves_cursor_movement_csi_for_the_next_stage ... ok
+test stages::ansi::tests::npm_spinner_fixture_strips_cleanly_to_the_summary_lines ... ok
+test stages::ansi::tests::reconstructs_private_marker_and_trailing_intermediate_together ... ok
+test stages::ansi::tests::reconstructs_trailing_intermediate_after_the_parameter ... ok
+test stages::ansi::tests::strips_osc_title_write ... ok
+test stages::ansi::tests::strips_sgr_color_but_keeps_visible_text ... ok
+test stages::ansi::tests::unterminated_apc_does_not_swallow_the_rest_of_the_output ... ok
+test stages::ansi::tests::unterminated_dcs_does_not_leak_an_interior_escape_sequence ... ok
+test stages::ansi::tests::unterminated_dcs_does_not_swallow_the_rest_of_the_output ... ok
+test stages::ansi::tests::unterminated_osc_does_not_leak_an_interior_escape_sequence ... ok
+test stages::ansi::tests::docker_build_fixture_strips_cleanly_and_keeps_cursor_bytes ... ok
+test stages::ansi::tests::unterminated_osc_stops_at_the_first_newline ... ok
+test stages::ansi::tests::unterminated_osc_does_not_swallow_the_rest_of_the_output ... ok
+test stages::dedup::tests::below_min_run_is_passthrough ... ok
+test stages::dedup::tests::crlf_run_uses_crlf_marker_ending ... ok
+test stages::dedup::tests::mixed_content_collapses_only_the_qualifying_run ... ok
+test stages::dedup::tests::non_utf8_input_does_not_panic ... ok
+test stages::dedup::tests::run_of_500_identical_lines_collapses_with_exact_count ... ok
+test stages::dedup::tests::short_line_run_that_would_grow_the_output_stays_passthrough ... ok
+test stages::dedup::tests::trailing_newline_less_final_line_is_a_distinct_line_from_its_newline_terminated_twin ... ok
+test stages::dedup::tests::real_container_build_fixture_is_safe_passthrough ... ok
+test stages::dedup::tests::real_generic_noisy_other_fixture_is_safe_passthrough ... ok
+test stages::detector::tests::benign_prose_that_counts_errors_is_not_an_error ... ok
+test stages::detector::tests::crlf_and_indentation_do_not_change_the_verdict ... ok
+test stages::detector::tests::fail_as_ordinary_english_is_not_an_error ... ok
+test stages::detector::tests::injected_markers_are_all_detected ... ok
+test stages::detector::tests::narrowed_r2_still_fires_on_every_shape_that_needs_it ... ok
+test stages::detector::tests::non_utf8_input_does_not_panic ... ok
+test stages::detector::tests::mentioning_fail_is_not_reporting_one ... ok
+test stages::detector::tests::r2_banner_does_not_fire_on_indented_source ... ok
+test stages::detector::tests::r2_banner_still_fires_at_column_zero_and_indentation_only_gates_the_banner ... ok
+test stages::detector::tests::real_failure_shapes_are_detected ... ok
+test stages::detector::tests::both_long_injected_fixtures_flag_every_marker_line ... ok
+test stages::detector::tests::rustc_error_format_flag_is_not_an_error ... ok
+test stages::detector::tests::the_capitalized_failed_rule_is_not_gated_on_indentation ... ok
+test stages::detector::tests::the_new_rules_do_not_fire_on_their_own_traps ... ok
+test stages::detector::tests::version_and_timestamp_digits_do_not_read_as_counts ... ok
+test stages::detector::tests::the_shapes_that_used_to_be_missed_are_detected ... ok
+test stages::detector::tests::zero_failure_counts_are_not_errors ... ok
+test stages::monotonic::tests::ambiguous_multi_number_lines_are_never_candidates ... ok
+test stages::monotonic::tests::below_min_run_is_passthrough ... ok
+test stages::monotonic::tests::constant_value_repeated_is_not_compressed ... ok
+test stages::monotonic::tests::crlf_run_uses_crlf_marker_ending ... ok
+test stages::monotonic::tests::decreasing_sequence_is_not_compressed ... ok
+test stages::monotonic::tests::differing_template_breaks_the_run ... ok
+test stages::monotonic::tests::negative_prefixed_digit_runs_are_never_candidates ... ok
+test stages::monotonic::tests::non_monotonic_sequence_is_not_compressed ... ok
+test stages::monotonic::tests::non_utf8_input_does_not_panic ... ok
+test stages::monotonic::tests::padding_width_change_breaks_the_run ... ok
+test stages::monotonic::tests::short_line_run_that_would_grow_the_output_stays_passthrough ... ok
+test stages::monotonic::tests::strictly_increasing_constant_step_compresses_with_first_last_step ... ok
+test stages::monotonic::tests::strictly_increasing_variable_step_is_not_compressed ... ok
+test stages::monotonic::tests::real_container_build_fixture_is_safe_passthrough ... ok
+test stages::monotonic::tests::zero_padded_run_preserves_width_in_marker ... ok
+test stages::progress::tests::alternate_screen_content_bails_to_passthrough ... ok
+test stages::progress::tests::ansi_strip_prevents_a_leaked_escape_from_wiping_content_here ... ok
+test stages::monotonic::tests::real_compiler_build_verbose_fixture_is_safe_passthrough ... ok
+test stages::progress::tests::legacy_alternate_screen_content_bails_to_passthrough ... ok
+test stages::progress::tests::passthrough_when_there_is_no_redraw_signal ... ok
+test stages::truncate::tests::a_generous_budget_reproduces_the_p0_head_tail_shape ... ok
+test stages::truncate::tests::a_gap_with_no_error_signal_still_says_so ... ok
+test stages::progress::tests::oversized_line_count_with_a_cheap_redraw_signal_bails_to_passthrough ... ok
+test stages::truncate::tests::a_pytest_failure_block_survives_end_to_end ... ok
+test stages::truncate::tests::a_lower_priority_region_is_still_evaluated_after_a_split ... ok
+test stages::detector::tests::flagged_line_numbers_match_the_js_port ... ok
+test stages::detector::tests::benign_fixtures_have_zero_flagged_lines ... ok
+test stages::truncate::tests::a_runaway_continuation_block_is_bounded ... ok
+test stages::truncate::tests::a_wide_head_anchor_does_not_cost_the_tail_its_place ... ok
+test stages::truncate::tests::a_wide_line_inside_an_oversized_region_does_not_starve_its_neighbors ... ok
+test stages::progress::tests::cursor_visibility_toggle_alone_is_treated_as_a_redraw_signal ... ok
+test stages::truncate::tests::an_all_error_payload_is_capped_not_passed_through ... ok
+test stages::truncate::tests::a_wide_line_is_rejected_on_width_alone_not_on_leftover_room ... ok
+test stages::truncate::tests::anchor_expansion_still_runs_after_a_region_had_to_be_split ... ok
+test stages::truncate::tests::below_threshold_is_byte_identical_passthrough ... ok
+test stages::truncate::tests::an_error_block_is_kept_past_the_fixed_two_line_window ... ok
+test stages::progress::tests::npm_spinner_fixture_collapses_to_the_final_frame_once ... ok
+test stages::truncate::tests::crlf_payload_gets_a_crlf_marker_and_intact_anchors ... ok
+test stages::progress::tests::non_utf8_input_does_not_panic ... ok
+test stages::truncate::tests::error_regions_are_ranked_and_dropped_not_abandoned ... ok
+test stages::truncate::tests::error_free_payload_is_truncated_within_budget ... ok
+test stages::truncate::tests::final_line_without_a_newline_is_preserved_verbatim ... ok
+test stages::progress::tests::shorter_redraw_does_not_leave_stale_trailing_characters ... ok
+test stages::progress::tests::git_clone_fixture_keeps_final_progress_percentage_once ... ok
+test stages::truncate::tests::head_and_tail_anchors_are_both_present_after_truncation ... ok
+test stages::truncate::tests::every_injected_marker_survives_truncation ... ok
+test stages::truncate::tests::non_utf8_input_does_not_panic ... ok
+test stages::progress::tests::docker_build_fixture_resolves_multi_line_cursor_redraws ... ok
+test stages::truncate::tests::one_enormous_line_is_passthrough ... ok
+test stages::truncate::tests::anchors_survive_an_error_bearing_payload ... ok
+test stages::truncate::tests::marker_states_exact_line_and_byte_counts ... ok
+test stages::truncate::tests::real_corpus_fixtures_are_safe ... ok
+test stages::progress::tests::plain_carriage_return_redraw_keeps_only_the_final_frame ... ok
+test stages::truncate::tests::the_last_resort_fallback_does_not_fund_an_unaffordable_head ... ok
+test stages::truncate::tests::the_mid_marker_p0_drops_is_retained ... ok
+test stages::truncate::tests::an_error_at_any_position_survives ... ok
+test stages::truncate::tests::the_single_mid_fixture_keeps_the_budget_it_reclaimed ... ok
+test stages::truncate::tests::the_real_injected_fixtures_fit_the_budget ... ok
+test tests::a_marker_after_a_bare_cr_is_quoted ... ok
+test tests::a_marker_anywhere_a_rendered_line_starts_is_quoted ... ok
+test tests::a_forged_marker_in_the_payload_is_quoted ... ok
+test tests::a_marker_hidden_behind_an_escape_is_still_caught ... ok
+test tests::above_threshold_but_incompressible_is_still_passthrough ... ok
+test stages::truncate::tests::the_test_runner_profile_keeps_a_failure_summary_uncut ... ok
+test tests::below_threshold_is_passthrough ... ok
+test tests::a_mid_payload_failure_survives_and_truncated_is_true ... ok
+test tests::a_single_enormous_line_still_passes_through_unshaped ... ok
+test stages::truncate::tests::the_workspace_long_fixture_keeps_the_failure_it_recovered ... ok
+test tests::empty_input_is_passthrough ... ok
+test tests::crlf_input_is_handled ... ok
+test tests::identity_stub_is_byte_identical ... ok
+test tests::sweep_for_the_overrun_window ... ignored, measurement, not an assertion — prints the overrun window
+test tests::marker_neutralization_is_a_no_op_without_a_marker ... ok
+test tests::non_utf8_input_does_not_panic ... ok
+test tests::the_threshold_gate_is_per_profile ... ok
+test stages::progress::tests::oversized_input_with_a_cheap_redraw_signal_bails_to_passthrough ... ok
+test tests::truncated_is_never_false_when_bytes_changed ... ok
+test tests::cap_holds_below_the_persistence_floor ... ok
+test stages::truncate::tests::every_dropped_error_line_is_counted_by_the_marker_that_covers_it ... ok
+test stages::truncate::tests::unaffordable_anchors_are_elided_and_marked_at_both_ends ... ok
+test tests::the_upper_band_clamps_a_generous_budget_to_cc_s_preview ... ok
+test tests::cap_holds_above_the_persistence_floor ... ok
+test stages::progress::tests::lf_only_multiline_redraw_matches_the_crlf_result_byte_for_byte ... ok
+test stages::truncate::tests::the_cap_holds_on_a_multi_megabyte_all_error_payload ... ok
+test stages::truncate::tests::truncated_is_never_false_on_a_result_that_missed_the_budget ... ok
+test tests::the_stage_overrun_allowance_does_not_escape_the_budget ... ok
+test stages::truncate::tests::the_cap_holds_at_every_error_density ... ok
+test stages::truncate::tests::a_wide_first_line_cannot_escape_the_cap ... ok
+
+test result: ok. 136 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.75s
+
+   Doc-tests manifoldd
+
+running 3 tests
+test crates\manifoldd\src\spawn\mod.rs - spawn (line 26) ... ignored
+test crates\manifoldd\src\spawn\mod.rs - spawn (line 41) ... ignored
+test crates\manifoldd\src\spawn\pty\mod.rs - spawn::pty (line 15) ... ignored
+
+test result: ok. 0 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests mfd
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests shape
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

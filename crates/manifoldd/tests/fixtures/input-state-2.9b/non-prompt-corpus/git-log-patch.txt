@@ -1,0 +1,2675 @@
+commit f885bd6636a7d71b05f43d2f742fd545c111937b
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 11:36:57 2026 -0500
+
+    2.9b C3, corrected again: assert the ordering on a tight quantity, not on elapsed time
+    
+    Bite N6 -- the serialised-stop reorder -- SURVIVED this round after being caught twice.
+    That is the finding. My `min(elapsed) < 175ms` rested on a five-sample measurement where
+    the two distributions looked disjoint; at nine samples the serialised LOWER TAIL appears,
+    because the reorder makes the second join's phase uniform, so its total is roughly uniform
+    on (100,200]ms and one sample in nine dips under the bound. More samples make a minimum
+    better at estimating the construction bound and WORSE at catching a 2x regression -- the
+    opposite of what I wrote in that doc.
+    
+    So the ordering is now asserted on a quantity that is actually tight: how long after
+    stop() begins the stop flag becomes visible to another thread. Stored first it is
+    microseconds (measured 500ns-15ms over nine samples); stored after the grid join it is a
+    full grid poll (~95-100ms, tight, because the grid pump is freshly parked then). Roughly
+    20x separation, taken as the minimum so a descheduled watcher cannot false-fail.
+    
+    `InputState::stop_requested()` is the additive accessor that makes it observable, and its
+    doc says it is an ordering instrument so nobody deletes it as an unused getter. The elapsed
+    ceiling stays for systematic multiplication (N7's lengthened poll), also on the minimum.
+
+diff --git a/crates/manifoldd/src/input_state.rs b/crates/manifoldd/src/input_state.rs
+index b6ea70c..f08ee49 100644
+--- a/crates/manifoldd/src/input_state.rs
++++ b/crates/manifoldd/src/input_state.rs
+@@ -696,6 +696,21 @@ impl InputState {
+         lock(&self.grid).row_untrimmed(row)
+     }
+ 
++    /// Whether [`InputState::stop`] has been asked for yet.
++    ///
++    /// **An ordering instrument, and it is worth saying why or it reads as a getter nobody needs.**
++    /// `stop()` stores its flag *before* joining the grid so the two pump joins overlap, and that
++    /// ordering is worth one poll of every session's teardown budget. Timing the whole call cannot
++    /// check it: overlapped and serialised both cost about one poll, their distributions overlap under
++    /// load, and a bound tight enough to separate them flakes — all three of which are measured in the
++    /// stopping test's constants. **The flag's own visibility latency is the tight quantity**: near
++    /// zero when it is stored first, near a full poll when it is stored after the grid join, because
++    /// the grid pump is freshly parked at that moment. A watcher thread reading this tells those apart
++    /// with roughly 20× margin, which is what makes the ordering testable at all.
++    pub fn stop_requested(&self) -> bool {
++        self.stop.load(Ordering::SeqCst)
++    }
++
+     /// Read the raw counters. Exposed so a test — and 2.10 — can assert a *read number* rather
+     /// than the absence of a complaint.
+     pub fn observed(&self) -> Observed {
+
+commit 0f079115323886df244e90a41fa5418e5cc4cc6d
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 10:11:41 2026 -0500
+
+    2.9b C7: attach the assembly before the session becomes reachable
+    
+    The measurement the ruling asked for first, because the shape depended on it: does a
+    panic between the spawn and the insert leak a child if the session is not in the map?
+    
+      before the drop: child 26356 = "cmd.exe|639216077434902070",
+                       host Some(19892) = Some("conhost.exe|639216077434684530")
+      after the drop:  child gone, console host 19892 gone
+    
+    Both dead within the window, read from the OS process table with a positive control
+    first. The mechanism is KILL_ON_JOB_CLOSE plus the job handle living inside the
+    SessionControl the dropped Arc owns -- so orphan safety never depended on the insert
+    order, and the window the reorder widens (spawn returns a live child several statements
+    before any insert) was already there. That measurement now ships as a test.
+    
+    So the reorder is safe, and it is also strictly better on the panic path: the OLD order
+    leaves a live PTY session in the map with no assembly *permanently* if attach panics,
+    where the new one leaves nothing at all.
+    
+    C7 itself is closed by moving the insert after the attach, and pinned by a concurrent
+    observer: a watcher polling Registry::get while five real sessions are created counts any
+    session it can reach with a terminal and no assembly. 900,290 samples, 0 violations.
+
+diff --git a/crates/manifoldd/src/registry.rs b/crates/manifoldd/src/registry.rs
+index c011fc6..35e6aeb 100644
+--- a/crates/manifoldd/src/registry.rs
++++ b/crates/manifoldd/src/registry.rs
+@@ -129,6 +129,12 @@ pub struct Session {
+     /// [`Registry::create`], and never cleared — a stopped assembly is a frozen model that can
+     /// still be read, which is what a client asking about an exited session wants.
+     ///
++    /// **The invariant holds for every observer, not merely eventually**, because
++    /// [`Registry::create`] sets this *before* inserting the session into the map — see the comment
++    /// there for why holding a spawned child outside the map is safe. Round-1 review finding C7 was
++    /// the reverse order, where a client could reach a PTY session whose assembly was not yet
++    /// attached and read the `None` as "no terminal".
++    ///
+     /// An attach failure **fails the create** rather than leaving this empty. Otherwise `None`
+     /// would mean either "no terminal" or "the monitor silently did not start", which is the
+     /// indistinguishable-from-dead shape the whole module exists to avoid.
+@@ -303,12 +309,29 @@ impl Registry {
+             state: Mutex::new(SessionState::Running),
+             exited: Condvar::new(),
+         });
+-        lock(&self.sessions).insert(id, Arc::clone(&session));
+-
+         // **Task 2.9b ruling R1: the first live wiring of 2.5's grid and 2.7's scanner.** Nothing
+         // on trunk constructed either for a live session; both shipped as libraries. The probe is
+         // a `Weak`, so the assembly cannot keep the session alive, and it reads the one piece of
+         // state whose only writer is the wait thread below.
++        //
++        // **This runs BEFORE the session is inserted into the map, and the order is load-bearing.**
++        // The other way round — insert, then attach — leaves a window in which a PTY-backed session
++        // is reachable through [`Registry::get`] / [`Registry::list`] while `input_state()` still
++        // returns `None`, contradicting that field's own invariant. A client that lost that race
++        // would read "this session has no terminal to monitor" about a session that has one, and a
++        // panic inside `attach` would make that state **permanent** rather than transient. Round-1
++        // review finding C7.
++        //
++        // **What makes it safe to hold a spawned child outside the map for this long**, which is the
++        // question the reorder turns on: every session's job object carries
++        // `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (`spawn/windows.rs`) and its handle lives inside the
++        // `SessionControl` this `Arc<Session>` owns — so if anything here unwinds, dropping these
++        // locals closes the last job handle and the OS takes the whole tree, with no help from
++        // `drain_all`. That is **measured**, not reasoned: see
++        // `dropping_a_spawned_session_before_it_is_registered_leaves_no_process` in
++        // `tests/input_state_2_9b.rs`, which reproduces exactly this state against the OS process
++        // table. The window it widens already existed — `spawn` returns a live child several
++        // statements before any insert could happen — and the property that covers both is the same.
+         if let Some(terminal) = session.terminal() {
+             let watched = Arc::downgrade(&session);
+             let alive: ChildProbe = Box::new(move || {
+@@ -330,6 +353,9 @@ impl Registry {
+             }
+         }
+ 
++        // Only now is it reachable, and by then the invariant its field documents already holds.
++        lock(&self.sessions).insert(id, Arc::clone(&session));
++
+         // One thread per session, parked in a blocking wait for its whole life. This is the only
+         // writer of session state, and the only reason the daemon ever learns a child is gone.
+         let watched = Arc::clone(&session);
+@@ -352,6 +378,11 @@ impl Registry {
+     /// pseudoconsole; see
+     /// `a_wait_thread_that_cannot_start_releases_the_pseudoconsole_and_leaves_no_process`, which
+     /// still covers it through here.
++    ///
++    /// **The map removal is a no-op on one of the two arms, and that is correct rather than
++    /// sloppy.** Since C7 moved the insert after the attach, a failed attach abandons a session that
++    /// was never inserted. Removing an absent key is harmless, and the alternative — two cleanup
++    /// paths differing by one line — is exactly how one arm quietly stops force-killing.
+     fn abandon_create(
+         &self,
+         session: &Arc<Session>,
+
+commit d91faa5141581f309deaafb8e89a46320403943c
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 09:33:00 2026 -0500
+
+    2.9b round 1 gate conditions C1-C6
+    
+    C1 — pin the idle heartbeat. The gate's R4 (tick() moved into the Ok arm) survived a
+    green suite, and its silent loss would put every quiet session behind a closed gate,
+    making round 2's detectors structurally unreachable. The new test asserts the GOAL
+    (a verdict established before 1.2s of silence is still served after it) and then the
+    mechanism as a read number with a computed floor.
+    
+    C2 — replace both measured-flaky picked intervals with condition waits, and fix the
+    third instance of the same shape that the sweep found rather than a flake:
+      - the dead-reader baseline now polls until the pump has settled (`settled()`);
+      - the two tests that waited on the input-state pump and then asserted the GRID now
+        wait on the grid's own progress. Independent subscribers, independent pumps.
+    
+    C3 — assert stop() against its own construction bound (3 x HEARTBEAT_POLL) instead of
+    the inherited 2s, which was a 20x floor. Stated honestly: this catches a systematic
+    multiplication, not the 2x overlapped-vs-serialised difference, which no single-sample
+    timing bound can distinguish.
+    
+    C4 — assert TeardownOutcome::Forced in the new teardown test.
+    
+    C5 — latch a positively observed C mark: `Full` is now decided before the hole check,
+    because an observation cannot be retracted by a later drop, while `Uninstrumented` and
+    `PartialNoCommandMark` still rest on an absence and stay suppressed. The hole is not
+    hidden — `InstrumentationEvidence` carries `missed` (additive).
+    
+    C6 — a fixture that reaches Phase::AtPrompt with no B, so both halves of the grouped
+    arm are proven alone.
+
+diff --git a/crates/manifoldd/src/input_state.rs b/crates/manifoldd/src/input_state.rs
+index cf39eb0..b6ea70c 100644
+--- a/crates/manifoldd/src/input_state.rs
++++ b/crates/manifoldd/src/input_state.rs
+@@ -427,7 +427,7 @@ impl Scan {
+         self.watermark = newest;
+     }
+ 
+-    fn evidence(&self) -> InstrumentationEvidence {
++    fn evidence(&self, missed: u64) -> InstrumentationEvidence {
+         let stats = self.scanner.stats();
+         InstrumentationEvidence {
+             output_bytes: stats.bytes,
+@@ -436,6 +436,7 @@ impl Scan {
+             command_marks_seen: self.command_marks_seen,
+             finish_without_execute: self.finish_without_execute,
+             envelopes_with_output_span: self.envelopes_with_output_span,
++            missed,
+         }
+     }
+ 
+@@ -452,8 +453,38 @@ impl Scan {
+     /// [`Anomaly`]'s own docs, which say to match on the variant and never on the count). The
+     /// decisive measurement is the one the ruling's table actually turns on: **the output span**,
+     /// and the `C` mark that opens it.
++    ///
++    /// # Why `Full` is checked BEFORE the hole, and nothing else is
++    ///
++    /// `missed` never resets — it is a `fetch_max` of a monotone publisher counter — so a hole
++    /// suppresses every reading that comes after it for the rest of the session's life. Round 1
++    /// shipped with the hole checked first, which meant **one** queue overflow permanently blinded
++    /// the consumer to shell integration it had already positively observed. The round-1 gate found
++    /// it (C5) and the orchestrator ruled it fixed here rather than deferred.
++    ///
++    /// The distinction that makes this safe is **what kind of claim rests on what kind of
++    /// evidence**:
++    ///
++    /// - [`InstrumentationState::Full`] rests on a `C` mark that **was observed**. A hole that
++    ///   appears later cannot retract an observation, so suppressing it loses a proven positive.
++    /// - [`InstrumentationState::Uninstrumented`] rests on `marks == 0`, which is an **absence** —
++    ///   the marks may have been inside the hole. It must stay suppressed, and it does.
++    /// - [`InstrumentationState::PartialNoCommandMark`] is a *mixture*: the `D`-without-`C` anomaly
++    ///   was observed, but the claim it supports — "this shell never emits `C`" — is still
++    ///   absence-derived, and a dropped event could have carried the `C` that refutes it. So it
++    ///   stays behind the hole with `Uninstrumented`, deliberately.
++    ///
++    /// The hole is not hidden by the latch: [`InstrumentationEvidence::missed`] carries it on the
++    /// `Measured` reading, so a consumer sees both *"integration is `Full`"* and *"your view of this
++    /// session has a hole in it"* rather than having one silently replace the other.
+     fn reading(&self, missed: u64) -> InstrumentationReading {
+-        let evidence = self.evidence();
++        let evidence = self.evidence(missed);
++        if evidence.envelopes_with_output_span > 0 || evidence.command_marks_seen > 0 {
++            return InstrumentationReading::Measured {
++                state: InstrumentationState::Full,
++                evidence,
++            };
++        }
+         if missed > 0 {
+             return InstrumentationReading::ViewIncomplete {
+                 missed,
+@@ -463,9 +494,7 @@ impl Scan {
+         if evidence.output_bytes == 0 {
+             return InstrumentationReading::NoOutputYet;
+         }
+-        let state = if evidence.envelopes_with_output_span > 0 || evidence.command_marks_seen > 0 {
+-            InstrumentationState::Full
+-        } else if evidence.finish_without_execute > 0 {
++        let state = if evidence.finish_without_execute > 0 {
+             InstrumentationState::PartialNoCommandMark
+         } else if evidence.marks == 0 {
+             InstrumentationState::Uninstrumented
+
+commit 9c27c73e4b1da9e3c501d7ffa6159626ff806178
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 08:50:16 2026 -0500
+
+    2.9b round 1: record why the failed-create stop is not its own Drop (bite B9)
+
+diff --git a/crates/manifoldd/src/registry.rs b/crates/manifoldd/src/registry.rs
+index e084947..c011fc6 100644
+--- a/crates/manifoldd/src/registry.rs
++++ b/crates/manifoldd/src/registry.rs
+@@ -361,6 +361,15 @@ impl Registry {
+         let id = session.id;
+         // Whatever was already watching this session must stop watching it. Bounded by
+         // construction, not by a deadline — see `InputState::stop`.
++        //
++        // **Not redundant with `InputState`'s `Drop`, and bite row B9 says so honestly: removing
++        // this line leaves the whole suite green**, because dropping the last `Arc<Session>` a
++        // moment later stops the same threads. Two mechanisms, one end state — the shape
++        // `agent-workflow.md` §7 warns about, where the weaker one rots unnoticed. It stays for a
++        // reason the tests do not currently reach: `Registry::get` hands out `Arc<Session>` clones
++        // to any caller, so a client holding one at the moment a create fails would keep the
++        // session record — and with it two live threads and a subscription — alive indefinitely.
++        // This call does not depend on being the last owner; `Drop` does.
+         session.stop_input_state();
+         // Bounded for the same reason as `teardown`'s, and against the same hazard: this path
+         // also runs on a live PTY session whose console host may be wedged. Sibling of item
+
+commit b016da0bab4dc84b2fca90eaa3a21e62c89b65ba
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 08:46:11 2026 -0500
+
+    2.9b round 1: the third match arm, the argued-grade markings, and a bounded wedge
+    
+    - The pump's Disconnected arm now mirrors the drop counter too. Found by sweeping
+      the match rather than by a test: the counter lives in an Arc that outlives the
+      sender, and the last thing a closing publisher may have done is drop an event,
+      so without it the final hole of a session is invisible for exactly the sessions
+      that have ended.
+    - Mark the two argued recommendations this depends on (11.2 Unknown-as-default,
+      11.6 never-write-to-probe) as argued in the source, per the brief's §2.
+    - The test harness's wedge is now bounded. Unbounded, a FAILING assertion under
+      the wedge hung in Drop (stop() joins a pump parked inside the source): the first
+      bite-check run was killed at its timeout, orphaned a test process holding the
+      test binary, and every later row reported LNK1104 instead of a verdict.
+
+diff --git a/crates/manifoldd/src/input_state.rs b/crates/manifoldd/src/input_state.rs
+index a85eaf9..cf39eb0 100644
+--- a/crates/manifoldd/src/input_state.rs
++++ b/crates/manifoldd/src/input_state.rs
+@@ -21,7 +21,10 @@
+ //! - `Unknown` otherwise, with the reason. This is decision D1: `Unknown` is a first-class fourth
+ //!   state and the default, because under three states every unclassifiable observation has to be
+ //!   forced into an answer and both available answers fail unrecoverably — a false wake at a
+-//!   computing program, or a false calm at a wedged password prompt.
++//!   computing program, or a false calm at a wedged password prompt. **The recommendation this
++//!   rests on (2.9a rec 11.2) is graded *argued*, not measured**: the indistinguishability that
++//!   motivates it was measured, the *necessity* of a fourth state was not. It is a ruled design
++//!   position and it is recorded here as one.
+ //!
+ //! # The central hazard, and why this module holds its own subscription
+ //!
+@@ -39,8 +42,10 @@
+ //! The grid's health is reported alongside ([`InputStateReport::grid`]) for the consumer's benefit
+ //! and is never consulted in reaching a verdict.
+ //!
+-//! The layers of the resulting proof, all passive — nothing is ever written into the child to
+-//! probe it (2.9a rec 11.6):
++//! The layers of the resulting proof, all passive — nothing is ever written into the child to probe
++//! it. That prohibition is 2.9a rec 11.6, and it is graded **argued**: it is a safety position the
++//! gate agreed with and no measurement establishes it. It is load-bearing here anyway, because it
++//! is what makes the proof below have to be passive at all.
+ //!
+ //! 1. **The pump heartbeat.** The pump ticks once per turn round its loop, on the `recv_timeout`
+ //!    wakeup it already needs in order to be stoppable, **whether or not any event arrived**. A
+@@ -741,6 +746,12 @@ fn pump(
+             // and a hole is exactly what makes `marks == 0` meaningless.
+             Err(RecvTimeoutError::Timeout) => counters.note_lagged(source.lagged()),
+             Err(RecvTimeoutError::Disconnected) => {
++                // **And the third arm, found by sweeping the `match` rather than by a test.** The
++                // drop counter lives in an `Arc` the publisher shares with us, so it outlives the
++                // sender and is still readable here — and the last thing a closing publisher may
++                // have done is drop an event. Without this read, the final hole of a session is
++                // invisible for exactly the sessions that ended, which is when a client asks.
++                counters.note_lagged(source.lagged());
+                 counters.disconnected.store(true, Ordering::SeqCst);
+                 break;
+             }
+
+commit 0b70a08fa125d709e07d9cc855242c61a3b8f23f
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 08:37:19 2026 -0500
+
+    2.9b round 1: one liveness guard instead of two, and cover the executing mapping
+    
+    Two self-inflicted findings, both from asking what a mutation would catch:
+    
+    - `pump_ticks == 0 || age > MAX` was two conditions where the first was reachable
+      only inside a scheduling window — an untestable guard beside a testable one,
+      which is the mutually-masking shape. A never-ticked sentinel makes it one
+      comparison the dead-reader test already covers.
+    - Nothing asserted the Executing -> Running mapping; the instrumentation test only
+      read the capability. It now reads the activity between C and D, and pins both
+      producers of `Full` separately with the other's counter at zero.
+
+diff --git a/crates/manifoldd/src/input_state.rs b/crates/manifoldd/src/input_state.rs
+index b505419..a85eaf9 100644
+--- a/crates/manifoldd/src/input_state.rs
++++ b/crates/manifoldd/src/input_state.rs
+@@ -235,9 +235,9 @@ pub enum Liveness {
+     /// ever arrive, so nothing later can be concluded from silence.
+     CaptureClosed { events_applied: u64 },
+     /// **The pump has not been heard from within [`HEARTBEAT_MAX_AGE`].** Includes the
+-    /// never-started case, where `pump_ticks == 0`: before the pump's first tick nothing has been
+-    /// observed, and vouching for a liveness we have not yet seen is the startup blind spot this
+-    /// avoids.
++    /// never-started case, which reports `pump_ticks: 0` and `tick_age_ms: u64::MAX`: before the
++    /// pump's first tick nothing has been observed, and vouching for a liveness we have not yet
++    /// seen is the startup blind spot this closes.
+     CaptureStale { tick_age_ms: u64, pump_ticks: u64 },
+     /// The child is gone (exited, terminated, or the session record itself dropped). Whatever the
+     /// session was waiting for, it is not waiting now.
+@@ -280,7 +280,16 @@ struct Counters {
+     events_applied: AtomicU64,
+     output_bytes: AtomicU64,
+     pump_ticks: AtomicU64,
+-    /// Milliseconds since `started` at the pump's last turn round its loop.
++    /// Milliseconds since `started` at the pump's last turn round its loop, or
++    /// [`Counters::NEVER`] if it has not had one.
++    ///
++    /// **The sentinel is what makes "the pump never started" the same case as "the pump stopped",
++    /// rather than a second guard beside the age check.** Written as two conditions
++    /// (`pump_ticks == 0 || age > MAX`) it was one branch that no test could reach — reachable only
++    /// inside a scheduling window, because the pump ticks before its first blocking call — and an
++    /// unreachable guard beside a reachable one is the mutually-masking shape `agent-workflow.md`
++    /// §6 warns about. With the sentinel there is exactly one comparison, and the dead-reader test
++    /// covers it.
+     last_tick_ms: AtomicU64,
+     lagged: AtomicU64,
+     disconnected: AtomicBool,
+@@ -290,13 +299,17 @@ struct Counters {
+ }
+ 
+ impl Counters {
++    /// "The pump has never been heard from." Reported as the tick age, so a consumer that prints
++    /// the number sees an unmistakable one rather than a plausible small one.
++    const NEVER: u64 = u64::MAX;
++
+     fn new() -> Self {
+         Counters {
+             started: Instant::now(),
+             events_applied: AtomicU64::new(0),
+             output_bytes: AtomicU64::new(0),
+             pump_ticks: AtomicU64::new(0),
+-            last_tick_ms: AtomicU64::new(0),
++            last_tick_ms: AtomicU64::new(Self::NEVER),
+             lagged: AtomicU64::new(0),
+             disconnected: AtomicBool::new(false),
+             pump_exited: AtomicBool::new(false),
+@@ -326,11 +339,15 @@ impl Counters {
+         self.lagged.fetch_max(total, Ordering::SeqCst);
+     }
+ 
+-    /// How long since the pump was last heard from. Saturating: the clock and the stored reading
+-    /// are taken at different moments and a negative age is not a thing to report.
++    /// How long since the pump was last heard from, or [`Counters::NEVER`] if it never has been.
++    /// Saturating: the clock and the stored reading are taken at different moments and a negative
++    /// age is not a thing to report.
+     fn tick_age_ms(&self) -> u64 {
+-        self.now_ms()
+-            .saturating_sub(self.last_tick_ms.load(Ordering::SeqCst))
++        let last = self.last_tick_ms.load(Ordering::SeqCst);
++        if last == Self::NEVER {
++            return Self::NEVER;
++        }
++        self.now_ms().saturating_sub(last)
+     }
+ }
+ 
+@@ -561,7 +578,7 @@ impl InputState {
+         }
+         let tick_age_ms = self.counters.tick_age_ms();
+         let pump_ticks = self.counters.pump_ticks.load(Ordering::SeqCst);
+-        if pump_ticks == 0 || tick_age_ms > HEARTBEAT_MAX_AGE.as_millis() as u64 {
++        if tick_age_ms > HEARTBEAT_MAX_AGE.as_millis() as u64 {
+             return Liveness::CaptureStale {
+                 tick_age_ms,
+                 pump_ticks,
+
+commit 150649a20e25a4bb8cc138838b7ec9db06d31ccd
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 08:33:01 2026 -0500
+
+    task 2.9b round 1: the live per-session assembly and its liveness instrument
+    
+    Ruling R1's wiring: every PTY-backed registry session now owns a VtGrid, an
+    Osc133Scanner and an input-state evaluator, fed from Session::terminal(). Nothing
+    on trunk constructed any of them for a live session; 2.5, 2.7 and 2.11 all shipped
+    as libraries with fixture tests.
+    
+    D6 scope: round 1 only. No detectors, no quiet band, no recognizers, no corpora.
+    
+    - input_state.rs: the assembly, its own subscription, its own pump, its own
+      counters, and the liveness gate every verdict passes through. The residual gap
+      a passive proof cannot close is written into the module docs.
+    - protocol: InstrumentationState / Evidence / Reading, additive (D9(i)).
+    - vt_grid: row_untrimmed, the narrow additive accessor granted by D9(ii).
+    - registry: OnceLock field, the attach in create, the shared abandon_create
+      cleanup both failure arms now need, and the monitor stop at the top of teardown
+      (with GRACE's budget arithmetic moved to match).
+
+diff --git a/crates/manifoldd/src/input_state.rs b/crates/manifoldd/src/input_state.rs
+new file mode 100644
+index 0000000..b505419
+--- /dev/null
++++ b/crates/manifoldd/src/input_state.rs
+@@ -0,0 +1,740 @@
++//! Per-session input state — task 2.9b, **round 1**.
++//!
++//! What is this session waiting for? This module is the part of the answer that can be built and
++//! verified *before* any detector exists: the live per-session assembly, the instrument that says
++//! whether the assembly is actually observing anything, and the measured shell-integration state.
++//!
++//! # What round 1 is, and what it deliberately cannot answer
++//!
++//! Round 1 (orchestrator decision D6) ships the pipeline and the proof that it is alive. It does
++//! **not** ship the inference layer: there are no wedge recognizers, no prompt-tail heuristic and
++//! no quiet band here. So [`SessionActivity::AwaitingInput`] is a variant with **no producer in
++//! this round** — it exists because the consumer (2.10, then 2.12) matches on this type and a
++//! variant added later would have to be added at every call site at once, and because the whole
++//! point of [`Basis`] is that the reason for a verdict is reported rather than inferred.
++//!
++//! What round 1 *can* answer, and does:
++//!
++//! - `AtPrompt` / `Running`, **where OSC 133 is authoritative** — the shell said so, and per
++//!   2.9a rec 11.1 (graded *measured and reproduced*) that answer is primary and may not be
++//!   overridden by anything below it. There is nothing below it yet.
++//! - `Unknown` otherwise, with the reason. This is decision D1: `Unknown` is a first-class fourth
++//!   state and the default, because under three states every unclassifiable observation has to be
++//!   forced into an answer and both available answers fail unrecoverably — a false wake at a
++//!   computing program, or a false calm at a wedged password prompt.
++//!
++//! # The central hazard, and why this module holds its own subscription
++//!
++//! **"The session has been quiet for N ms" is produced by a waiting program, by a computing
++//! program, and by a capture path that died twenty minutes ago.** The third one is the dangerous
++//! one, because *"the user is being asked for a password"* and *"our reader is dead"* are the same
++//! observation, and the second is silent by nature.
++//!
++//! A [`crate::vt_grid::Snapshot`] cannot separate them: it carries no applied-events counter and
++//! no last-output timestamp, and [`crate::vt_grid::GridHealth`] counts only events that were
++//! *missed*, so **a quiet grid and a dead pump produce a byte-identical snapshot**. What makes a
++//! passive proof possible at all is that [`crate::spawn::Terminal::subscribe`] supports
++//! independent subscribers: this module therefore takes **its own** event stream, maintains **its
++//! own** counters on **its own** pump thread, and infers nothing about its liveness from the grid.
++//! The grid's health is reported alongside ([`InputStateReport::grid`]) for the consumer's benefit
++//! and is never consulted in reaching a verdict.
++//!
++//! The layers of the resulting proof, all passive — nothing is ever written into the child to
++//! probe it (2.9a rec 11.6):
++//!
++//! 1. **The pump heartbeat.** The pump ticks once per turn round its loop, on the `recv_timeout`
++//!    wakeup it already needs in order to be stoppable, **whether or not any event arrived**. A
++//!    heartbeat older than [`HEARTBEAT_MAX_AGE`] means this module is not observing the session,
++//!    whatever the session is doing.
++//! 2. **Its own applied-events and output-bytes counters.** Read numbers, monotone upward, so
++//!    "the pipeline is alive" is an observed value rather than an absence of complaint.
++//! 3. **Its own lag counter**, mirrored from the subscription on both arms of the pump loop, so a
++//!    hole in *our* view is a state and not a silence.
++//! 4. **A child-alive probe** supplied by the registry, which reads [`crate::registry::Session`]
++//!    state — written only by that session's wait thread, i.e. by `child.wait()` and by nothing
++//!    else.
++//! 5. **Stream disconnection**, which is the session's publisher closing.
++//!
++//! ## The residual gap, stated rather than carried quietly
++//!
++//! **Nothing here proves that the read syscall at the bottom of the capture path would have
++//! delivered bytes had any arrived.** Every layer above is a proof that *this module* is running,
++//! that its view has no counted holes, that the child is alive and that the stream is open. A
++//! bridge reader or consumer thread that is alive but has stopped delivering — a read that never
++//! returns (spike 2.2 §7 G1 measured exactly that shape), a consumer wedged on something else —
++//! produces no events, ticks no counter of ours, and is **indistinguishable from a genuinely
++//! quiet session** by any passive means. Proving otherwise requires writing into the child and
++//! observing an echo, which rec 11.6 forbids in production and which is what 2.9a used.
++//!
++//! What a consumer should conclude: a [`Liveness::Live`] verdict means *we are observing, and the
++//! session is alive*, **not** *bytes would reach us if the child emitted them*. Round 2's
++//! detectors must therefore never treat a long quiet window as sufficient evidence on its own —
++//! it is a necessary gate, never sufficient (2.9a rec 11.3, *measured and reproduced*) — and the
++//! honest way to close this gap is a positive signal from inside the session, which on a `Full`
++//! shell the `C`/`D` marks already are.
++//!
++//! ## What is tested, and where
++//!
++//! `crates/manifoldd/tests/input_state_2_9b.rs`. The load-bearing one is the dead-reader arm:
++//! a **real** [`crate::spawn::pty::bridge::Bridge`] with a real reader thread and real traffic,
++//! with this module's own consumption starved through the [`EventSource`] seam, asserting that the
++//! module reports its own staleness and refuses the verdict it gives on the same fixture when the
++//! seam is not starved. That is the non-destructive replacement for 2.9a's byte-write probe, and
++//! it needed no new fault point in `faults.rs`.
++
++use std::io;
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++use std::sync::mpsc::RecvTimeoutError;
++use std::sync::{Arc, Mutex, MutexGuard};
++use std::thread::JoinHandle;
++use std::time::{Duration, Instant};
++
++use protocol::daemon_msg::{
++    InstrumentationEvidence, InstrumentationReading, InstrumentationState,
++};
++
++use crate::osc133::{Anomaly, Osc133Scanner, Phase};
++use crate::spawn::pty::{EventStream, PtyEvent};
++use crate::spawn::Terminal;
++use crate::vt_grid::{GridHealth, Snapshot, VtGrid};
++
++/// How long the pump blocks in one `recv_timeout` before coming up for air.
++///
++/// Same reasoning as [`crate::vt_grid`]'s `PUMP_POLL` and the bridge consumer's `CONSUMER_POLL`:
++/// `mpsc` cannot wake a parked `recv` from the receiver's side, so a thread that must be
++/// stoppable has to poll. Here it does double duty as the heartbeat interval.
++pub const HEARTBEAT_POLL: Duration = Duration::from_millis(100);
++
++/// How stale the pump heartbeat may get before this module stops vouching for its own liveness.
++///
++/// **This is not a quiet band and must never be confused with one.** It bounds how long the
++/// *observer* may go unheard from, not how long the *session* may be silent; the quiet band that
++/// decides whether silence means anything is round 2's, is derived from a measured distribution
++/// (decision D5), and will be at least an order of magnitude larger than this.
++///
++/// Three [`HEARTBEAT_POLL`] periods. **The direction each side constrains:**
++///
++/// - It is a **lower** bound on tolerance: it must be strictly greater than one `HEARTBEAT_POLL`,
++///   or an ordinary scheduling hiccup on a loaded Windows box reads as a dead observer and every
++///   verdict degrades to `Unknown`. One missed tick is a hiccup; three consecutive ones are not.
++/// - It is an **upper** bound on blindness: a dead pump is reported within this window, so a
++///   verdict can never be read off a silence that started before we stopped watching. It must
++///   therefore stay far below round 2's quiet band, which is the interval a verdict *is* read off.
++pub const HEARTBEAT_MAX_AGE: Duration = Duration::from_millis(300);
++
++// -------------------------------------------------------------------------------------------
++// The event source seam
++// -------------------------------------------------------------------------------------------
++
++/// Where this module's own events come from.
++///
++/// In production this is exactly one thing — an [`EventStream`] from
++/// [`crate::spawn::Terminal::subscribe`]. It is a trait for one reason, and it is the reason
++/// decision D4 gave for preferring a starvable seam over a new fault point: **a test needs to
++/// leave the capture path dead while the session stays alive**, and the existing `FaultPoint` set
++/// fails thread *spawn*, not mid-run delivery. Interposing here starves this module's consumption
++/// of a real, live, fanning-out bridge without touching `spawn/**` or `faults.rs`.
++pub trait EventSource: Send {
++    /// Block for at most `timeout` waiting for the next event. Implementations **must** honour
++    /// the timeout; a source that blocks past it delays [`InputState::stop`] by that much, since
++    /// the pump's only blocking call is this one.
++    fn recv_timeout(&self, timeout: Duration) -> Result<PtyEvent, RecvTimeoutError>;
++
++    /// Events dropped before they reached us, monotone. See [`EventStream::lagged`].
++    fn lagged(&self) -> u64;
++}
++
++impl EventSource for EventStream {
++    fn recv_timeout(&self, timeout: Duration) -> Result<PtyEvent, RecvTimeoutError> {
++        EventStream::recv_timeout(self, timeout)
++    }
++
++    fn lagged(&self) -> u64 {
++        EventStream::lagged(self)
++    }
++}
++
++/// Whether the session's child is still running. Supplied by the registry; see
++/// [`InputState::attach`].
++pub type ChildProbe = Box<dyn Fn() -> bool + Send + Sync>;
++
++// -------------------------------------------------------------------------------------------
++// Reported types
++// -------------------------------------------------------------------------------------------
++
++/// What a session is doing, as far as this module can honestly say.
++///
++/// Four states, per decision D1. `Unknown` is the default and is not a failure: it is what an
++/// honest answer looks like when the evidence does not reach a verdict.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum SessionActivity {
++    /// Nothing here reaches a verdict. Always accompanied by a [`Basis`] saying why.
++    Unknown,
++    /// A command is executing.
++    Running,
++    /// A shell is sitting at a prompt, with nothing running.
++    AtPrompt,
++    /// Something in the session is waiting for the user to type.
++    ///
++    /// **No code path in round 1 produces this.** The recognizers that will are round 2's, and
++    /// they sit behind the [`Liveness::Live`] gate that
++    /// `the_module_refuses_a_verdict_when_its_own_reader_is_dead` pins.
++    AwaitingInput,
++}
++
++/// How much weight to put on a verdict.
++///
++/// 2.9a rec 11.5 (graded **argued**, not measured — the gate found no measurement establishing
++/// that a boolean is insufficient) asks for `Osc133` vs `Heuristic` rather than a bare answer.
++/// `Insufficient` is the third case the recommendation does not name and this module needs: no
++/// evidence reached a verdict at all.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Confidence {
++    /// The shell said so through an OSC 133 mark.
++    Osc133,
++    /// A heuristic decided. **No round-1 path produces this**; round 2's detectors do.
++    Heuristic,
++    /// Nothing decided; the activity is `Unknown`.
++    Insufficient,
++}
++
++/// Why the reported activity is what it is.
++///
++/// Exists so that a consumer — and a test — can tell *the detector fired because of the signal*
++/// from *the detector fired because everything returns the same default*.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Basis {
++    /// An OSC 133 mark put the session in this phase, and the capture path was proven live first.
++    Osc133Phase(Phase),
++    /// **Refused.** The capture path could not be vouched for, so no verdict was read off what
++    /// was or was not observed. The accompanying [`Liveness`] says which layer failed.
++    CapturePathNotProven,
++    /// The capture path is live and no authoritative signal is present. In round 1 that is the
++    /// end of the road; round 2's inference layer lands exactly here.
++    NoAuthoritativeSignal,
++}
++
++/// Whether this module is observing the session at all.
++///
++/// Every variant carries read numbers rather than a bare verdict, because "nothing reported a
++/// problem" is also what a broken instrument reports.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Liveness {
++    /// The pump ticked within [`HEARTBEAT_MAX_AGE`], the stream is open, and the child is alive.
++    ///
++    /// Read the module docs' residual-gap paragraph before treating this as *bytes would reach us
++    /// if the child emitted them*. It does not say that.
++    Live {
++        events_applied: u64,
++        pump_ticks: u64,
++        tick_age_ms: u64,
++    },
++    /// [`InputState::stop`] was called: this module is deliberately no longer watching.
++    MonitorStopped { events_applied: u64 },
++    /// The event stream disconnected — the session's publisher is gone. No further event will
++    /// ever arrive, so nothing later can be concluded from silence.
++    CaptureClosed { events_applied: u64 },
++    /// **The pump has not been heard from within [`HEARTBEAT_MAX_AGE`].** Includes the
++    /// never-started case, where `pump_ticks == 0`: before the pump's first tick nothing has been
++    /// observed, and vouching for a liveness we have not yet seen is the startup blind spot this
++    /// avoids.
++    CaptureStale { tick_age_ms: u64, pump_ticks: u64 },
++    /// The child is gone (exited, terminated, or the session record itself dropped). Whatever the
++    /// session was waiting for, it is not waiting now.
++    SessionEnded { events_applied: u64 },
++}
++
++impl Liveness {
++    /// Whether a verdict may be read from what this module has observed.
++    ///
++    /// The single gate. Every activity above `Unknown` passes through it, including the
++    /// OSC 133-authoritative ones — a stale `Executing` phase served as `Running` is as much a
++    /// lie as a stale quiet window served as `AwaitingInput`.
++    pub fn permits_verdict(&self) -> bool {
++        matches!(self, Liveness::Live { .. })
++    }
++}
++
++/// One consistent read of a session's input state.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct InputStateReport {
++    pub activity: SessionActivity,
++    pub confidence: Confidence,
++    pub basis: Basis,
++    pub liveness: Liveness,
++    pub instrumentation: InstrumentationReading,
++    /// The **grid's** health, reported for the consumer and never consulted here. A lagged grid
++    /// cannot be trusted to render, which is a different question from whether this module is
++    /// observing the session — and conflating them is what the module docs' independent-stream
++    /// argument exists to prevent.
++    pub grid: GridHealth,
++}
++
++// -------------------------------------------------------------------------------------------
++// Counters
++// -------------------------------------------------------------------------------------------
++
++/// The module's own instrument. Written by the pump thread, read by anyone.
++struct Counters {
++    started: Instant,
++    events_applied: AtomicU64,
++    output_bytes: AtomicU64,
++    pump_ticks: AtomicU64,
++    /// Milliseconds since `started` at the pump's last turn round its loop.
++    last_tick_ms: AtomicU64,
++    lagged: AtomicU64,
++    disconnected: AtomicBool,
++    /// Set by the pump on its way out. A **positive** report that the thread finished, so
++    /// "no thread was left behind" is an asserted value rather than an absence of evidence.
++    pump_exited: AtomicBool,
++}
++
++impl Counters {
++    fn new() -> Self {
++        Counters {
++            started: Instant::now(),
++            events_applied: AtomicU64::new(0),
++            output_bytes: AtomicU64::new(0),
++            pump_ticks: AtomicU64::new(0),
++            last_tick_ms: AtomicU64::new(0),
++            lagged: AtomicU64::new(0),
++            disconnected: AtomicBool::new(false),
++            pump_exited: AtomicBool::new(false),
++        }
++    }
++
++    fn now_ms(&self) -> u64 {
++        self.started.elapsed().as_millis() as u64
++    }
++
++    /// One turn round the pump loop, traffic or not.
++    fn tick(&self) {
++        self.last_tick_ms.store(self.now_ms(), Ordering::SeqCst);
++        self.pump_ticks.fetch_add(1, Ordering::SeqCst);
++    }
++
++    fn note_applied(&self, event: &PtyEvent) {
++        self.events_applied.fetch_add(1, Ordering::SeqCst);
++        if let PtyEvent::Output(bytes) = event {
++            self.output_bytes
++                .fetch_add(bytes.len() as u64, Ordering::SeqCst);
++        }
++    }
++
++    /// Mirror the subscription's drop count. `fetch_max` because a hole cannot be filled in later.
++    fn note_lagged(&self, total: u64) {
++        self.lagged.fetch_max(total, Ordering::SeqCst);
++    }
++
++    /// How long since the pump was last heard from. Saturating: the clock and the stored reading
++    /// are taken at different moments and a negative age is not a thing to report.
++    fn tick_age_ms(&self) -> u64 {
++        self.now_ms()
++            .saturating_sub(self.last_tick_ms.load(Ordering::SeqCst))
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// The OSC 133 side
++// -------------------------------------------------------------------------------------------
++
++/// The scanner plus the tallies that outlive its bounded queues.
++///
++/// [`Osc133Scanner`] retains a capped number of envelopes and anomalies and **drops the oldest**,
++/// so a reading computed by walking those queues would silently change as a session got longer.
++/// These counters are taken as the events go past instead.
++struct Scan {
++    scanner: Osc133Scanner,
++    /// Highest closed-envelope id already counted below.
++    watermark: u64,
++    command_marks_seen: u64,
++    finish_without_execute: u64,
++    envelopes_with_output_span: u64,
++    /// Whether the previous tally saw the scanner mid-execution, so a `C` is counted once rather
++    /// than once per event that arrives while it is in force.
++    was_executing: bool,
++}
++
++impl Scan {
++    fn new() -> Self {
++        Scan {
++            scanner: Osc133Scanner::new(),
++            watermark: 0,
++            command_marks_seen: 0,
++            finish_without_execute: 0,
++            envelopes_with_output_span: 0,
++            was_executing: false,
++        }
++    }
++
++    fn apply(&mut self, event: &PtyEvent) {
++        self.scanner.apply(event);
++        self.tally();
++    }
++
++    /// Fold everything new since the last call into the running counters.
++    ///
++    /// **Anomalies are drained.** This scanner belongs to this module and to no one else, so
++    /// draining is safe; the tallies below are the surface a consumer reads instead, and leaving
++    /// them in a capped queue would mean a long session's early `FinishWithoutExecute` — the one
++    /// positive signal for `PartialNoCommandMark` — scrolling away.
++    ///
++    /// Envelopes are **not** drained: 2.10 and round 2 read them. They are walked by id
++    /// watermark, which can undercount if more than `MAX_RETAINED_ENVELOPES` close between two
++    /// events. That direction is deliberate and stated: undercounting output spans can only ever
++    /// report **less** capability than the shell has (`Full` degrading to `PendingFirstCommand`),
++    /// never more.
++    fn tally(&mut self) {
++        for anomaly in self.scanner.drain_anomalies() {
++            if matches!(anomaly, Anomaly::FinishWithoutExecute { .. }) {
++                self.finish_without_execute += 1;
++            }
++        }
++        let executing = matches!(self.scanner.phase(), Some(Phase::Executing));
++        if executing && !self.was_executing {
++            self.command_marks_seen += 1;
++        }
++        self.was_executing = executing;
++        let mut newest = self.watermark;
++        for env in self.scanner.envelopes().iter().filter(|e| e.id > self.watermark) {
++            if env.output.is_some() {
++                self.envelopes_with_output_span += 1;
++            }
++            newest = newest.max(env.id);
++        }
++        self.watermark = newest;
++    }
++
++    fn evidence(&self) -> InstrumentationEvidence {
++        let stats = self.scanner.stats();
++        InstrumentationEvidence {
++            output_bytes: stats.bytes,
++            osc_strings: stats.osc_strings,
++            marks: stats.marks,
++            command_marks_seen: self.command_marks_seen,
++            finish_without_execute: self.finish_without_execute,
++            envelopes_with_output_span: self.envelopes_with_output_span,
++        }
++    }
++
++    /// The three-valued state, derived from **positive signals only**.
++    ///
++    /// `missed` is this module's own lag count, not the grid's: marks that were inside dropped
++    /// events were never scanned, and `marks == 0` over a holed view is not evidence of anything.
++    ///
++    /// **One deliberate divergence from the wording of `docs/p2-open-decisions.md` §1 ruling 2**,
++    /// which defines `Full` as *zero anomalies and output spans present*. Zero anomalies is not a
++    /// usable condition on Windows: `cmd`'s `PROMPT` emits `OSC 133;D` unconditionally, so the
++    /// first prompt of **every** `cmd` session reports the end of a command that never began —
++    /// one `OrphanMark`, by design, on a perfectly healthy fully-instrumented session (see
++    /// [`Anomaly`]'s own docs, which say to match on the variant and never on the count). The
++    /// decisive measurement is the one the ruling's table actually turns on: **the output span**,
++    /// and the `C` mark that opens it.
++    fn reading(&self, missed: u64) -> InstrumentationReading {
++        let evidence = self.evidence();
++        if missed > 0 {
++            return InstrumentationReading::ViewIncomplete {
++                missed,
++                output_bytes: evidence.output_bytes,
++            };
++        }
++        if evidence.output_bytes == 0 {
++            return InstrumentationReading::NoOutputYet;
++        }
++        let state = if evidence.envelopes_with_output_span > 0 || evidence.command_marks_seen > 0 {
++            InstrumentationState::Full
++        } else if evidence.finish_without_execute > 0 {
++            InstrumentationState::PartialNoCommandMark
++        } else if evidence.marks == 0 {
++            InstrumentationState::Uninstrumented
++        } else {
++            return InstrumentationReading::PendingFirstCommand {
++                marks: evidence.marks,
++                output_bytes: evidence.output_bytes,
++            };
++        };
++        InstrumentationReading::Measured { state, evidence }
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// The assembly
++// -------------------------------------------------------------------------------------------
++
++/// A live session's [`VtGrid`], [`Osc133Scanner`] and input-state evaluator, with the pump that
++/// keeps the second one fed and the instrument that says whether it is being fed.
++///
++/// Ruling R1's per-session assembly. Every method takes `&self`: the registry holds this behind
++/// an `Arc` and teardown has to be able to stop it without owning it.
++pub struct InputState {
++    /// Fed by its own subscription and its own thread, inside [`VtGrid`]. Behind a mutex only so
++    /// that [`InputState::stop`] can reach `VtGrid::stop`, which needs `&mut`.
++    grid: Mutex<VtGrid>,
++    scan: Arc<Mutex<Scan>>,
++    counters: Arc<Counters>,
++    stop: Arc<AtomicBool>,
++    pump: Mutex<Option<JoinHandle<()>>>,
++    child_alive: ChildProbe,
++}
++
++impl InputState {
++    /// Attach to a live PTY-backed session.
++    ///
++    /// **Subscribes twice, and the order matters twice.** Two subscriptions because the grid must
++    /// have its own (2.5's design) and this module must have its own (the module docs' liveness
++    /// argument) — each subscriber gets its own bounded queue and its own copy of every event, so
++    /// neither steals from the other or from 2.4's tap.
++    ///
++    /// The size is read **after** subscribing, deliberately. A resize landing in between is then
++    /// published to the new subscriber *and* included in the size we start at, so the grid applies
++    /// one redundant resize to the size it is already at, which is a no-op. Reading the size first
++    /// would leave the grid one epoch behind with no marker ever to correct it.
++    pub fn attach(
++        terminal: &Arc<dyn Terminal>,
++        child_alive: ChildProbe,
++        scrollback: usize,
++    ) -> io::Result<Self> {
++        let own = terminal.subscribe();
++        let grid_stream = terminal.subscribe();
++        let size = terminal.info().size;
++        let grid = VtGrid::attach(grid_stream, size, scrollback)?;
++        Self::from_parts(Box::new(own), grid, child_alive)
++    }
++
++    /// The seam: any [`EventSource`] and an already-attached grid.
++    ///
++    /// This is what makes the dead-reader arm testable without a new fault point — see
++    /// [`EventSource`]. It is `pub` for the integration test and for round 2; production has
++    /// exactly one caller, [`InputState::attach`].
++    pub fn from_parts(
++        source: Box<dyn EventSource>,
++        grid: VtGrid,
++        child_alive: ChildProbe,
++    ) -> io::Result<Self> {
++        let scan = Arc::new(Mutex::new(Scan::new()));
++        let counters = Arc::new(Counters::new());
++        let stop = Arc::new(AtomicBool::new(false));
++
++        let pump = {
++            let scan = Arc::clone(&scan);
++            let counters = Arc::clone(&counters);
++            let stop = Arc::clone(&stop);
++            std::thread::Builder::new()
++                .name("manifoldd-input-state".to_string())
++                .spawn(move || pump(source, scan, counters, stop))
++                .map_err(|e| {
++                    io::Error::new(e.kind(), format!("starting the input-state pump thread: {e}"))
++                })?
++        };
++
++        Ok(InputState {
++            grid: Mutex::new(grid),
++            scan,
++            counters,
++            stop,
++            pump: Mutex::new(Some(pump)),
++            child_alive,
++        })
++    }
++
++    /// Whether this module is observing the session, and on what numbers.
++    ///
++    /// **Precedence is deliberate and each step is a different fact**, checked most-disqualifying
++    /// first:
++    ///
++    /// 1. `MonitorStopped` — we stopped watching, so every counter below is frozen by us and a
++    ///    staleness report would name the wrong cause.
++    /// 2. `CaptureClosed` — the stream disconnected; that is *why* the pump stopped ticking, and
++    ///    reporting the symptom instead of the cause would send a consumer looking for a bug.
++    /// 3. `CaptureStale` — the pump is not running and nothing explains it. **This is the
++    ///    dangerous case and it must outrank the ones below**: if we are not observing, nothing we
++    ///    could say about the child is current.
++    /// 4. `SessionEnded` — the child is gone.
++    /// 5. `Live`.
++    pub fn liveness(&self) -> Liveness {
++        let events_applied = self.counters.events_applied.load(Ordering::SeqCst);
++        if self.stop.load(Ordering::SeqCst) {
++            return Liveness::MonitorStopped { events_applied };
++        }
++        if self.counters.disconnected.load(Ordering::SeqCst) {
++            return Liveness::CaptureClosed { events_applied };
++        }
++        let tick_age_ms = self.counters.tick_age_ms();
++        let pump_ticks = self.counters.pump_ticks.load(Ordering::SeqCst);
++        if pump_ticks == 0 || tick_age_ms > HEARTBEAT_MAX_AGE.as_millis() as u64 {
++            return Liveness::CaptureStale {
++                tick_age_ms,
++                pump_ticks,
++            };
++        }
++        if !(self.child_alive)() {
++            return Liveness::SessionEnded { events_applied };
++        }
++        Liveness::Live {
++            events_applied,
++            pump_ticks,
++            tick_age_ms,
++        }
++    }
++
++    /// The measured shell-integration state, or the honest reason there is not one yet.
++    pub fn instrumentation(&self) -> InstrumentationReading {
++        let missed = self.counters.lagged.load(Ordering::SeqCst);
++        lock(&self.scan).reading(missed)
++    }
++
++    /// The evaluator.
++    ///
++    /// One shape, and the gate is the first thing in it: **no verdict is read off anything until
++    /// liveness is independently proven, by a mechanism that is not the one under test.** The
++    /// OSC 133 layer is primary and authoritative where present (rec 11.1) and there is nothing
++    /// below it in round 1, so `Unknown` with [`Basis::NoAuthoritativeSignal`] is the honest
++    /// answer on an uninstrumented shell — reported, not silently defaulted.
++    pub fn report(&self) -> InputStateReport {
++        let liveness = self.liveness();
++        let instrumentation = self.instrumentation();
++        let grid = lock(&self.grid).health();
++
++        let (activity, confidence, basis) = if liveness.permits_verdict() {
++            match lock(&self.scan).scanner.phase() {
++                // `AtPrompt` and `Editing` are both "a shell, waiting for a command line, with
++                // nothing running". They are one product state and two protocol phases; the
++                // phase itself is carried on the basis so the distinction is not lost.
++                Some(phase @ (Phase::AtPrompt | Phase::Editing)) => (
++                    SessionActivity::AtPrompt,
++                    Confidence::Osc133,
++                    Basis::Osc133Phase(phase),
++                ),
++                Some(phase @ Phase::Executing) => (
++                    SessionActivity::Running,
++                    Confidence::Osc133,
++                    Basis::Osc133Phase(phase),
++                ),
++                None => (
++                    SessionActivity::Unknown,
++                    Confidence::Insufficient,
++                    Basis::NoAuthoritativeSignal,
++                ),
++            }
++        } else {
++            (
++                SessionActivity::Unknown,
++                Confidence::Insufficient,
++                Basis::CapturePathNotProven,
++            )
++        };
++
++        InputStateReport {
++            activity,
++            confidence,
++            basis,
++            liveness,
++            instrumentation,
++            grid,
++        }
++    }
++
++    /// This session's screen, from the grid this assembly owns.
++    pub fn grid_snapshot(&self) -> Snapshot {
++        lock(&self.grid).snapshot()
++    }
++
++    /// One viewport row in **column space** — see [`crate::vt_grid::GridCore::row_untrimmed`].
++    /// Round 2's cursor-gap comparison needs this; nothing in round 1 consults it.
++    pub fn row_untrimmed(&self, row: u16) -> Option<Vec<char>> {
++        lock(&self.grid).row_untrimmed(row)
++    }
++
++    /// Read the raw counters. Exposed so a test — and 2.10 — can assert a *read number* rather
++    /// than the absence of a complaint.
++    pub fn observed(&self) -> Observed {
++        Observed {
++            events_applied: self.counters.events_applied.load(Ordering::SeqCst),
++            output_bytes: self.counters.output_bytes.load(Ordering::SeqCst),
++            pump_ticks: self.counters.pump_ticks.load(Ordering::SeqCst),
++            missed: self.counters.lagged.load(Ordering::SeqCst),
++            pump_exited: self.counters.pump_exited.load(Ordering::SeqCst),
++        }
++    }
++
++    /// Stop watching, and leave nothing running. Idempotent.
++    ///
++    /// **Bounded by construction rather than by a deadline**, exactly as `VtGrid::stop` is: the
++    /// pump's only blocking call is [`EventSource::recv_timeout`], so it observes the flag within
++    /// one [`HEARTBEAT_POLL`] for any source that honours its timeout — which the production
++    /// source, an `mpsc` receiver, does. Nothing here touches a PTY handle or calls into `spawn`,
++    /// so unlike `SessionControl::release` there is no step that can fail to return.
++    ///
++    /// The flag is set **before** the grid is joined so the two waits overlap rather than adding
++    /// up; teardown pays one poll, not two.
++    pub fn stop(&self) {
++        self.stop.store(true, Ordering::SeqCst);
++        lock(&self.grid).stop();
++        if let Some(pump) = lock(&self.pump).take() {
++            let _ = pump.join();
++        }
++    }
++}
++
++impl Drop for InputState {
++    fn drop(&mut self) {
++        self.stop();
++    }
++}
++
++/// A read of the module's own instrument.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Observed {
++    /// Events this module applied to its scanner. **A lower bound to assert on**: it rises, and a
++    /// dead pipeline leaves it at zero.
++    pub events_applied: u64,
++    pub output_bytes: u64,
++    /// Turns round the pump loop, traffic or not.
++    pub pump_ticks: u64,
++    /// Events dropped before reaching us.
++    pub missed: u64,
++    /// The pump thread ran to completion. A positive no-leak signal.
++    pub pump_exited: bool,
++}
++
++/// The pump. One turn = one heartbeat, whether or not an event arrived.
++fn pump(
++    source: Box<dyn EventSource>,
++    scan: Arc<Mutex<Scan>>,
++    counters: Arc<Counters>,
++    stop: Arc<AtomicBool>,
++) {
++    while !stop.load(Ordering::SeqCst) {
++        // Before the blocking call, so the heartbeat is a claim about *this* turn having started
++        // rather than about the last one having finished.
++        counters.tick();
++        match source.recv_timeout(HEARTBEAT_POLL) {
++            Ok(event) => {
++                lock(&scan).apply(&event);
++                counters.note_applied(&event);
++                // Read the drop counter on the SAME turn the event was applied — the publisher
++                // increments it, so it can rise at any moment.
++                counters.note_lagged(source.lagged());
++            }
++            // **The same read on the idle arm, and it is not redundant.** `crate::vt_grid`'s pump
++            // carries this pair for a measured reason: events are only dropped when the queue is
++            // full, so the busy arm sees almost every hole — but the *last* drop of a session may
++            // not be visible to this thread before no further event arrives to prompt another
++            // read. Without this, a quiet session with a hole in its view reports a complete one,
++            // and a hole is exactly what makes `marks == 0` meaningless.
++            Err(RecvTimeoutError::Timeout) => counters.note_lagged(source.lagged()),
++            Err(RecvTimeoutError::Disconnected) => {
++                counters.disconnected.store(true, Ordering::SeqCst);
++                break;
++            }
++        }
++    }
++    counters.pump_exited.store(true, Ordering::SeqCst);
++}
++
++/// A poisoned lock here means a previous reader panicked while holding it. The state is still
++/// structurally valid — `apply` is a single call and leaves no half-applied event — and refusing
++/// to report a session's state because an unrelated thread died is worse than proceeding.
++fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
++    m.lock().unwrap_or_else(|e| e.into_inner())
++}
+diff --git a/crates/manifoldd/src/lib.rs b/crates/manifoldd/src/lib.rs
+index 56af43b..e842177 100644
+--- a/crates/manifoldd/src/lib.rs
++++ b/crates/manifoldd/src/lib.rs
+@@ -40,6 +40,9 @@
+ //! - [`osc133`] — command anchors, scanned off the raw byte stream *beside* the grid.
+ //! - [`diff`] — replays an [`osc133::CommandEnvelope`]'s output span against a grid to answer
+ //!   "what changed since this mark".
++//! - [`input_state`] — the per-session assembly of a grid, an OSC 133 scanner and the instrument
++//!   that says whether either is actually being fed. What a session is waiting for, and how much
++//!   to believe the answer.
+ //! - [`faults`] — task 2.13's injectable failure seam, compiled out of every product build.
+ 
+ // First, and `#[macro_use]`: `fail_if_armed!` / `fault_note!` are textually scoped, so every
+@@ -50,6 +53,7 @@ pub mod faults;
+ pub mod bounded;
+ pub mod cli;
+ pub mod diff;
++pub mod input_state;
+ pub mod ipc;
+ pub mod osc133;
+ pub mod recorder;
+diff --git a/crates/manifoldd/src/registry.rs b/crates/manifoldd/src/registry.rs
+index 805a376..e084947 100644
+--- a/crates/manifoldd/src/registry.rs
++++ b/crates/manifoldd/src/registry.rs
+@@ -11,7 +11,7 @@
+ 
+ use std::collections::BTreeMap;
+ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
++use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+ use std::thread;
+ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+ 
+@@ -20,27 +20,38 @@ use protocol::daemon_msg::{
+ };
+ 
+ use crate::bounded::run_bounded;
++use crate::input_state::{ChildProbe, InputState};
+ use crate::spawn::{SessionControl, SessionSpawner, SpawnSpec, Spawned, Terminal, WriteOrigin};
++use crate::vt_grid::DEFAULT_SCROLLBACK;
+ 
+ /// How long a session gets to end on its own after being asked to.
+ ///
+ /// Sized against the acceptance it has to fit inside: `kill` must force-terminate a wedged child
+ /// in under 2s, and `stop` runs stop-request + grace + force-kill + force-wait + release in
+-/// sequence: 250 + 750 + 250 + 750 + 500 = **2.5s** is the worst case for one session. `kill`
+-/// skips the grace window entirely — and with it the stop request — so its worst case is
+-/// **1.5s**, which is what the under-2s acceptance is measured against.
++/// sequence: 250 + 750 + 250 + 750 + 500 = **2.5s** of deadlines for one session. `kill` skips the
++/// grace window entirely — and with it the stop request — so its deadline total is **1.5s**, which
++/// is what the under-2s acceptance is measured against.
+ ///
+-/// Both numbers grew by task 2.13's [`FORCE_KILL_DEADLINE`]; every quoted figure in this file
+-/// moved with them.
++/// **Task 2.9b adds one step that is bounded by construction rather than by a deadline**: stopping
++/// the session's input-state assembly, which observes the flag within one poll of its own
++/// (`input_state::HEARTBEAT_POLL`, 100ms) and cannot block on any OS call. It runs first, and the
++/// two thread joins inside it overlap, so it adds **≈0.1s**: worst case **≈2.6s** for `stop` and
++/// **≈1.6s** for `kill`, still inside the under-2s acceptance with 0.4s of margin. It is a
++/// construction bound and not a deadline on purpose — there is nothing here that *can* fail to
++/// return, so a deadline would only add a way to give up on a wait that always ends.
++///
++/// Both deadline totals grew by task 2.13's [`FORCE_KILL_DEADLINE`]; every quoted figure in this
++/// file moved with them.
+ pub const GRACE: Duration = Duration::from_millis(750);
+ 
+ /// How long to give a session to *accept* a stop request, before forcing it.
+ ///
+ /// Small on purpose: asking a session to stop is meant to be a non-blocking signal, so reaching
+ /// this deadline already means something is wrong and the force path below is the answer. It adds
+-/// to `stop`'s worst case (0.25 + 0.75 + 0.25 + 0.75 + 0.5 = 2.5s per session) and **not** to
+-/// `kill`'s, which skips the grace window and therefore this step entirely — so the "kill a wedged
+-/// child in under 2s" acceptance sees only [`FORCE_KILL_DEADLINE`], at 1.5s.
++/// to `stop`'s deadline total (0.25 + 0.75 + 0.25 + 0.75 + 0.5 = 2.5s per session, plus [`GRACE`]'s
++/// note on the ≈0.1s construction-bounded monitor stop) and **not** to `kill`'s, which skips the
++/// grace window and therefore this step entirely — so the "kill a wedged child in under 2s"
++/// acceptance sees only [`FORCE_KILL_DEADLINE`], at 1.5s of deadlines.
+ pub const STOP_REQUEST_DEADLINE: Duration = Duration::from_millis(250);
+ 
+ /// How long to wait for the exit that a force-kill should have produced. Reaching this means the
+@@ -110,6 +121,18 @@ pub struct Session {
+     control: Arc<dyn SessionControl>,
+     /// The terminal side, for PTY-backed sessions only.
+     terminal: Option<Arc<dyn Terminal>>,
++    /// Task 2.9b's per-session assembly: a grid, an OSC 133 scanner, and the instrument that says
++    /// whether either is being fed. **`Some` exactly when `terminal` is `Some`.**
++    ///
++    /// A `OnceLock` rather than a plain field because the assembly holds a `Weak<Session>` as its
++    /// child-alive probe, so it can only be built *after* this `Arc` exists. Set exactly once, in
++    /// [`Registry::create`], and never cleared — a stopped assembly is a frozen model that can
++    /// still be read, which is what a client asking about an exited session wants.
++    ///
++    /// An attach failure **fails the create** rather than leaving this empty. Otherwise `None`
++    /// would mean either "no terminal" or "the monitor silently did not start", which is the
++    /// indistinguishable-from-dead shape the whole module exists to avoid.
++    input_state: OnceLock<Arc<InputState>>,
+     /// Set before the kill, read by the wait thread when the exit lands. It is what distinguishes
+     /// "exited on its own" from "we terminated it" without the wait thread having to be told
+     /// twice or the teardown path having to write state it did not observe.
+@@ -140,6 +163,20 @@ impl Session {
+         self.terminal.as_ref()
+     }
+ 
++    /// Task 2.9b's input-state assembly. `None` exactly for a session with no terminal — see the
++    /// field's docs for why an attach failure is not a `None`.
++    pub fn input_state(&self) -> Option<&Arc<InputState>> {
++        self.input_state.get()
++    }
++
++    /// Stop observing this session. Idempotent, and a no-op for a session that never had a
++    /// terminal. Called by [`teardown`] and by the failed-create path.
++    pub fn stop_input_state(&self) {
++        if let Some(monitor) = self.input_state.get() {
++            monitor.stop();
++        }
++    }
++
+     /// Write client-supplied bytes into the session, **after checking it is alive**.
+     ///
+     /// The liveness check is the whole reason this method exists rather than callers reaching
+@@ -261,12 +298,38 @@ impl Registry {
+             started_unix_ms: now_unix_ms(),
+             control,
+             terminal,
++            input_state: OnceLock::new(),
+             forced: AtomicBool::new(false),
+             state: Mutex::new(SessionState::Running),
+             exited: Condvar::new(),
+         });
+         lock(&self.sessions).insert(id, Arc::clone(&session));
+ 
++        // **Task 2.9b ruling R1: the first live wiring of 2.5's grid and 2.7's scanner.** Nothing
++        // on trunk constructed either for a live session; both shipped as libraries. The probe is
++        // a `Weak`, so the assembly cannot keep the session alive, and it reads the one piece of
++        // state whose only writer is the wait thread below.
++        if let Some(terminal) = session.terminal() {
++            let watched = Arc::downgrade(&session);
++            let alive: ChildProbe = Box::new(move || {
++                // A dropped session record is a session that is definitively gone; the registry
++                // retains exited sessions, so in practice only a test reaches that arm.
++                watched.upgrade().is_some_and(|s| s.is_running())
++            });
++            match InputState::attach(terminal, alive, DEFAULT_SCROLLBACK) {
++                Ok(monitor) => {
++                    let _ = session.input_state.set(Arc::new(monitor));
++                }
++                Err(e) => {
++                    return Err(self.abandon_create(
++                        &session,
++                        e,
++                        "attaching the input-state monitor",
++                    ))
++                }
++            }
++        }
++
+         // One thread per session, parked in a blocking wait for its whole life. This is the only
+         // writer of session state, and the only reason the daemon ever learns a child is gone.
+         let watched = Arc::clone(&session);
+@@ -276,43 +339,59 @@ impl Registry {
+         })
+         // A session whose exit nobody is watching would sit in the registry as Running
+         // forever and make every teardown of it hit a deadline. Better to fail the create.
+-        .map_err(|e| {
+-            // Bounded for the same reason as `teardown`'s, and against the same hazard: this path
+-            // also runs on a live PTY session whose console host may be wedged. Sibling of item
+-            // C1, swept rather than left as the one unbounded copy.
+-            let control = Arc::clone(&session.control);
+-            if run_bounded(FORCE_KILL_DEADLINE, move || control.force_kill()).is_none() {
+-                eprintln!(
+-                    "manifoldd: session {id} did not accept the force-kill within {FORCE_KILL_DEADLINE:?} while failing to start"
+-                );
+-            }
+-            // `force_kill` takes the processes; **`release` is what takes the OS objects**,
+-            // and this path used to skip it. Every other resource has an owner that closes
+-            // it — the pipe handles belong to their I/O threads, the job and the process
+-            // handle to their wrappers — but the pseudoconsole deliberately has no `Drop`
+-            // (its close may block, so it must only ever run under a bound), which made the
+-            // `HPCON` the one kernel object this path silently orphaned.
+-            //
+-            // Bounded, because that is the whole reason `ConPty` has no `Drop`: reaching the
+-            // deadline here leaks the same handle it would have leaked anyway, and does not
+-            // hang a `session create` that has already failed.
+-            let control = Arc::clone(&session.control);
+-            if run_bounded(RELEASE_DEADLINE, move || control.release()).is_none() {
+-                eprintln!(
+-                    "manifoldd: session {id} did not release within {RELEASE_DEADLINE:?} \
+-                         while failing to start; a pseudoconsole handle is leaked"
+-                );
+-            }
+-            lock(&self.sessions).remove(&id);
+-            std::io::Error::new(
+-                e.kind(),
+-                format!("starting the wait thread for session {id}: {e}"),
+-            )
+-        })?;
++        .map_err(|e| self.abandon_create(&session, e, "starting the wait thread"))?;
+ 
+         Ok(session.info())
+     }
+ 
++    /// Undo a `create` that cannot be completed, and return the error to report.
++    ///
++    /// **Extracted because there are now two arms that need exactly this cleanup** — the 2.9b
++    /// input-state attach and the wait-thread spawn — and a second copy is how one of them
++    /// silently stops doing part of it. The wait-thread arm is the one 2.4 shipped leaking the
++    /// pseudoconsole; see
++    /// `a_wait_thread_that_cannot_start_releases_the_pseudoconsole_and_leaves_no_process`, which
++    /// still covers it through here.
++    fn abandon_create(
++        &self,
++        session: &Arc<Session>,
++        cause: std::io::Error,
++        what: &str,
++    ) -> std::io::Error {
++        let id = session.id;
++        // Whatever was already watching this session must stop watching it. Bounded by
++        // construction, not by a deadline — see `InputState::stop`.
++        session.stop_input_state();
++        // Bounded for the same reason as `teardown`'s, and against the same hazard: this path
++        // also runs on a live PTY session whose console host may be wedged. Sibling of item
++        // C1, swept rather than left as the one unbounded copy.
++        let control = Arc::clone(&session.control);
++        if run_bounded(FORCE_KILL_DEADLINE, move || control.force_kill()).is_none() {
++            eprintln!(
++                "manifoldd: session {id} did not accept the force-kill within {FORCE_KILL_DEADLINE:?} while failing to start"
++            );
++        }
++        // `force_kill` takes the processes; **`release` is what takes the OS objects**,
++        // and this path used to skip it. Every other resource has an owner that closes
++        // it — the pipe handles belong to their I/O threads, the job and the process
++        // handle to their wrappers — but the pseudoconsole deliberately has no `Drop`
++        // (its close may block, so it must only ever run under a bound), which made the
++        // `HPCON` the one kernel object this path silently orphaned.
++        //
++        // Bounded, because that is the whole reason `ConPty` has no `Drop`: reaching the
++        // deadline here leaks the same handle it would have leaked anyway, and does not
++        // hang a `session create` that has already failed.
++        let control = Arc::clone(&session.control);
++        if run_bounded(RELEASE_DEADLINE, move || control.release()).is_none() {
++            eprintln!(
++                "manifoldd: session {id} did not release within {RELEASE_DEADLINE:?} \
++                     while failing to start; a pseudoconsole handle is leaked"
++            );
++        }
++        lock(&self.sessions).remove(&id);
++        std::io::Error::new(cause.kind(), format!("{what} for session {id}: {cause}"))
++    }
++
+     pub fn get(&self, id: SessionId) -> Option<Arc<Session>> {
+         lock(&self.sessions).get(&id).cloned()
+     }
+@@ -331,7 +410,7 @@ impl Registry {
+     /// Graceful drain: ask every session to end, then make sure none of it is left.
+     pub fn drain_all(&self) -> StopOutcome {
+         let sessions: Vec<Arc<Session>> = lock(&self.sessions).values().cloned().collect();
+-        // Sequential, not concurrent. Each teardown is bounded at 2.5s and the session count in
++        // Sequential, not concurrent. Each teardown is bounded at ≈2.6s (see [`GRACE`]) and the session count in
+         // 2.3 is small; doing them in parallel would buy a fraction of a second and cost the
+         // ability to say which session was responsible for a slow stop.
+         StopOutcome {
+@@ -377,6 +456,13 @@ where
+ pub fn teardown(session: &Arc<Session>, grace: Option<Duration>) -> Teardown {
+     let t0 = Instant::now();
+ 
++    // **First, and inside the measured elapsed time.** Task 2.9b's assembly holds two threads and
++    // a subscription to a session that is about to stop existing; a verdict computed from a
++    // session mid-teardown would be a verdict about a state nobody can act on. Bounded by
++    // construction at one poll, not by a deadline — see `InputState::stop` — and counted in
++    // `elapsed_ms` rather than hidden, which is why the budget figures on [`GRACE`] moved.
++    session.stop_input_state();
++
+     let mut outcome = if !session.is_running() {
+         TeardownOutcome::AlreadyExited
+     } else if let Some(grace) = grace {
+diff --git a/crates/manifoldd/src/vt_grid.rs b/crates/manifoldd/src/vt_grid.rs
+index f3e4eba..3ad6b1c 100644
+--- a/crates/manifoldd/src/vt_grid.rs
++++ b/crates/manifoldd/src/vt_grid.rs
+@@ -295,6 +295,35 @@ impl GridCore {
+             .collect()
+     }
+ 
++    /// One viewport row in **column space**: exactly `size.cols` entries, one per column, with no
++    /// trimming and with the [`Flags::WIDE_CHAR_SPACER`] cell included. `None` for a row outside
++    /// the viewport.
++    ///
++    /// **Additive, and granted to task 2.9b as an explicit exception** to "`vt_grid.rs` belongs to
++    /// 2.5" (decision D9(ii)). Nothing existing changes: [`GridCore::screen`]'s contract, its
++    /// trimming and its spacer-skipping are untouched, and this is a second reading beside it.
++    ///
++    /// It exists because those two properties make `screen()` unusable for one specific
++    /// comparison. `screen()` trims trailing spaces *by documented decision* and additionally
++    /// skips spacer cells, so **the length of a row it returns is a character count, not a column
++    /// count** — off by one per wide character, and off by the whole run of trailing blanks.
++    /// Reconstructing a signed cursor-versus-end-of-text gap from it is therefore wrong on any row
++    /// containing CJK text, in a way no happy-path fixture would show. Deriving it instead from a
++    /// row that has one entry per column rests the comparison on the grid's own geometry rather
++    /// than on inferring erased-from-space, which is exactly the ambiguity `screen()`'s trimming
++    /// deliberately collapses.
++    ///
++    /// The spacer cell is **included rather than interpreted**: what it holds is the crate's
++    /// business, and a consumer counting columns needs the column to exist.
++    pub fn row_untrimmed(&self, row: u16) -> Option<Vec<char>> {
++        let grid = self.term.grid();
++        if row as usize >= grid.screen_lines() {
++            return None;
++        }
++        let line = &grid[Line(row as i32)];
++        Some((0..grid.columns()).map(|col| line[Column(col)].c).collect())
++    }
++
+     pub fn snapshot(&self) -> Snapshot {
+         Snapshot {
+             rows: self.screen(),
+@@ -457,6 +486,11 @@ impl VtGrid {
+         lock(&self.core).take_damage()
+     }
+ 
++    /// See [`GridCore::row_untrimmed`], including why it is not [`GridCore::screen`].
++    pub fn row_untrimmed(&self, row: u16) -> Option<Vec<char>> {
++        lock(&self.core).row_untrimmed(row)
++    }
++
+     /// See [`GridCore::dsr_reply`] — including why it is not wired into the responder.
+     pub fn dsr_reply(&self) -> Vec<u8> {
+         lock(&self.core).dsr_reply()
+
+commit 7e18548e3674672e0029804722d28d6e6c75c441
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 02:09:43 2026 -0500
+
+    Task 2.8 condition: apply the position discriminator to the whole tail, not one arm
+    
+    The delta re-review (APPROVE_WITH_CONDITIONS) found the F1 fix half-applied. The
+    `pos >= end` check went into the `Some(before)` arm only, so the `None` arm still
+    concluded "the mechanism did not run" from the absence of a byte-carrying `Output`
+    event, without ever consulting `pos`. Two of the review gate's own F1
+    counterexamples were therefore unchanged, and the module doc claimed the sweep was
+    complete.
+    
+    Measured before-state, proven by writing the tests first and reading the failure:
+    
+        span(0,0) no events          -> MarkNotReached { mark: 0, stream_len: 0 }
+        span(0,0) zero-length events -> MarkNotReached { mark: 0, stream_len: 0 }
+        span(0,0) over ["abc"]       -> Applied(region_bytes = 0)
+    
+    Same span, and the variant still depended on whether the stream happened to carry
+    bytes. That is F1's sentence verbatim in the arm the first fix did not touch.
+    
+    The tail now applies one `pos >= end` check uniformly. Where `before` is `None`
+    and `pos >= end` -- reachable only for `mark == end == 0` over a zero-byte stream
+    -- position 0 is reached before any byte, so the grid as constructed genuinely IS
+    the snapshot at `mark` and `Applied` with `region_bytes: 0` is correct.
+    `span(0,5)` over a zero-byte stream still returns `MarkNotReached`, because
+    `pos (0) < end (5)`: the discriminator is the end of the region, not the mark.
+    
+    Three falsified prose claims fixed rather than softened, per the F7 ruling:
+    - the universal "Nothing ... every such conclusion is taken from `pos`" sentence
+      is now true, and states precisely what `before.is_none()` is still used for
+      (choosing whether a before/after pair can be handed back, after `pos` has
+      already settled whether the region replayed);
+    - sweep item 2 now covers both arms, and records that this item is the one the
+      sweep got wrong twice;
+    - `MarkNotReached`'s doc said the events ended "before reaching `mark`", which
+      equality falsified exactly as F8 said `Partial`'s did. Now `stream_len <= mark`
+      and strictly `stream_len < end`.
+    
+    16 lib tests (was 14). Workspace 517/0/8, fault-injection 173/0/7, clippy 0 both.
+
+diff --git a/crates/manifoldd/src/diff.rs b/crates/manifoldd/src/diff.rs
+index 08f8dbf..61552fe 100644
+--- a/crates/manifoldd/src/diff.rs
++++ b/crates/manifoldd/src/diff.rs
+@@ -55,11 +55,20 @@
+ //!    than special-cased, because unlike the two cases above it is reached by the replay actually
+ //!    running to completion on both ends of a zero-width region.
+ //! 2. A zero-width region **that the replay reached** is classified by position — the `pos >= end`
+-//!    check in the tail `match` — not by whether a further `PtyEvent::Output` happened to follow
+-//!    the mark. Classifying on that absence made the returned variant depend on PTY chunking,
+-//!    which is precisely what `mark_and_end_can_fall_on_either_side_of_a_chunk_boundary` asserts is
+-//!    semantically irrelevant; the two properties were not jointly satisfiable until this was
+-//!    fixed. A zero-width region the replay never reached is still `MarkNotReached`.
++//!    check governing the **whole** tail, both the "a before-snapshot exists" case and the "no
++//!    event ever carried a byte" case — not by whether a `PtyEvent::Output` happened to follow the
++//!    mark, or to exist at all. Classifying on either absence made the returned variant depend on
++//!    PTY chunking, which is precisely what `mark_and_end_can_fall_on_either_side_of_a_chunk_boundary`
++//!    asserts is semantically irrelevant; the two properties were not jointly satisfiable until
++//!    this was fixed. A zero-width region the replay never reached is still `MarkNotReached`.
++//!
++//!    **This item is the one the sweep got wrong twice**, and the second miss is the more
++//!    instructive: the first fix put the position check in the `Some(before)` arm only, leaving the
++//!    `None` arm next door still concluding from an absence, and this list said the sweep was
++//!    complete. Two of the review gate's own counterexamples were unaffected by that fix. The
++//!    lesson banked in `docs/agent-workflow.md` §7: when a fix lands inside one arm of a `match` or
++//!    `if`-chain, **the first siblings to sweep are the other arms of that same construct** — a
++//!    syntactic sweep, before any semantic one.
+ //! 3. An inverted span (`end < start`) would otherwise produce a result byte-identical to a
+ //!    legitimate zero-width `Applied`, collapsing two of these outcomes into one.
+ //!    [`DiffOutcome::InvertedSpan`] names it instead of normalising it away — see that variant's
+@@ -68,9 +77,16 @@
+ //!    (`pos - mark`), not from the declared span width (`end - mark`). The field whose whole job is
+ //!    to prove the mechanism ran must not be derived from the declaration that would be wrong.
+ //!
+-//! Nothing in this module concludes "the replay did not complete" from the absence of a further
+-//! event; every such conclusion is taken from `pos`, which only advances when bytes were actually
+-//! fed to the grid.
++//! Nothing in this module concludes "the replay did not complete" from the absence of an event —
++//! neither the absence of a *further* event after the mark, nor the absence of any byte-carrying
++//! event at all. **Every** such conclusion is taken from `pos`, which only advances when bytes were
++//! actually fed to the grid, via the single `pos >= end` check that governs the entire tail.
++//!
++//! `before.is_none()` is still read, and the distinction is worth stating precisely because the
++//! first attempt at this fix got it wrong: it decides only **whether a before/after pair can be
++//! handed back** — `Partial` must carry one, `MarkNotReached` cannot — *after* `pos` has already
++//! settled whether the region was replayed. It is never the thing that decides whether the
++//! mechanism ran. That ordering is what makes the sentence above true rather than merely softened.
+ 
+ use crate::osc133::CommandEnvelope;
+ use crate::spawn::pty::PtyEvent;
+@@ -136,7 +152,9 @@ pub enum DiffOutcome {
+     /// an untrusted `term_output(since)` offset (task 2.12, task 2.14 on the other end) reaches
+     /// this function without ever passing through that clamp. This variant is where that arrives.
+     InvertedSpan { start: u64, end: u64 },
+-    /// The provided events ended at `stream_len` bytes, before reaching `mark`. No "before"
++    /// The provided events ended at `stream_len` bytes, at or before `mark` (`stream_len <= mark`)
++    /// and **strictly** short of `end` (`stream_len < end`; equality is [`DiffOutcome::Applied`],
++    /// for the same reason it is on `Partial`). No "before"
+     /// snapshot was ever taken, so nothing here is a diff of anything — this is "the mechanism did
+     /// not run", not "it ran and found no change".
+     MarkNotReached { mark: u64, stream_len: u64 },
+@@ -230,30 +248,44 @@ where
+         }
+     }
+ 
+-    match before {
+-        None => DiffOutcome::MarkNotReached {
++    // The position discriminator, applied to the whole tail rather than to one arm of it. Whether
++    // the declared region was replayed in full is a fact about `pos`, and `pos` only advances when
++    // bytes were actually fed to the grid. Neither outcome below may be reached by concluding
++    // anything from the *absence* of a `PtyEvent::Output` — which is a fact about PTY chunking, and
++    // is the mistake this check replaced in both arms in turn.
++    if pos >= end {
++        // Reachable only for `mark == end`: for `end > mark` the byte at `end - 1` lies inside some
++        // `Output` event, and that iteration returns `Applied` from the loop before getting here.
++        // This is the silent-command shape (`C` and `D` at the same offset) the module header calls
++        // legitimate and expected.
++        //
++        // `before` is `None` here only for `mark == end == 0` over a stream that fed zero bytes —
++        // no events, or events carrying no payload. Position 0 is reached *before* any byte, so the
++        // grid as constructed is genuinely the snapshot at `mark`; no `Output` event was ever
++        // needed to take it, and requiring one made the returned variant depend on whether the PTY
++        // happened to emit any bytes at all. This is not manufacturing a snapshot from an offset:
++        // the grid has consumed every byte up to `pos`, and `pos == mark == 0`.
++        let before = before.unwrap_or_else(|| grid.snapshot());
++        let after = grid.snapshot();
++        DiffOutcome::Applied(finish(
++            before,
++            after,
++            envelope,
++            pos.saturating_sub(mark),
++        ))
++    } else if let Some(before) = before {
++        let after = grid.snapshot();
++        DiffOutcome::Partial {
++            partial: finish(before, after, envelope, pos.saturating_sub(mark)),
++            end,
++            stream_len: pos,
++        }
++    } else {
++        // `pos <= mark` whenever no "before" was captured (the replay never fed past `mark`), and
++        // `pos < end` from the check above, so the region genuinely was not replayed.
++        DiffOutcome::MarkNotReached {
+             mark,
+             stream_len: pos,
+-        },
+-        Some(before) => {
+-            let after = grid.snapshot();
+-            let region_bytes = pos.saturating_sub(mark);
+-            let diff = finish(before, after, envelope, region_bytes);
+-            if pos >= end {
+-                // The region was reached in full and the events simply stopped there. Reachable
+-                // only for `mark == end` (for `end > mark` the byte at `end - 1` is inside some
+-                // `Output` event, and that iteration returns `Applied` from the loop), which is
+-                // the silent-command shape the module header calls legitimate and expected. The
+-                // discriminator is position: whether another event follows the mark is a fact
+-                // about PTY chunking, not about whether the replay completed.
+-                DiffOutcome::Applied(diff)
+-            } else {
+-                DiffOutcome::Partial {
+-                    partial: diff,
+-                    end,
+-                    stream_len: pos,
+-                }
+-            }
+         }
+     }
+ }
+diff --git a/crates/manifoldd/src/diff/tests.rs b/crates/manifoldd/src/diff/tests.rs
+index b1f92a0..8c6f3ee 100644
+--- a/crates/manifoldd/src/diff/tests.rs
++++ b/crates/manifoldd/src/diff/tests.rs
+@@ -174,6 +174,61 @@ fn an_empty_region_the_stream_never_reached_is_still_mark_not_reached() {
+     );
+ }
+ 
++#[test]
++fn a_reached_empty_region_is_applied_even_when_no_event_ever_carried_a_byte() {
++    // The re-review's residual F1: the position discriminator first went into the `Some(before)`
++    // arm only, so the `None` arm still concluded "the mechanism did not run" from the absence of
++    // a byte-carrying `Output` event without ever consulting `pos`. `span(0, 0)` is reached at
++    // position 0 — before any byte — so the initial grid IS the snapshot at `mark`, and no
++    // `Output` event is needed to take it. Three stream shapes over the SAME span; the variant
++    // must not depend on which one the PTY happened to produce.
++    let env = envelope(Some(span(0, 0)), false);
++    let streams: Vec<(&str, Vec<PtyEvent>)> = vec![
++        ("no events at all", vec![]),
++        (
++            "events that carry zero bytes",
++            vec![output_event(""), output_event("")],
++        ),
++        ("events that carry bytes", vec![output_event("abc")]),
++    ];
++    for (label, events) in streams {
++        match diff_since_mark(&events, size(), 10, &env) {
++            DiffOutcome::Applied(diff) => {
++                assert_eq!(diff.region_bytes, 0, "{label}");
++                assert_eq!(diff.changed_rows, Vec::<usize>::new(), "{label}");
++                assert_eq!(diff.before.rows, diff.after.rows, "{label}");
++                // Positive fact about the snapshot, so the empty `changed_rows` is corroborated:
++                // `mark` is 0, so both sides are the grid before anything was fed.
++                assert_eq!(diff.before.rows.len(), 4, "{label}");
++                assert_eq!(diff.before.rows[0], "", "{label}");
++            }
++            other => panic!("expected Applied for {label}, got {other:?}"),
++        }
++    }
++}
++
++#[test]
++fn a_non_empty_region_no_event_ever_reached_is_still_mark_not_reached() {
++    // The `None`-arm complement, and the reason the uniform check is `pos >= end` rather than
++    // "`mark` was reached": `span(0, 5)` over a stream that fed nothing HAS reached `mark` (0) but
++    // has not replayed the region, so it must stay `MarkNotReached` rather than being swept into
++    // `Applied` alongside the zero-width case above.
++    let env = envelope(Some(span(0, 5)), false);
++    for (label, events) in [
++        ("no events at all", vec![]),
++        ("events that carry zero bytes", vec![output_event("")]),
++    ] {
++        assert_eq!(
++            diff_since_mark(&events, size(), 10, &env),
++            DiffOutcome::MarkNotReached {
++                mark: 0,
++                stream_len: 0
++            },
++            "{label}"
++        );
++    }
++}
++
+ #[test]
+ fn an_inverted_span_is_named_rather_than_normalised_into_a_zero_width_applied() {
+     // Task 2.8's review gate, F3. `Span::new`'s clamp is private to `osc133` while `Span`'s
+
+commit 521a770aeabb0adc42170ca819b43536749b2f6d
+Author: Dev User <dev@example.com>
+Date:   Thu Aug 6 01:29:13 2026 -0500
+
+    Task 2.8 fix round: close the four collapsed-absence outcomes the gate found
+    
+    Review gate 2026-08-06 rejected this leg on two HIGH findings, both of which
+    made a wrong answer look like a legitimate empty result -- the one class of
+    failure this module exists to rule out.
+    
+    F1 (HIGH) -- a fully-replayed zero-width region was classified by whether a
+    further `Output` event followed the mark, not by position. Byte-identical
+    input therefore produced different `DiffOutcome` variants depending on PTY
+    chunking, so the suite's own test3 (zero-width -> `Applied`) and test6
+    (chunk-invariance) were not jointly satisfiable. The tail `match` now
+    discriminates on `pos >= end`. `mark == end` past the end of the stream is
+    still `MarkNotReached`; both directions are pinned.
+    
+    F2 (HIGH) -- the "sized to the longer of the two" guarantee on `changed_rows`
+    was covered only by a floor assertion that passes on an empty vector and
+    passes under the `.max()` -> `.min()` mutant. Replaced with the measured
+    equality `vec![0, 2, 3]`.
+    
+    F3 (MEDIUM) -- an inverted span returned a result byte-identical to a
+    legitimate zero-width `Applied`. `Span::new`'s clamp is private to `osc133`
+    while `Span`'s fields are `pub`, so task 2.12 cannot reach it. Named as a new
+    `DiffOutcome::InvertedSpan` rather than silently normalised.
+    
+    F4 (MEDIUM) -- `region_bytes` on the `Applied` path was computed from the
+    declared span width. Now measured from the replay's own `pos`.
+    
+    F5 (LOW) -- `contains_repaint`'s `false` direction is now asserted.
+    
+    F6 (MEDIUM) -- added the two multi-byte / escape-sequence tests the suite had
+    been justifying away by citing another module's doc comment.
+    
+    F7 (MEDIUM) -- the module header's sibling-sweep claim missed F1, F3 and F4.
+    Sweep redone; the claim now enumerates what it actually covers.
+    
+    F8 (LOW) -- falls out of F1: `Partial` can no longer report `stream_len == end`.
+    
+    14 lib tests (was 9). Workspace 515/0/8, fault-injection 171/0/7, clippy 0 both.
+
+diff --git a/crates/manifoldd/src/diff.rs b/crates/manifoldd/src/diff.rs
+index c7315a6..08f8dbf 100644
+--- a/crates/manifoldd/src/diff.rs
++++ b/crates/manifoldd/src/diff.rs
+@@ -45,11 +45,32 @@
+ //! constructed from a `GridCore` that has actually consumed the bytes up to that offset — there is
+ //! no path that manufactures a snapshot from an offset alone.
+ //!
+-//! Swept for siblings: the one other place emptiness could be misread is `region_bytes == 0` inside
+-//! an `Applied` result. That is legitimate — `envelope.output` can be a genuinely empty span (`C`
+-//! immediately followed by `D` at the same offset) — and is left alone rather than special-cased,
+-//! because unlike the two cases above it is reached by the replay actually running to completion on
+-//! both ends of a zero-width region, which this module can tell apart from never running at all.
++//! Swept for siblings. **This claim was rewritten after task 2.8's review gate found the original
++//! sweep had missed three of the four sites below** — an unenforced prose claim that a sweep was
++//! performed is worse than no claim, so what follows is what the sweep now actually covers, and
++//! each item names the code that carries it:
++//!
++//! 1. `region_bytes == 0` inside an `Applied` result is legitimate: `envelope.output` can be a
++//!    genuinely empty span (`C` immediately followed by `D` at the same offset). Left alone rather
++//!    than special-cased, because unlike the two cases above it is reached by the replay actually
++//!    running to completion on both ends of a zero-width region.
++//! 2. A zero-width region **that the replay reached** is classified by position — the `pos >= end`
++//!    check in the tail `match` — not by whether a further `PtyEvent::Output` happened to follow
++//!    the mark. Classifying on that absence made the returned variant depend on PTY chunking,
++//!    which is precisely what `mark_and_end_can_fall_on_either_side_of_a_chunk_boundary` asserts is
++//!    semantically irrelevant; the two properties were not jointly satisfiable until this was
++//!    fixed. A zero-width region the replay never reached is still `MarkNotReached`.
++//! 3. An inverted span (`end < start`) would otherwise produce a result byte-identical to a
++//!    legitimate zero-width `Applied`, collapsing two of these outcomes into one.
++//!    [`DiffOutcome::InvertedSpan`] names it instead of normalising it away — see that variant's
++//!    doc for why the clamp on the construction side cannot be relied on here.
++//! 4. `region_bytes` on the `Applied` path is measured from the replay's own position
++//!    (`pos - mark`), not from the declared span width (`end - mark`). The field whose whole job is
++//!    to prove the mechanism ran must not be derived from the declaration that would be wrong.
++//!
++//! Nothing in this module concludes "the replay did not complete" from the absence of a further
++//! event; every such conclusion is taken from `pos`, which only advances when bytes were actually
++//! fed to the grid.
+ 
+ use crate::osc133::CommandEnvelope;
+ use crate::spawn::pty::PtyEvent;
+@@ -96,17 +117,32 @@ pub struct GridDiff {
+ /// same-process caller that happens not to need them yet.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum DiffOutcome {
+-    /// The region `[mark, end)` was replayed in full.
++    /// The region `[mark, end)` was replayed in full — the replay's position reached `end`.
++    /// `changed_rows` may legitimately be empty, and for a zero-width region (`mark == end`) that
++    /// the replay reached, `region_bytes` is legitimately 0: reached-in-full is a statement about
++    /// position, not about how many bytes the region happened to contain.
+     Applied(GridDiff),
+     /// `envelope.output` was `None`. There is no anchor to diff since — caveat 3. Build for this
+     /// world explicitly; do not fall through to an empty diff.
+     NoOutputSpan,
++    /// `envelope.output` was inverted (`end < start`). Nothing was replayed.
++    ///
++    /// **Not clamped to a zero-width region on purpose.** A zero-width span is a real shell shape
++    /// that legitimately yields [`DiffOutcome::Applied`] with `region_bytes: 0`, so normalising an
++    /// inverted span into one would make a malformed offset byte-indistinguishable from a silent
++    /// command that genuinely ran — the exact class of wrong-answer-that-looks-empty this module
++    /// exists to rule out. [`crate::osc133::Span::new`] does clamp, but it is private to
++    /// [`crate::osc133`] while [`crate::osc133::Span`]'s fields are `pub`, so a span assembled from
++    /// an untrusted `term_output(since)` offset (task 2.12, task 2.14 on the other end) reaches
++    /// this function without ever passing through that clamp. This variant is where that arrives.
++    InvertedSpan { start: u64, end: u64 },
+     /// The provided events ended at `stream_len` bytes, before reaching `mark`. No "before"
+     /// snapshot was ever taken, so nothing here is a diff of anything — this is "the mechanism did
+     /// not run", not "it ran and found no change".
+     MarkNotReached { mark: u64, stream_len: u64 },
+     /// The "before" snapshot was taken at `mark`, but the provided events ended at `stream_len`
+-    /// bytes, short of `end`. `partial` is the diff of whatever was actually replayed — a caller
++    /// bytes, **strictly** short of `end` (`stream_len < end`; equality is
++    /// [`DiffOutcome::Applied`]). `partial` is the diff of whatever was actually replayed — a caller
+     /// watching a still-running command's live output wants exactly that — but the truncation is
+     /// explicit rather than indistinguishable from a complete replay.
+     Partial {
+@@ -139,6 +175,10 @@ where
+     };
+     let mark = output.start;
+     let end = output.end;
++    if end < mark {
++        // Checked before the replay rather than clamped into it: see `InvertedSpan`'s doc.
++        return DiffOutcome::InvertedSpan { start: mark, end };
++    }
+ 
+     let mut grid = GridCore::new(initial_size, scrollback);
+     let mut pos: u64 = 0;
+@@ -175,11 +215,15 @@ where
+                         continue;
+                     }
+                     let after = grid.snapshot();
++                    // Measured from the replay's own position, not from the declared span width.
++                    // `pos == end` on every path that reaches here, so this is identical on all
++                    // healthy input — but it is derived from the mechanism rather than from the
++                    // declaration the mechanism exists to check.
+                     return DiffOutcome::Applied(finish(
+                         before.unwrap(),
+                         after,
+                         envelope,
+-                        end.saturating_sub(mark),
++                        pos.saturating_sub(mark),
+                     ));
+                 }
+             }
+@@ -194,10 +238,21 @@ where
+         Some(before) => {
+             let after = grid.snapshot();
+             let region_bytes = pos.saturating_sub(mark);
+-            DiffOutcome::Partial {
+-                partial: finish(before, after, envelope, region_bytes),
+-                end,
+-                stream_len: pos,
++            let diff = finish(before, after, envelope, region_bytes);
++            if pos >= end {
++                // The region was reached in full and the events simply stopped there. Reachable
++                // only for `mark == end` (for `end > mark` the byte at `end - 1` is inside some
++                // `Output` event, and that iteration returns `Applied` from the loop), which is
++                // the silent-command shape the module header calls legitimate and expected. The
++                // discriminator is position: whether another event follows the mark is a fact
++                // about PTY chunking, not about whether the replay completed.
++                DiffOutcome::Applied(diff)
++            } else {
++                DiffOutcome::Partial {
++                    partial: diff,
++                    end,
++                    stream_len: pos,
++                }
+             }
+         }
+     }
+diff --git a/crates/manifoldd/src/diff/tests.rs b/crates/manifoldd/src/diff/tests.rs
+index 5534e4e..b1f92a0 100644
+--- a/crates/manifoldd/src/diff/tests.rs
++++ b/crates/manifoldd/src/diff/tests.rs
+@@ -114,6 +114,142 @@ fn empty_region_is_applied_with_no_change_not_absent() {
+     }
+ }
+ 
++#[test]
++fn a_reached_empty_region_is_applied_no_matter_how_the_stream_is_chunked() {
++    // Task 2.8's review gate, F1. Three re-chunkings of the *same* bytes with the *same* offsets.
++    // The third is the counterexample: before the fix it returned `Partial { end: 5, stream_len:
++    // 5 }` — "truncated" for a region that had been replayed in full — purely because no further
++    // `Output` event followed the mark. That made the answer depend on PTY chunking, contradicting
++    // `mark_and_end_can_fall_on_either_side_of_a_chunk_boundary` below; the two committed
++    // properties were not jointly satisfiable. The discriminator is now position (`pos >= end`).
++    let env = envelope(Some(span(5, 5)), false);
++    let streams: Vec<(&str, Vec<PtyEvent>)> = vec![
++        ("mark mid-event", vec![output_event("01234remaining")]),
++        ("mark at end of stream", vec![output_event("01234")]),
++        (
++            "mark at end of stream, payload-free event after",
++            vec![
++                output_event("01234"),
++                PtyEvent::Resized {
++                    epoch: 1,
++                    // Same size the grid was built with, so the event is a genuine no-op and the
++                    // only thing varying across the three cases is the chunking.
++                    size: TermSize::new(4, 20),
++                },
++            ],
++        ),
++    ];
++    for (label, events) in streams {
++        match diff_since_mark(&events, size(), 10, &env) {
++            DiffOutcome::Applied(diff) => {
++                assert_eq!(diff.region_bytes, 0, "{label}");
++                assert_eq!(diff.changed_rows, Vec::<usize>::new(), "{label}");
++                // Rows, not the whole `Snapshot`: a `Resized` event bumps `Snapshot::epoch` even
++                // when the size is unchanged, so the third case's before/after differ in epoch
++                // while their grids are identical. `changed_rows` compares rows, so rows is the
++                // comparison that corresponds to it.
++                assert_eq!(diff.before.rows, diff.after.rows, "{label}");
++                // A positive fact about the replay, so an empty `changed_rows` is corroborated
++                // rather than assumed: 5 bytes really were fed before the mark in all three.
++                assert_eq!(diff.after.rows[0], "01234", "{label}");
++            }
++            other => panic!("expected Applied for {label}, got {other:?}"),
++        }
++    }
++}
++
++#[test]
++fn an_empty_region_the_stream_never_reached_is_still_mark_not_reached() {
++    // The other side of the `pos >= end` discriminator, and the reason it is `pos >= end` rather
++    // than "a `before` snapshot exists": `mark == end == 5` against a 3-byte stream has genuinely
++    // not reached the mark, so it must not be rescued into `Applied` along with the case above.
++    let env = envelope(Some(span(5, 5)), false);
++    let events = vec![output_event("abc")];
++    assert_eq!(
++        diff_since_mark(&events, size(), 10, &env),
++        DiffOutcome::MarkNotReached {
++            mark: 5,
++            stream_len: 3
++        }
++    );
++}
++
++#[test]
++fn an_inverted_span_is_named_rather_than_normalised_into_a_zero_width_applied() {
++    // Task 2.8's review gate, F3. `Span::new`'s clamp is private to `osc133` while `Span`'s
++    // fields are `pub`, so 2.12 building a span from an untrusted `since` offset cannot reach it.
++    // Unnamed, `span(10, 5)` and `span(10, 10)` returned byte-identical results.
++    let events = vec![output_event("0123456789abcdef")];
++    assert_eq!(
++        diff_since_mark(&events, size(), 10, &envelope(Some(span(10, 5)), false)),
++        DiffOutcome::InvertedSpan { start: 10, end: 5 }
++    );
++    // ...and the legitimate case it must not be confused with still behaves as before.
++    match diff_since_mark(&events, size(), 10, &envelope(Some(span(10, 10)), false)) {
++        DiffOutcome::Applied(diff) => {
++            assert_eq!(diff.region_bytes, 0);
++            assert_eq!(diff.before, diff.after);
++        }
++        other => panic!("expected Applied for the zero-width span, got {other:?}"),
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// §6.3 — cutting mid-UTF-8 and mid-escape-sequence
++//
++// The rest of this file is deliberately ASCII (see the module header). These two are the
++// exception, and they exist because the chunk-boundary test below justifies its ASCII-only
++// fixtures by citing `GridCore::feed`'s *documentation* — a prose claim about a dependency
++// standing in for a test of the integration. The behaviour is correct today; these pin it
++// independently, since this module is the one that slices at arbitrary byte offsets.
++// -------------------------------------------------------------------------------------------
++
++#[test]
++fn a_mark_splitting_a_multi_byte_glyph_reassembles_it_across_the_cut() {
++    // "héllo" is 6 bytes: h, then é as C3 A9, then l l o. `mark` 2 lands *between* C3 and A9, so
++    // the before-snapshot is taken with half a UTF-8 sequence consumed. Slicing a `&[u8]` has no
++    // char-boundary requirement, and the incomplete byte is held in the parser's state rather
++    // than rendered — so `before` shows "h", not "h" plus a replacement character.
++    assert_eq!("héllo".len(), 6, "fixture offsets assume a 6-byte string");
++    let env = envelope(Some(span(2, 6)), false);
++    let events = vec![output_event("héllo")];
++    match diff_since_mark(&events, size(), 10, &env) {
++        DiffOutcome::Applied(diff) => {
++            assert_eq!(diff.before.rows[0], "h");
++            assert_eq!(diff.after.rows[0], "héllo");
++            assert_eq!(diff.changed_rows, vec![0]);
++            assert_eq!(diff.region_bytes, 4);
++        }
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
++
++#[test]
++fn a_mark_inside_an_escape_sequence_reassembles_it_and_renders_no_escape_bytes() {
++    // "\x1b[31mRED" is 8 bytes; `mark` 2 lands inside the CSI, between `[` and `3`. `end` (9) is
++    // past the 8-byte stream, so this is a genuine `Partial` — the point being that cutting
++    // mid-sequence neither panics nor leaks the escape bytes into the grid as text.
++    assert_eq!("\x1b[31mRED".len(), 8, "fixture offsets assume an 8-byte string");
++    let env = envelope(Some(span(2, 9)), false);
++    let events = vec![output_event("\x1b[31mRED")];
++    match diff_since_mark(&events, size(), 10, &env) {
++        DiffOutcome::Partial {
++            partial,
++            end,
++            stream_len,
++        } => {
++            assert_eq!(end, 9);
++            assert_eq!(stream_len, 8);
++            assert_eq!(partial.region_bytes, 6); // 8 total - 2 before the mark
++            assert_eq!(partial.before.rows.len(), 4);
++            assert_eq!(partial.before.rows[0], ""); // "\x1b[" rendered nothing
++            assert_eq!(partial.after.rows[0], "RED");
++            assert_eq!(partial.changed_rows, vec![0]);
++        }
++        other => panic!("expected Partial, got {other:?}"),
++    }
++}
++
+ // -------------------------------------------------------------------------------------------
+ // the region is exactly [mark, end) — not "the rest of the stream"
+ // -------------------------------------------------------------------------------------------
+@@ -137,6 +273,9 @@ fn applied_diffs_exactly_the_declared_region_and_nothing_past_end() {
+                 diff.after.rows
+             );
+             assert_eq!(diff.changed_rows, vec![0]);
++            // The `false` direction of `spans_resize`. Without this, hardcoding
++            // `contains_repaint: true` survives the whole lib suite.
++            assert!(!diff.contains_repaint);
+         }
+         other => panic!("expected Applied, got {other:?}"),
+     }
+@@ -198,7 +337,12 @@ fn a_resize_inside_the_region_does_not_panic_and_changed_rows_covers_the_longer_
+         DiffOutcome::Applied(diff) => {
+             assert_eq!(diff.before.rows.len(), 4);
+             assert_eq!(diff.after.rows.len(), 2);
+-            assert!(diff.changed_rows.iter().all(|&r| r < 4));
++            // An equality, not a bound. `all(|&r| r < 4)` was a floor: it passes on an empty
++            // vector and it passes under `.min()` in `changed_rows`, because every index of the
++            // shorter 2-row viewport is also `< 4`. Rows 2 and 3 — the ones that exist in
++            // `before` and are gone from `after` — are exactly what the "sized to the longer"
++            // guarantee exists to surface, so they have to be named.
++            assert_eq!(diff.changed_rows, vec![0, 2, 3]);
+         }
+         other => panic!("expected Applied, got {other:?}"),
+     }
+
+commit ff1d497bc8fd6e74582050e3d9c77069dea49dae
+Author: Dev User <dev@example.com>
+Date:   Wed Aug 5 19:23:54 2026 -0500
+
+    docs(manifoldd): task 2.8 — document why MarkNotReached/Partial are a contract, not defensive clutter
+    
+    Per orchestrator ruling: task 2.12's term_output(since) MCP tool puts an
+    external, untrusted offset directly in front of diff_since_mark, so these
+    two variants are the interface's contract against a stale/bogus `since`
+    rather than same-process defensiveness a debug_assert! could replace.
+
+diff --git a/crates/manifoldd/src/diff.rs b/crates/manifoldd/src/diff.rs
+index a3e0b38..c7315a6 100644
+--- a/crates/manifoldd/src/diff.rs
++++ b/crates/manifoldd/src/diff.rs
+@@ -83,6 +83,17 @@ pub struct GridDiff {
+ ///
+ /// Four shapes, not one `Option<GridDiff>`, because the two "no real diff happened" cases mean
+ /// different things a caller must not conflate — see the module's closing section.
++///
++/// **Do not collapse `MarkNotReached` or `Partial` into a `debug_assert!` on the theory that this
++/// module's own scanner always hands back a consistent `(events, envelope)` pair.** That is true
++/// today, but task 2.12 puts an MCP tool — `term_output(since)` — directly in front of this
++/// function, with `since` an offset supplied by an external MCP client (task 2.14 is the Codex CLI
++/// on the other end of it). At that boundary a mismatched or stale offset is not a caller bug, it
++/// is routine untrusted input, and `debug_assert!` compiles out in release builds — so the
++/// collapse would make a production daemon fed a bogus `since` return an empty diff
++/// indistinguishable from "nothing changed", which is the exact failure this module exists to
++/// rule out. These two variants are that interface's contract, not defensive clutter for a
++/// same-process caller that happens not to need them yet.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub enum DiffOutcome {
+     /// The region `[mark, end)` was replayed in full.
+
+commit 3f4d5a00d4ea22597d61d7c501c81a12286a4848
+Author: Dev User <dev@example.com>
+Date:   Wed Aug 5 19:12:37 2026 -0500
+
+    feat(manifoldd): task 2.8 — offsets to diff-since-mark
+    
+    Replays a CommandEnvelope's output span against a fresh GridCore: feed to
+    mark, snapshot, feed to end, snapshot, diff. DiffOutcome distinguishes
+    Applied (region replayed in full, changed_rows may legitimately be empty)
+    from NoOutputSpan (caveat 3: no C mark under the documented PowerShell
+    profile), MarkNotReached (the before-snapshot was never taken — not a
+    diff that ran and found nothing), and Partial (stream ended between mark
+    and end). GridDiff.contains_repaint carries spans_resize through
+    unchanged rather than trying to subtract the repaint out (caveat 2).
+    Never reads a span's bytes as text (caveat 1) — offsets are only used as
+    replay cut points.
+
+diff --git a/crates/manifoldd/src/diff.rs b/crates/manifoldd/src/diff.rs
+new file mode 100644
+index 0000000..a3e0b38
+--- /dev/null
++++ b/crates/manifoldd/src/diff.rs
+@@ -0,0 +1,221 @@
++//! Offsets to diff-since-mark — task 2.8.
++//!
++//! [`crate::osc133::CommandEnvelope`] gives an absolute byte offset that can be replayed against
++//! [`crate::vt_grid::GridCore`]: feed to `output.start`, snapshot, feed the rest, diff. This module
++//! is that replay, done once, so every consumer of a mark gets the same answer instead of
++//! reimplementing the recipe with its own bugs.
++//!
++//! # The three things 2.7's gate found and this module has to respect
++//!
++//! **1. A span is a byte-range anchor, not a command string.** PSReadLine render traffic lives
++//! inside a `command` span, and even an `output` span's *bytes* are not reproducible run to run —
++//! five takes of the same session measured 934/798/1016/798/762 bytes for an identical stats block.
++//! This module therefore never reads the bytes a span covers as text and never compares two spans
++//! by their content. The only thing ever done with `Span::start`/`Span::end` is use them as replay
++//! cut points into the same byte sequence [`crate::vt_grid::GridCore::feed`] consumes — the
++//! arithmetic reproduces even when the bytes do not.
++//!
++//! **2. `spans_resize` means the output span contains a ConPTY repaint.** This module does not try
++//! to subtract the repaint back out — nothing here can, since the repaint is bytes indistinguishable
++//! from ordinary output once it has been fed to the parser. What it does is refuse to hide the fact:
++//! [`GridDiff::contains_repaint`] carries `envelope.spans_resize` straight through, so a caller
++//! deciding whether `changed_rows` means "the program printed this" or "the program printed this,
++//! partly rewritten by a viewport repaint you didn't ask for" has the fact in hand rather than a
++//! confident-looking diff that quietly elides it.
++//!
++//! **3. `output: None` is a real shell shape, not a bug.** The documented Windows Terminal
++//! PowerShell profile never emits `C` (`daemon/spikes/osc133-powershell.md`), so an envelope from
++//! that shell has no output span to anchor a diff on until the PSReadLine Enter-handler snippet
++//! ships — an open owner decision, not this module's to resolve. [`DiffOutcome::NoOutputSpan`]
++//! exists so that world produces a value a caller must match on, never a diff that happens to be
++//! empty for a different reason.
++//!
++//! # Does this conclude from an absence?
++//!
++//! Yes, deliberately guarded against it. `changed_rows.is_empty()` is produced by three unrelated
++//! situations that must not collapse into one: a command that ran and printed nothing new; a
++//! command whose entire declared region (`[mark, end)`) never showed up in the events handed to
++//! this function; and a region whose replay was cut off partway through. Only the first is
++//! [`DiffOutcome::Applied`] with an empty `changed_rows`. The second is
++//! [`DiffOutcome::MarkNotReached`] — the "before" snapshot itself was never taken, so there is no
++//! sense in which a diff ran at all. The third is [`DiffOutcome::Partial`] — a "before" exists, an
++//! "after" was taken anyway (a still-running command's caller watching it live wants exactly that),
++//! but `stream_len < end` is carried alongside it so the truncation is a fact the caller reads, not
++//! one it has to infer from a suspiciously round number. `before` and `after` are only ever
++//! constructed from a `GridCore` that has actually consumed the bytes up to that offset — there is
++//! no path that manufactures a snapshot from an offset alone.
++//!
++//! Swept for siblings: the one other place emptiness could be misread is `region_bytes == 0` inside
++//! an `Applied` result. That is legitimate — `envelope.output` can be a genuinely empty span (`C`
++//! immediately followed by `D` at the same offset) — and is left alone rather than special-cased,
++//! because unlike the two cases above it is reached by the replay actually running to completion on
++//! both ends of a zero-width region, which this module can tell apart from never running at all.
++
++use crate::osc133::CommandEnvelope;
++use crate::spawn::pty::PtyEvent;
++use crate::vt_grid::{GridCore, Snapshot};
++use protocol::daemon_msg::TermSize;
++
++/// One command's declared output region, replayed against a grid, before and after.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct GridDiff {
++    /// The grid as of `envelope.output.start` — before any of this command's output was fed.
++    pub before: Snapshot,
++    /// The grid as of the end of the replayed region (`envelope.output.end`, or as far as the
++    /// provided events reached, for [`DiffOutcome::Partial`]).
++    pub after: Snapshot,
++    /// Viewport row indices (0-based) where `before.rows` and `after.rows` differ. Sized to the
++    /// longer of the two, so a resize inside the region that changes row count still reports every
++    /// affected index rather than truncating to the shorter viewport.
++    pub changed_rows: Vec<usize>,
++    /// `envelope.spans_resize`, carried through unchanged. When true, some of `changed_rows` may be
++    /// a ConPTY viewport repaint rather than something the program printed — see the module's
++    /// caveat 2. Never cleared or interpreted here; it is the caller's fact to act on.
++    pub contains_repaint: bool,
++    /// Bytes of this command's output actually replayed between `before` and `after`. Exists for
++    /// the same reason [`crate::osc133::Osc133Stats::bytes`] exists: a caller asserting "no visible
++    /// change" on the healthy path should be asserting a nonzero byte count alongside it, not just
++    /// an empty `changed_rows`.
++    pub region_bytes: u64,
++}
++
++/// The result of replaying an envelope's declared output region against a grid.
++///
++/// Four shapes, not one `Option<GridDiff>`, because the two "no real diff happened" cases mean
++/// different things a caller must not conflate — see the module's closing section.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum DiffOutcome {
++    /// The region `[mark, end)` was replayed in full.
++    Applied(GridDiff),
++    /// `envelope.output` was `None`. There is no anchor to diff since — caveat 3. Build for this
++    /// world explicitly; do not fall through to an empty diff.
++    NoOutputSpan,
++    /// The provided events ended at `stream_len` bytes, before reaching `mark`. No "before"
++    /// snapshot was ever taken, so nothing here is a diff of anything — this is "the mechanism did
++    /// not run", not "it ran and found no change".
++    MarkNotReached { mark: u64, stream_len: u64 },
++    /// The "before" snapshot was taken at `mark`, but the provided events ended at `stream_len`
++    /// bytes, short of `end`. `partial` is the diff of whatever was actually replayed — a caller
++    /// watching a still-running command's live output wants exactly that — but the truncation is
++    /// explicit rather than indistinguishable from a complete replay.
++    Partial {
++        partial: GridDiff,
++        end: u64,
++        stream_len: u64,
++    },
++}
++
++/// Replay `events` against a fresh [`GridCore`] and diff the grid immediately before
++/// `envelope.output.start` against the grid at the end of that span (or as much of it as `events`
++/// covers).
++///
++/// `events` must be the same `PtyEvent` stream, in the same order, that produced `envelope` — the
++/// offsets inside `envelope` are only meaningful against that stream. `initial_size` and
++/// `scrollback` are the same construction parameters [`GridCore::new`] takes; pass whatever the
++/// live grid for this session was built with, so a resize inside the region (caveat 2) starts from
++/// the size the session actually had.
++pub fn diff_since_mark<'a, I>(
++    events: I,
++    initial_size: TermSize,
++    scrollback: usize,
++    envelope: &CommandEnvelope,
++) -> DiffOutcome
++where
++    I: IntoIterator<Item = &'a PtyEvent>,
++{
++    let Some(output) = envelope.output else {
++        return DiffOutcome::NoOutputSpan;
++    };
++    let mark = output.start;
++    let end = output.end;
++
++    let mut grid = GridCore::new(initial_size, scrollback);
++    let mut pos: u64 = 0;
++    let mut before: Option<Snapshot> = None;
++
++    for event in events {
++        match event {
++            // Carries no payload bytes, so it never advances `pos` — same rule
++            // `Osc133Scanner::note_resize` follows, and the reason a resize inside the region is
++            // reported (`contains_repaint`) rather than silently absorbed into `after`.
++            PtyEvent::Resized { .. } => grid.apply(event),
++            PtyEvent::Output(bytes) => {
++                let mut rest: &[u8] = bytes;
++                while !rest.is_empty() {
++                    // Before `mark` is captured, cut at `mark`; after, cut at `end`. Never at both
++                    // in the same pass — `before.is_none()` picks exactly one bound per byte.
++                    let bound = if before.is_none() { mark } else { end };
++                    let take = (bound.saturating_sub(pos) as usize).min(rest.len());
++                    if take > 0 {
++                        grid.feed(&rest[..take]);
++                        pos += take as u64;
++                        rest = &rest[take..];
++                    }
++                    if pos < bound {
++                        // `rest` ran out before reaching the bound. Move on to the next event;
++                        // `pos` carries forward so the next event's slicing picks up exactly here.
++                        break;
++                    }
++                    if before.is_none() {
++                        before = Some(grid.snapshot());
++                        // `rest` may still hold bytes belonging to `[mark, end)` — a zero-width gap
++                        // between `mark` and this event's start, or `mark == end`. Loop again with
++                        // the same `rest`; `bound` recomputes to `end` on the next pass.
++                        continue;
++                    }
++                    let after = grid.snapshot();
++                    return DiffOutcome::Applied(finish(
++                        before.unwrap(),
++                        after,
++                        envelope,
++                        end.saturating_sub(mark),
++                    ));
++                }
++            }
++        }
++    }
++
++    match before {
++        None => DiffOutcome::MarkNotReached {
++            mark,
++            stream_len: pos,
++        },
++        Some(before) => {
++            let after = grid.snapshot();
++            let region_bytes = pos.saturating_sub(mark);
++            DiffOutcome::Partial {
++                partial: finish(before, after, envelope, region_bytes),
++                end,
++                stream_len: pos,
++            }
++        }
++    }
++}
++
++fn finish(
++    before: Snapshot,
++    after: Snapshot,
++    envelope: &CommandEnvelope,
++    region_bytes: u64,
++) -> GridDiff {
++    let changed_rows = changed_rows(&before, &after);
++    GridDiff {
++        before,
++        after,
++        changed_rows,
++        contains_repaint: envelope.spans_resize,
++        region_bytes,
++    }
++}
++
++/// Row indices where `before` and `after` differ, sized to the longer of the two so a resize that
++/// changes row count cannot hide rows outside the shorter viewport.
++fn changed_rows(before: &Snapshot, after: &Snapshot) -> Vec<usize> {
++    let n = before.rows.len().max(after.rows.len());
++    (0..n)
++        .filter(|&i| before.rows.get(i) != after.rows.get(i))
++        .collect()
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/manifoldd/src/diff/tests.rs b/crates/manifoldd/src/diff/tests.rs
+new file mode 100644
+index 0000000..5534e4e
+--- /dev/null
++++ b/crates/manifoldd/src/diff/tests.rs
+@@ -0,0 +1,223 @@
++//! Task 2.8 unit tests.
++//!
++//! Fixtures here are hand-built ASCII so every offset is a number written down in the test, not
++//! one read back off the code under test. `output` is text-only — none of these fixtures include
++//! an OSC 133 escape sequence, because this module never parses one; it only ever receives the
++//! offsets [`crate::osc133::Osc133Scanner`] already found and replays bytes through
++//! [`crate::vt_grid::GridCore`], which does not care what produced them.
++
++use std::sync::Arc;
++
++use super::*;
++use crate::osc133::{ExitStatus, Outcome, Span};
++
++/// `Span::new` is private to `osc133` (its clamp is an invariant that module enforces on its own
++/// construction paths); its fields are `pub`, so a fixture that already knows `end >= start`
++/// builds one directly rather than duplicating that clamp here.
++fn span(start: u64, end: u64) -> Span {
++    Span { start, end }
++}
++
++fn size() -> TermSize {
++    TermSize::new(4, 20)
++}
++
++fn output_event(s: &str) -> PtyEvent {
++    PtyEvent::Output(Arc::from(s.as_bytes()))
++}
++
++/// A minimal envelope with only the fields this module reads populated. `prompt`/`command` are
++/// never touched by `diff_since_mark`, so they are left `None` rather than faked.
++fn envelope(output: Option<Span>, spans_resize: bool) -> CommandEnvelope {
++    CommandEnvelope {
++        id: 1,
++        prompt: None,
++        command: None,
++        output,
++        exit: ExitStatus::Code(0),
++        outcome: Outcome::Finished,
++        continuation_prompts: 0,
++        spans_resize,
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// caveat 3 — `output: None`
++// -------------------------------------------------------------------------------------------
++
++#[test]
++fn no_output_span_is_explicit_not_an_empty_diff() {
++    let env = envelope(None, false);
++    let events = vec![output_event("anything")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    assert_eq!(outcome, DiffOutcome::NoOutputSpan);
++}
++
++// -------------------------------------------------------------------------------------------
++// the absence question — three ways `changed_rows` can be empty, and only one is `Applied`
++// -------------------------------------------------------------------------------------------
++
++#[test]
++fn mark_not_reached_when_the_stream_ends_before_it() {
++    // `mark` is 100; the stream is 8 bytes long. The replay never gets there.
++    let env = envelope(Some(span(100, 120)), false);
++    let events = vec![output_event("too shrt")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::MarkNotReached { mark, stream_len } => {
++            assert_eq!(mark, 100);
++            assert_eq!(stream_len, 8);
++        }
++        other => panic!("expected MarkNotReached, got {other:?}"),
++    }
++}
++
++#[test]
++fn partial_when_the_stream_ends_between_mark_and_end() {
++    // 5 bytes before the mark, mark at 5, declared end at 50, but only 10 bytes of output ever
++    // arrive — the region is truncated, not absent.
++    let env = envelope(Some(span(5, 50)), false);
++    let events = vec![output_event("01234"), output_event("ABCDE")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Partial {
++            partial,
++            end,
++            stream_len,
++        } => {
++            assert_eq!(end, 50);
++            assert_eq!(stream_len, 10);
++            assert_eq!(partial.region_bytes, 5); // 10 total - 5 before the mark
++            // No newline in the fixture, so `after` accumulates on the same row as `before`
++            // rather than resetting: it is a continuation of one grid, not two independent ones.
++            assert_eq!(partial.after.rows[0], "01234ABCDE");
++        }
++        other => panic!("expected Partial, got {other:?}"),
++    }
++}
++
++#[test]
++fn empty_region_is_applied_with_no_change_not_absent() {
++    // mark == end == 5: the command's `C` and `D` landed at the same offset. The replay still
++    // *ran* — it reached byte 5 twice, deliberately — so this must read as Applied, not as either
++    // of the "never ran" shapes above.
++    let env = envelope(Some(span(5, 5)), false);
++    let events = vec![output_event("01234remaining")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Applied(diff) => {
++            assert_eq!(diff.region_bytes, 0);
++            assert!(diff.changed_rows.is_empty());
++            assert_eq!(diff.before, diff.after);
++        }
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// the region is exactly [mark, end) — not "the rest of the stream"
++// -------------------------------------------------------------------------------------------
++
++#[test]
++fn applied_diffs_exactly_the_declared_region_and_nothing_past_end() {
++    // before: "before" (6 bytes, offsets 0..6)
++    // region: "NEW"    (3 bytes, offsets 6..9)
++    // after:  "later"  (5 bytes, offsets 9..14) — must not appear in `after`'s snapshot.
++    let env = envelope(Some(span(6, 9)), false);
++    let events = vec![output_event("before"), output_event("NEW"), output_event("later")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Applied(diff) => {
++            assert_eq!(diff.region_bytes, 3);
++            assert_eq!(diff.before.rows[0], "before");
++            assert_eq!(diff.after.rows[0], "beforeNEW");
++            assert!(
++                !diff.after.rows.iter().any(|r| r.contains("later")),
++                "the region past `end` leaked into the after-snapshot: {:?}",
++                diff.after.rows
++            );
++            assert_eq!(diff.changed_rows, vec![0]);
++        }
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
++
++#[test]
++fn mark_and_end_can_fall_on_either_side_of_a_chunk_boundary() {
++    // Same logical text as the test above, chunked so `mark` (6) lands inside the first Output
++    // event and `end` (9) lands inside the second — proving the splitter, not just whole-event
++    // boundaries. `GridCore::feed`'s own chunk-boundary guarantee (module docs) means the grid
++    // itself does not care; this pins that *this* module's slicing doesn't either.
++    let env = envelope(Some(span(6, 9)), false);
++    let events = vec![
++        output_event("befor"),  // 0..5
++        output_event("eNEWla"), // 5..11, mark(6) and end(9) both fall inside this one
++        output_event("ter"),    // 11..14
++    ];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Applied(diff) => {
++            assert_eq!(diff.region_bytes, 3);
++            assert_eq!(diff.before.rows[0], "before");
++            assert_eq!(diff.after.rows[0], "beforeNEW");
++        }
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// caveat 2 — `spans_resize`
++// -------------------------------------------------------------------------------------------
++
++#[test]
++fn contains_repaint_carries_the_envelopes_flag_through_unchanged() {
++    let env = envelope(Some(span(0, 4)), true);
++    let events = vec![output_event("abcd")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Applied(diff) => assert!(diff.contains_repaint),
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
++
++#[test]
++fn a_resize_inside_the_region_does_not_panic_and_changed_rows_covers_the_longer_viewport() {
++    // Shrink from 4x20 to 2x20 partway through the region. `after.rows.len()` becomes shorter
++    // than `before.rows.len()`; `changed_rows` must still be sized to the longer of the two.
++    let env = envelope(Some(span(0, 4)), true);
++    let events = vec![
++        output_event("ab"),
++        PtyEvent::Resized {
++            epoch: 1,
++            size: TermSize::new(2, 20),
++        },
++        output_event("cd"),
++    ];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Applied(diff) => {
++            assert_eq!(diff.before.rows.len(), 4);
++            assert_eq!(diff.after.rows.len(), 2);
++            assert!(diff.changed_rows.iter().all(|&r| r < 4));
++        }
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
++
++// -------------------------------------------------------------------------------------------
++// bite-check anchor: a deliberately wrong bound must fail for the right reason
++// -------------------------------------------------------------------------------------------
++
++#[test]
++fn a_mark_past_the_true_command_start_produces_a_visibly_wrong_before_snapshot() {
++    // This is not a defect fixture — it is the negative control that proves `before` is actually
++    // read from the byte offset given, rather than always being (e.g.) the initial empty grid.
++    // `mark` here (3) lands mid-word, so `before` must show a truncated word, not "before".
++    let env = envelope(Some(span(3, 9)), false);
++    let events = vec![output_event("before"), output_event("NEW")];
++    let outcome = diff_since_mark(&events, size(), 10, &env);
++    match outcome {
++        DiffOutcome::Applied(diff) => assert_eq!(diff.before.rows[0], "bef"),
++        other => panic!("expected Applied, got {other:?}"),
++    }
++}
+diff --git a/crates/manifoldd/src/lib.rs b/crates/manifoldd/src/lib.rs
+index ba3d878..56af43b 100644
+--- a/crates/manifoldd/src/lib.rs
++++ b/crates/manifoldd/src/lib.rs
+@@ -38,6 +38,8 @@
+ //! - [`bounded`] — run something that might never return, and stop waiting on time.
+ //! - [`vt_grid`] — the per-session headless screen model, fed from [`spawn::Terminal::subscribe`].
+ //! - [`osc133`] — command anchors, scanned off the raw byte stream *beside* the grid.
++//! - [`diff`] — replays an [`osc133::CommandEnvelope`]'s output span against a grid to answer
++//!   "what changed since this mark".
+ //! - [`faults`] — task 2.13's injectable failure seam, compiled out of every product build.
+ 
+ // First, and `#[macro_use]`: `fail_if_armed!` / `fault_note!` are textually scoped, so every
+@@ -47,6 +49,7 @@ pub mod faults;
+ 
+ pub mod bounded;
+ pub mod cli;
++pub mod diff;
+ pub mod ipc;
+ pub mod osc133;
+ pub mod recorder;
+
+commit 6d0d116ac18a397911824eab14f08939dc626421
+Merge: 83f1bf7 8b39272
+Author: Dev User <dev@example.com>
+Date:   Wed Aug 5 18:57:55 2026 -0500
+
+    merge leg/p2-osc133: task 2.7 — OSC133 command anchors, gate APPROVE at 8b39272
+    
+    Main gate at 98ff8e3: APPROVE_WITH_CONDITIONS, one MEDIUM — Provenance::check had zero negative
+    coverage; the reviewer gutted the captured branch and the suite still passed 5/0 exit 0.
+    8b39272 pins it with three should_panic tests. Re-review CONFIRMED the original surviving
+    mutation now dies, and proved all three expected-strings are load-bearing by mutating them to
+    non-matching literals (settling empirically what the implementer had honestly flagged it had
+    only assumed about should_panic substring semantics).
+    
+    PowerShell SUPPORT NOW adjudicated JUSTIFIED. CommandEnvelope SOUND as 2.8's anchor, with three
+    caveats 2.8 must honour: spans_resize contains a ConPTY repaint; the command span is a byte-range
+    anchor NOT a command string; and under the documented PS profile output is None, so diff-since-mark
+    has no output span to anchor until the Enter-handler snippet ships.
+    
+    # Conflicts:
+    #       crates/manifoldd/src/lib.rs
