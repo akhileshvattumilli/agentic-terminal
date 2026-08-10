@@ -12,3 +12,8 @@ bench/overhead/payload-30k.json
 probes/scratch-*/
 # Regenerable from build-p2-replacement.js; 100 KB of filler is not worth versioning.
 probes/p2-replacement.txt
+
+# External-drive process storage and nested worktrees.
+/.storage/
+/.worktrees/
+/t/
