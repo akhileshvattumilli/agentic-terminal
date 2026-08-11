@@ -55,7 +55,7 @@ use protocol::daemon_msg::{
     MonitorWedge, NotObservingReason, SessionId, UndeterminedReason, MAX_WAIT_MS,
 };
 
-use crate::diff::{diff_since_mark, DiffOutcome};
+use crate::diff::{diff_since_mark_from, DiffOutcome};
 use crate::input_state::{
     Basis, Confidence, InputState, Liveness, SessionActivity, StateObserver, Turn,
 };
@@ -322,8 +322,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// [`crate::diff::diff_since_mark`] replays the byte stream, so answering "what changed since this
 /// mark" needs the events that carried those bytes. Retaining them without limit would make a
 /// long-lived session's memory grow with its whole history. When the window no longer reaches back
-/// to a mark, the replay returns `MarkNotReached` or `Partial` — both of which this module forwards
-/// as [`DiffUnavailable`], so a client is *told* its diff was not computed rather than handed an
+/// to a mark, the replay returns `MarkEvicted`, forwarded as [`DiffUnavailable`], so a client is
+/// *told* its diff was not computed rather than handed an
 /// empty one. A silent truncation would have been the failure; a disclosed one is a report.
 pub const RETAINED_REPLAY_EVENTS: usize = 512;
 
@@ -364,6 +364,8 @@ struct MonitorState {
     reported_through: u64,
     /// The replay window. Bounded by [`RETAINED_REPLAY_EVENTS`].
     replay: VecDeque<PtyEvent>,
+    /// Absolute payload-byte offset of the retained window; resize events consume zero bytes.
+    replay_start: u64,
     /// The last state event published, so only **transitions** are emitted rather than one event
     /// per pump turn. Without this the idle arm would publish ten events a second forever.
     last_state: Option<StateKey>,
@@ -421,6 +423,7 @@ impl SessionMonitor {
                 envelope_watermark: 0,
                 reported_through: 0,
                 replay: VecDeque::new(),
+                replay_start: 0,
                 last_state: None,
                 not_observing: None,
             }),
@@ -476,7 +479,8 @@ impl SessionMonitor {
         // surface as named variants.
         for envelope in input.closed_envelopes_since(state.envelope_watermark) {
             state.envelope_watermark = state.envelope_watermark.max(envelope.id);
-            let outcome = diff_since_mark(state.replay.iter(), size, 0, &envelope);
+            let outcome =
+                diff_since_mark_from(state.replay.iter(), size, 0, &envelope, state.replay_start);
             // **Only the non-`Applied` outcomes are published here, and that is a correction rather
             // than an omission.** The first version published a `Changed` for a cleanly-applied
             // envelope diff too, and an integration test caught the consequence: both paths publish
@@ -505,6 +509,12 @@ impl SessionMonitor {
                     Some(MonitorEventKind::ChangedUnavailable {
                         envelope: Some(envelope.id),
                         reason: DiffUnavailable::InvertedSpan { start, end },
+                    })
+                }
+                DiffOutcome::MarkEvicted { mark, window_start } => {
+                    Some(MonitorEventKind::ChangedUnavailable {
+                        envelope: Some(envelope.id),
+                        reason: DiffUnavailable::MarkEvicted { mark, window_start },
                     })
                 }
                 DiffOutcome::MarkNotReached { mark, stream_len } => {
@@ -559,7 +569,8 @@ impl SessionMonitor {
                 continuation_prompts: 0,
                 spans_resize: false,
             };
-            let outcome = diff_since_mark(state.replay.iter(), size, 0, &synthetic);
+            let outcome =
+                diff_since_mark_from(state.replay.iter(), size, 0, &synthetic, state.replay_start);
             let event = match outcome {
                 DiffOutcome::Applied(diff) => Some(MonitorEventKind::Changed {
                     since: state.reported_through,
@@ -580,6 +591,12 @@ impl SessionMonitor {
                         changed_rows: partial.changed_rows.len() as u64,
                     },
                 }),
+                DiffOutcome::MarkEvicted { mark, window_start } => {
+                    Some(MonitorEventKind::ChangedUnavailable {
+                        envelope: None,
+                        reason: DiffUnavailable::MarkEvicted { mark, window_start },
+                    })
+                }
                 DiffOutcome::MarkNotReached { mark, stream_len } => {
                     Some(MonitorEventKind::ChangedUnavailable {
                         envelope: None,
@@ -694,7 +711,9 @@ impl StateObserver for SessionMonitor {
         if let Turn::Applied { event } = &turn {
             state.replay.push_back(event.clone());
             while state.replay.len() > RETAINED_REPLAY_EVENTS {
-                state.replay.pop_front();
+                if let Some(PtyEvent::Output(bytes)) = state.replay.pop_front() {
+                    state.replay_start += bytes.len() as u64;
+                }
             }
         }
         match turn {

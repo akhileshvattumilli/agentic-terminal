@@ -297,6 +297,33 @@ fn coalescing_never_crosses_a_kind_or_a_session() {
     assert_eq!(fetched.events[1].kind.tag(), MonitorKindTag::Waiting);
 }
 
+/// Envelope and raw-range disclosures retain separate subjects, even on one turn.
+#[test]
+fn changed_unavailable_coalescing_preserves_envelope_and_raw_subjects() {
+    let bus = EventBus::new();
+    let envelope = MonitorEventKind::ChangedUnavailable {
+        envelope: Some(7),
+        reason: DiffUnavailable::NoOutputSpan,
+    };
+    let raw = MonitorEventKind::ChangedUnavailable {
+        envelope: None,
+        reason: DiffUnavailable::MarkNotReached {
+            mark: 100,
+            stream_len: 50,
+        },
+    };
+    let envelope_seq = bus.publish(sid(1), envelope.clone()).expect("closed");
+    let raw_seq = bus.publish(sid(1), raw.clone()).expect("closed");
+    let fetched = bus.get_events(0, 0);
+    assert_eq!(fetched.published_total, 2);
+    assert_eq!(fetched.events.len(), 2, "different subjects were coalesced");
+    assert_ne!(envelope_seq, raw_seq);
+    assert_eq!(fetched.events[0].kind, envelope);
+    assert_eq!(fetched.events[1].kind, raw);
+    assert_eq!(fetched.events[0].count, 1);
+    assert_eq!(fetched.events[1].count, 1);
+}
+
 /// An event a client has already read must never be retroactively rewritten.
 ///
 /// This is the `delivered_through` floor. Without it a burst spanning a fetch would merge into the
@@ -476,6 +503,13 @@ fn all_kinds() -> Vec<MonitorEventKind> {
         MonitorEventKind::ChangedUnavailable {
             envelope: Some(1),
             reason: DiffUnavailable::NoOutputSpan,
+        },
+        MonitorEventKind::ChangedUnavailable {
+            envelope: Some(4),
+            reason: DiffUnavailable::MarkEvicted {
+                mark: 7,
+                window_start: 11,
+            },
         },
         MonitorEventKind::ChangedUnavailable {
             envelope: Some(2),

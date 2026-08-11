@@ -31,10 +31,7 @@ use protocol::daemon_msg::{
     UndeterminedReason,
 };
 
-const SIZE: TermSize = TermSize {
-    rows: 24,
-    cols: 80,
-};
+const SIZE: TermSize = TermSize { rows: 24, cols: 80 };
 const SCROLLBACK: usize = 64;
 const SETTLE: Duration = Duration::from_secs(10);
 const SESSION: SessionId = SessionId(42);
@@ -278,10 +275,10 @@ fn a_completed_command_reports_its_output_once_with_no_redundant_event() {
         w.input.observed().events_applied >= 4
     });
     wait_until("a changed event reporting a replayed region", || {
-        drain(&w.bus)
-            .iter()
-            .any(|e| matches!(e.kind, MonitorEventKind::Changed { region_bytes, .. }
-                              if region_bytes > 0))
+        drain(&w.bus).iter().any(|e| {
+            matches!(e.kind, MonitorEventKind::Changed { region_bytes, .. }
+                              if region_bytes > 0)
+        })
     });
     std::thread::sleep(Duration::from_millis(200));
 
@@ -381,111 +378,152 @@ fn an_envelope_with_no_output_span_publishes_a_named_unavailable_variant() {
     }
 }
 
-/// **F1's covering test: two `ChangedUnavailable` disclosures published on ONE pump turn must both
-/// reach the client.**
-///
-/// # The defect this pins, found by the review gate
-///
-/// Coalescing merged on `(session, tag)`, and **both** changed-walks publish
-/// `ChangedUnavailable` — the envelope walk about a specific command, the offset walk about a raw
-/// byte range. Two disclosures on one turn therefore became **one** event whose payload was
-/// whichever published second, so the envelope's `NoOutputSpan` was overwritten and the client saw
-/// `count: 2` with no way back to the fact it lost. `NoOutputSpan` is a named variant precisely so
-/// that fact survives, so the merge defeated the variant.
-///
-/// The fix is `MonitorEventKind::coalesce_subject`: the key is `(session, tag, subject)`, and the
-/// subject is the `envelope` field. `Some(id)` and `None` are different subjects and never merge.
-///
-/// # Why this collision is routine rather than exotic
-///
-/// The offset walk replays the monitor's retained window. Once that window has truncated past
-/// `RETAINED_REPLAY_EVENTS`, the replay can no longer reach the absolute offsets it is asked about,
-/// so **every** offset-anchored diff reports `MarkNotReached` from then on. So any turn that also
-/// closes an envelope collides — this fixture reaches it by feeding well past the cap and then
-/// closing an envelope with no output span.
+/// Retained history keeps absolute offsets: later raw output and a retained command still replay.
 #[test]
-fn two_unavailable_disclosures_on_one_turn_both_survive_delivery() {
-    let fixture = Fixture::new("monitors-2-10-f1-collision");
-
-    // Enough traffic to truncate the replay window, so the offset walk starts reporting
-    // MarkNotReached. Each event is its own PtyEvent so the window really fills.
-    let mut script: Vec<PtyEvent> = (0..(manifoldd::monitors::RETAINED_REPLAY_EVENTS + 40))
-        .map(|i| output(format!("filler {i}\r\n").as_bytes()))
-        .collect();
-    // Then a prompt and a command line, and a NEW prompt that closes that envelope with no `C` --
-    // so this final turn publishes an envelope-anchored NoOutputSpan *and* an offset-anchored
-    // MarkNotReached, in the same call to `note_changed`.
-    script.push(output(b"\x1b]133;A\x07PS> "));
-    script.push(output(b"\x1b]133;B\x07Get-ChildItem"));
-    script.push(output(b"\r\n\x1b]133;A\x07PS> "));
+fn output_and_retained_envelopes_continue_after_replay_window_rollover() {
+    let fixture = Fixture::new("monitors-2-10-rollover");
+    let mut script = Vec::new();
+    for i in 0..(manifoldd::monitors::RETAINED_REPLAY_EVENTS + 40) {
+        script.push(output(
+            format!("filler {i} {}\r\n", "x".repeat(i % 13)).as_bytes(),
+        ));
+        if i % 7 == 0 {
+            script.push(PtyEvent::Resized {
+                epoch: i as u64 + 1,
+                size: TermSize::new(24, 80),
+            });
+        }
+    }
+    script.extend([
+        output(b"\x1b]133;A\x07$ "),
+        output(b"\x1b]133;B\x07echo result"),
+        output(b"\x1b]133;C\x07result\r\n"),
+        output(b"\x1b]133;D;0\x07"),
+    ]);
+    let final_bytes = b"\r\nAFTER ROLLOVER";
+    script.push(output(final_bytes));
+    let expected_end: u64 = script
+        .iter()
+        .map(|event| match event {
+            PtyEvent::Output(bytes) => bytes.len() as u64,
+            PtyEvent::Resized { .. } => 0,
+        })
+        .sum();
     let total = script.len();
     let w = fixture.wire(script, true);
 
-    wait_until("the whole script to be applied", || {
-        w.input.observed().events_applied >= total as u64
+    // The source is asked for the next event only after the preceding observer turn finishes.
+    // This independent precondition proves the final publication was attempted before inspecting it.
+    wait_until("the script and its observer turns to complete", || {
+        w.drained.load(Ordering::SeqCst) && w.monitor.turns_observed() >= total as u64
     });
-    // POSITIVE liveness before any claim about what was or was not delivered.
+    assert_eq!(w.input.stream_position(), expected_end);
+    let envelopes = w.input.closed_envelopes_since(0);
+    assert_eq!(envelopes.len(), 1, "the retained command did not complete");
     assert!(
-        w.monitor.turns_observed() >= total as u64,
-        "the monitor consumed only {} turns for {total} events",
-        w.monitor.turns_observed()
+        envelopes[0].output.is_some(),
+        "the command has no output anchor"
     );
-    std::thread::sleep(Duration::from_millis(200));
-
     let events = drain(&w.bus);
-    let unavailable: Vec<&MonitorEvent> = events
+    let final_change = events
         .iter()
-        .filter(|e| e.kind.tag() == MonitorKindTag::ChangedUnavailable)
-        .collect();
-    println!(
-        "F1 fixture: {} events, {} unavailable: {:?}",
-        events.len(),
-        unavailable.len(),
-        unavailable.iter().map(|e| &e.kind).collect::<Vec<_>>()
-    );
-
-    // The envelope-anchored disclosure must be present AND still carry NoOutputSpan. This is the
-    // assertion that failed before the fix: the fact was overwritten by the offset walk's.
-    let envelope_fact = unavailable
-        .iter()
-        .find(|e| matches!(
-            e.kind,
-            MonitorEventKind::ChangedUnavailable { envelope: Some(_), .. }
-        ))
-        .expect("the envelope-anchored disclosure was lost entirely");
-    match &envelope_fact.kind {
-        MonitorEventKind::ChangedUnavailable { envelope, reason } => {
+        .find(|event| {
+            matches!(event.kind,
+        MonitorEventKind::Changed { until, .. } if until == expected_end)
+        })
+        .expect("no Changed publication reached the final offset after replay rollover");
+    match final_change.kind {
+        MonitorEventKind::Changed {
+            since,
+            until,
+            region_bytes,
+            changed_rows,
+            ..
+        } => {
+            assert_eq!(since, expected_end - final_bytes.len() as u64);
+            assert_eq!(until, expected_end);
+            assert_eq!(region_bytes, final_bytes.len() as u64);
             assert!(
-                envelope.is_some(),
-                "the envelope-anchored disclosure lost its envelope id"
-            );
-            assert_eq!(
-                *reason,
-                protocol::daemon_msg::DiffUnavailable::NoOutputSpan,
-                "the envelope's NoOutputSpan fact was overwritten by the offset walk's outcome — \
-                 the exact payload-replacement the coalescing subject exists to prevent"
+                changed_rows > 0,
+                "the final visible output did not change a row"
             );
         }
-        other => panic!("expected ChangedUnavailable, got {other:?}"),
+        ref other => panic!("expected Changed, got {other:?}"),
     }
-
-    // And the offset-anchored disclosure is a SEPARATE event, not a merge partner.
-    let offset_fact = unavailable.iter().find(|e| {
-        matches!(
-            e.kind,
-            MonitorEventKind::ChangedUnavailable { envelope: None, .. }
-        )
-    });
     assert!(
-        offset_fact.is_some(),
-        "the offset-anchored disclosure is missing; the window truncated, so it must have reported \
-         MarkNotReached: {:?}",
-        unavailable.iter().map(|e| &e.kind).collect::<Vec<_>>()
+        !events
+            .iter()
+            .any(|event| matches!(event.kind, MonitorEventKind::ChangedUnavailable { .. })),
+        "retained marks must replay on both monitor paths: {events:?}"
     );
-    assert_ne!(
-        envelope_fact.seq,
-        offset_fact.expect("checked").seq,
-        "the two disclosures share a seq, so they were merged into one event"
+}
+
+/// An envelope older than retained history is disclosed as evicted, while new raw output continues.
+#[test]
+fn a_command_spanning_replay_eviction_reports_its_evicted_mark() {
+    let fixture = Fixture::new("monitors-2-10-evicted-command");
+    let mut script = vec![
+        output(b"\x1b]133;A\x07$ "),
+        output(b"\x1b]133;B\x07long-command"),
+        output(b"\x1b]133;C\x07"),
+    ];
+    let mark: u64 = script
+        .iter()
+        .map(|event| match event {
+            PtyEvent::Output(bytes) => bytes.len() as u64,
+            PtyEvent::Resized { .. } => 0,
+        })
+        .sum();
+    for i in 0..(manifoldd::monitors::RETAINED_REPLAY_EVENTS + 40) {
+        script.push(output(
+            format!("command {i} {}\r\n", "x".repeat(i % 11)).as_bytes(),
+        ));
+        if i % 9 == 0 {
+            script.push(PtyEvent::Resized {
+                epoch: i as u64 + 1,
+                size: SIZE,
+            });
+        }
+    }
+    script.push(output(b"\x1b]133;D;0\x07"));
+    let bytes = |event: &PtyEvent| match event {
+        PtyEvent::Output(bytes) => bytes.len() as u64,
+        PtyEvent::Resized { .. } => 0,
+    };
+    let expected_end: u64 = script.iter().map(bytes).sum();
+    let window_start: u64 = script
+        .iter()
+        .take(script.len() - manifoldd::monitors::RETAINED_REPLAY_EVENTS)
+        .map(bytes)
+        .sum();
+    let total = script.len();
+    let w = fixture.wire(script, true);
+    wait_until("the long command and observer to finish", || {
+        w.drained.load(Ordering::SeqCst) && w.monitor.turns_observed() >= total as u64
+    });
+    let envelopes = w.input.closed_envelopes_since(0);
+    assert_eq!(
+        envelopes.len(),
+        1,
+        "the command completion was not observed"
+    );
+    assert_eq!(envelopes[0].output.expect("output span").start, mark);
+    assert!(
+        window_start > mark,
+        "fixture did not evict the command mark"
+    );
+    let events = drain(&w.bus);
+    assert!(events.iter().any(|event| matches!(event.kind,
+        MonitorEventKind::ChangedUnavailable {
+            envelope: Some(id),
+            reason: protocol::daemon_msg::DiffUnavailable::MarkEvicted { mark: actual, window_start: start },
+        } if id == envelopes[0].id && actual == mark && start == window_start)),
+        "the evicted envelope was not positively disclosed: {events:?}");
+    assert!(
+        events.iter().any(|event| matches!(event.kind,
+        MonitorEventKind::Changed { until, region_bytes, .. }
+            if until == expected_end && region_bytes == b"\x1b]133;D;0\x07".len() as u64)),
+        "raw output did not continue after the envelope was evicted: {events:?}"
     );
 }
 
@@ -996,10 +1034,13 @@ mod live_powershell {
             .clone();
 
         // 1. POSITIVE LIVENESS FIRST, and not from the event stream: real bytes from a real child.
-        wait_until("the assembly to observe real output from powershell", || {
-            let o = input.observed();
-            o.output_bytes >= 1 && o.pump_ticks >= 1
-        });
+        wait_until(
+            "the assembly to observe real output from powershell",
+            || {
+                let o = input.observed();
+                o.output_bytes >= 1 && o.pump_ticks >= 1
+            },
+        );
         let observed = input.observed();
         println!("live powershell assembly: {observed:?}");
         assert!(

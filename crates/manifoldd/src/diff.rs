@@ -41,9 +41,9 @@
 //! sense in which a diff ran at all. The third is [`DiffOutcome::Partial`] — a "before" exists, an
 //! "after" was taken anyway (a still-running command's caller watching it live wants exactly that),
 //! but `stream_len < end` is carried alongside it so the truncation is a fact the caller reads, not
-//! one it has to infer from a suspiciously round number. `before` and `after` are only ever
-//! constructed from a `GridCore` that has actually consumed the bytes up to that offset — there is
-//! no path that manufactures a snapshot from an offset alone.
+//! one it has to infer from a suspiciously round number. `before` and `after` come from a
+//! `GridCore` that consumed the retained bytes up to that offset. For a nonzero replay start,
+//! discarded terminal/parser state is not reconstructed; snapshots are window approximations.
 //!
 //! Swept for siblings. **This claim was rewritten after task 2.8's review gate found the original
 //! sweep had missed three of the four sites below** — an unenforced prose claim that a sweep was
@@ -118,8 +118,7 @@ pub struct GridDiff {
 
 /// The result of replaying an envelope's declared output region against a grid.
 ///
-/// Four shapes, not one `Option<GridDiff>`, because the two "no real diff happened" cases mean
-/// different things a caller must not conflate — see the module's closing section.
+/// Named outcomes keep unavailable replay distinct from a completed, possibly empty diff.
 ///
 /// **Do not collapse `MarkNotReached` or `Partial` into a `debug_assert!` on the theory that this
 /// module's own scanner always hands back a consistent `(events, envelope)` pair.** That is true
@@ -152,6 +151,9 @@ pub enum DiffOutcome {
     /// an untrusted `term_output(since)` offset (task 2.12, task 2.14 on the other end) reaches
     /// this function without ever passing through that clamp. This variant is where that arrives.
     InvertedSpan { start: u64, end: u64 },
+    /// The mark precedes the retained replay window. Its bytes have been evicted, so retrying
+    /// the same window cannot reach it. No replay was performed.
+    MarkEvicted { mark: u64, window_start: u64 },
     /// The provided events ended at `stream_len` bytes, at or before `mark` (`stream_len <= mark`)
     /// and **strictly** short of `end` (`stream_len < end`; equality is [`DiffOutcome::Applied`],
     /// for the same reason it is on `Partial`). No "before"
@@ -188,6 +190,24 @@ pub fn diff_since_mark<'a, I>(
 where
     I: IntoIterator<Item = &'a PtyEvent>,
 {
+    diff_since_mark_from(events, initial_size, scrollback, envelope, 0)
+}
+
+/// Replay a retained event window whose first payload byte is at absolute `stream_start`.
+///
+/// Marks before that offset are explicitly evicted; future marks remain not reached. Byte offsets
+/// stay absolute, but replay still starts from a fresh grid: discarded terminal/parser state is
+/// not reconstructed, so bounded-window snapshots are approximations of the live screen.
+pub fn diff_since_mark_from<'a, I>(
+    events: I,
+    initial_size: TermSize,
+    scrollback: usize,
+    envelope: &CommandEnvelope,
+    stream_start: u64,
+) -> DiffOutcome
+where
+    I: IntoIterator<Item = &'a PtyEvent>,
+{
     let Some(output) = envelope.output else {
         return DiffOutcome::NoOutputSpan;
     };
@@ -198,8 +218,15 @@ where
         return DiffOutcome::InvertedSpan { start: mark, end };
     }
 
+    if mark < stream_start {
+        return DiffOutcome::MarkEvicted {
+            mark,
+            window_start: stream_start,
+        };
+    }
+
     let mut grid = GridCore::new(initial_size, scrollback);
-    let mut pos: u64 = 0;
+    let mut pos = stream_start;
     let mut before: Option<Snapshot> = None;
 
     for event in events {
@@ -259,20 +286,12 @@ where
         // This is the silent-command shape (`C` and `D` at the same offset) the module header calls
         // legitimate and expected.
         //
-        // `before` is `None` here only for `mark == end == 0` over a stream that fed zero bytes —
-        // no events, or events carrying no payload. Position 0 is reached *before* any byte, so the
-        // grid as constructed is genuinely the snapshot at `mark`; no `Output` event was ever
-        // needed to take it, and requiring one made the returned variant depend on whether the PTY
-        // happened to emit any bytes at all. This is not manufacturing a snapshot from an offset:
-        // the grid has consumed every byte up to `pos`, and `pos == mark == 0`.
+        // With no payload, the retained window's starting boundary is already reached. This
+        // includes a zero-width span at a nonzero `stream_start`; snapshots have the same
+        // bounded-window approximation documented on `diff_since_mark_from`.
         let before = before.unwrap_or_else(|| grid.snapshot());
         let after = grid.snapshot();
-        DiffOutcome::Applied(finish(
-            before,
-            after,
-            envelope,
-            pos.saturating_sub(mark),
-        ))
+        DiffOutcome::Applied(finish(before, after, envelope, pos.saturating_sub(mark)))
     } else if let Some(before) = before {
         let after = grid.snapshot();
         DiffOutcome::Partial {

@@ -315,7 +315,11 @@ fn applied_diffs_exactly_the_declared_region_and_nothing_past_end() {
     // region: "NEW"    (3 bytes, offsets 6..9)
     // after:  "later"  (5 bytes, offsets 9..14) — must not appear in `after`'s snapshot.
     let env = envelope(Some(span(6, 9)), false);
-    let events = vec![output_event("before"), output_event("NEW"), output_event("later")];
+    let events = vec![
+        output_event("before"),
+        output_event("NEW"),
+        output_event("later"),
+    ];
     let outcome = diff_since_mark(&events, size(), 10, &env);
     match outcome {
         DiffOutcome::Applied(diff) => {
@@ -419,4 +423,139 @@ fn a_mark_past_the_true_command_start_produces_a_visibly_wrong_before_snapshot()
         DiffOutcome::Applied(diff) => assert_eq!(diff.before.rows[0], "bef"),
         other => panic!("expected Applied, got {other:?}"),
     }
+}
+
+// Retained windows use absolute offsets while keeping their fresh-grid approximation explicit.
+#[test]
+fn a_nonzero_replay_start_preserves_region_offsets_across_chunks_and_resize() {
+    let events = vec![
+        output_event("pref"),
+        PtyEvent::Resized {
+            epoch: 1,
+            size: size(),
+        },
+        output_event("ix"),
+        output_event("HELLO"),
+        output_event("tail"),
+    ];
+    let env = envelope(Some(span(106, 111)), true);
+    match diff_since_mark_from(&events, size(), 10, &env, 100) {
+        DiffOutcome::Applied(diff) => {
+            assert_eq!(diff.region_bytes, 5);
+            assert_eq!(diff.before.rows[0], "prefix");
+            assert_eq!(diff.after.rows[0], "prefixHELLO");
+            assert_eq!(diff.changed_rows, vec![0]);
+            assert!(diff.contains_repaint);
+        }
+        other => panic!("expected Applied, got {other:?}"),
+    }
+}
+
+#[test]
+fn replay_marks_before_at_and_after_the_retained_window_stay_distinct() {
+    let events = vec![output_event("abc")];
+    assert_eq!(
+        diff_since_mark_from(
+            &events,
+            size(),
+            10,
+            &envelope(Some(span(99, 102)), false),
+            100
+        ),
+        DiffOutcome::MarkEvicted {
+            mark: 99,
+            window_start: 100
+        },
+    );
+    match diff_since_mark_from(
+        &events,
+        size(),
+        10,
+        &envelope(Some(span(100, 103)), false),
+        100,
+    ) {
+        DiffOutcome::Applied(diff) => {
+            assert_eq!(diff.region_bytes, 3);
+            assert_eq!(diff.before.rows[0], "");
+            assert_eq!(diff.after.rows[0], "abc");
+        }
+        other => panic!("window boundary must be retained, got {other:?}"),
+    }
+    assert_eq!(
+        diff_since_mark_from(
+            &events,
+            size(),
+            10,
+            &envelope(Some(span(105, 106)), false),
+            100
+        ),
+        DiffOutcome::MarkNotReached {
+            mark: 105,
+            stream_len: 103
+        },
+    );
+    match diff_since_mark_from(
+        &events,
+        size(),
+        10,
+        &envelope(Some(span(102, 106)), false),
+        100,
+    ) {
+        DiffOutcome::Partial {
+            partial,
+            end,
+            stream_len,
+        } => {
+            assert_eq!((end, stream_len), (106, 103));
+            assert_eq!(partial.region_bytes, 1);
+            assert_eq!(partial.before.rows[0], "ab");
+            assert_eq!(partial.after.rows[0], "abc");
+        }
+        other => panic!("expected Partial, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_empty_nonzero_window_reaches_only_its_starting_boundary() {
+    let events: Vec<PtyEvent> = vec![];
+    match diff_since_mark_from(
+        &events,
+        size(),
+        10,
+        &envelope(Some(span(100, 100)), false),
+        100,
+    ) {
+        DiffOutcome::Applied(diff) => {
+            assert_eq!(diff.region_bytes, 0);
+            assert_eq!(diff.before, diff.after);
+        }
+        other => panic!("expected zero-width Applied, got {other:?}"),
+    }
+    assert_eq!(
+        diff_since_mark_from(
+            &events,
+            size(),
+            10,
+            &envelope(Some(span(101, 101)), false),
+            100
+        ),
+        DiffOutcome::MarkNotReached {
+            mark: 101,
+            stream_len: 100
+        },
+    );
+    assert_eq!(
+        diff_since_mark_from(
+            &events,
+            size(),
+            10,
+            &envelope(Some(span(99, 98)), false),
+            100
+        ),
+        DiffOutcome::InvertedSpan { start: 99, end: 98 },
+    );
+    assert_eq!(
+        diff_since_mark_from(&events, size(), 10, &envelope(None, false), 100),
+        DiffOutcome::NoOutputSpan,
+    );
 }

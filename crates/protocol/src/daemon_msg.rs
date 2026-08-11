@@ -608,9 +608,8 @@ impl MonitorEventKind {
     /// unrecoverable — the client saw `count: 2` and no way back to the fact it lost. That fact is
     /// the whole reason `NoOutputSpan` is a named variant, so losing it defeats the variant.
     ///
-    /// This is not a rare interleaving: once a monitor's replay window has truncated, every
-    /// offset-anchored diff reports [`DiffUnavailable::MarkNotReached`], so any turn that also
-    /// closes an envelope collides.
+    /// Keep this subject distinction even when replay history is unavailable: an envelope and a
+    /// raw range may need different disclosures on the same turn.
     ///
     /// `None` for every kind that can only ever be about one thing per session, which is all of
     /// them except `ChangedUnavailable`. Coalescing for those is unchanged.
@@ -645,6 +644,8 @@ pub enum DiffUnavailable {
     /// The envelope had no output span to anchor on. A **real shell shape**, not a bug: the
     /// documented Windows Terminal PowerShell profile never emits the `C` mark.
     NoOutputSpan,
+    /// The mark precedes the retained window. Retrying the same window cannot recover it.
+    MarkEvicted { mark: u64, window_start: u64 },
     /// The events ended at or before the mark. No "before" snapshot was ever taken, so there is no
     /// sense in which a diff ran.
     MarkNotReached { mark: u64, stream_len: u64 },
@@ -910,6 +911,18 @@ mod tests {
             .state(),
             None
         );
+    }
+
+    #[test]
+    fn evicted_diff_offsets_round_trip_as_a_distinct_wire_reason() {
+        let reason = DiffUnavailable::MarkEvicted {
+            mark: 7,
+            window_start: 11,
+        };
+        let json = serde_json::to_string(&reason).expect("serialising");
+        assert_eq!(json, r#"{"mark_evicted":{"mark":7,"window_start":11}}"#);
+        let back: DiffUnavailable = serde_json::from_str(&json).expect("deserialising");
+        assert_eq!(back, reason);
     }
 
     #[test]
