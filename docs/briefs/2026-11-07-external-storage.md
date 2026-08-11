@@ -13,3 +13,15 @@ Product behavior is outside this change.
 Use the existing installed toolchain; install nothing. Container and VM storage remain unverified,
 so no container or VM operation is part of this task. See `docs/agent-workflow.md` §6 for the
 per-file line-ending and test mutation rules.
+
+## Followup: isolate build outputs by checkout
+
+Observed during replay verification: baseline and mutation clones shared the launcher’s target
+folder. Cargo reused an incompatible baseline protocol artifact; the mutation run stopped at a
+compile error and was discarded as evidence. Before changing the launcher, canonical-root and
+implementation-checkout invocations both positively reported the same `.storage/target` path.
+
+Derive a stable short hash from the resolved nearest Git checkout root, and use
+`.storage/target/<checkout-hash>/` for both Cargo target variables. Keep registry downloads shared.
+Verify different checkout roots get distinct targets, nested working directories keep the same
+target, and the derived target still passes the existing symlink-escape guard. No builds required.

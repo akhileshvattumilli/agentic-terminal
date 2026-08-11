@@ -2,6 +2,7 @@
 # Run an inspected project command with external storage defaults.
 export PYTHONDONTWRITEBYTECODE=1
 exec /opt/homebrew/bin/python3 - "$@" 3<&0 <<'PYTHON'
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -27,14 +28,21 @@ if shutil.disk_usage(root).free < 2 * 1024**3:
 if len(sys.argv) < 2:
     refuse('supply a command, for example: ./scripts/external-env.sh cargo test --locked')
 
+# Separate artifacts for source checkouts while sharing downloaded dependencies.
+cwd = Path.cwd().resolve()
+checkout = next((p for p in (cwd, *cwd.parents)
+                 if p.is_relative_to(root) and (p / '.git').exists()), root)
+checkout_id = hashlib.sha256(os.fsencode(checkout)).hexdigest()[:12]
+target = root / '.storage/target' / checkout_id
+
 env = os.environ.copy()
 paths = {
     'TMPDIR': root / 't',
     'TMP': root / 't',
     'TEMP': root / 't',
     'CARGO_HOME': root / '.storage/cargo',
-    'CARGO_TARGET_DIR': root / '.storage/target',
-    'CARGO_BUILD_TARGET_DIR': root / '.storage/target',
+    'CARGO_TARGET_DIR': target,
+    'CARGO_BUILD_TARGET_DIR': target,
     'CARGO_TARGET_TMPDIR': root / 't',
     'CARGO_INSTALL_ROOT': root / '.storage/cargo-install',
     'RUSTUP_HOME': root / '.storage/rustup',

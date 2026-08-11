@@ -18,7 +18,7 @@ All paths below are relative to `/Volumes/External 256/Projects/Agentic Terminal
 | --- | --- |
 | Repository and Git history | Project root, `.git/` |
 | Implementation worktree | `.worktrees/mac-alpha/` |
-| Rust dependencies and outputs | `.storage/cargo/`, `.storage/target/` |
+| Rust dependencies and outputs | `.storage/cargo/`, `.storage/target/<checkout-hash>/` |
 | Rustup-managed storage, if explicitly used | `.storage/rustup/` |
 | Temporary files | `t/` |
 | Node/package-manager caches and installs | `.storage/node/` |
@@ -29,6 +29,13 @@ All paths below are relative to `/Volumes/External 256/Projects/Agentic Terminal
 | Compiler caches | `.storage/compiler/` |
 | Logs and reports | Choose paths beneath the project root explicitly |
 | Container images, layers, volumes, VM disks | **Unverified; no engine started** |
+
+Build outputs are isolated by the resolved nearest directory containing a `.git` marker. A stable
+12-character SHA-256 prefix of that checkout path names the target directory; nested working
+directories in the same checkout share it. Different clones/worktrees receive separate targets.
+This prevents baseline or mutation checks from reusing another checkout’s incompatible artifacts.
+The Cargo registry cache remains shared. Commands outside a checkout use the canonical project
+root as their identity. Both Cargo target environment variables point at the same derived path.
 
 Rust commands use already installed toolchain binaries directly. The launcher neither installs a
 toolchain nor calls rustup. Its environment points rustup storage externally, while `RUSTC`,
