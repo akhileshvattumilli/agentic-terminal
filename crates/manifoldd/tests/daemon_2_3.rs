@@ -67,10 +67,10 @@ fn fixture_bin() -> PathBuf {
 struct Home(PathBuf);
 
 impl Home {
-    fn new(tag: &str) -> Self {
+    fn new(_tag: &str) -> Self {
         static SEQ: AtomicU32 = AtomicU32::new(0);
         let unique = format!(
-            "manifoldd-2-3-{tag}-{}-{}",
+            "d23-{}-{}",
             std::process::id(),
             SEQ.fetch_add(1, Ordering::SeqCst)
         );
