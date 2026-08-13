@@ -1,59 +1,625 @@
-//! Unix PTY sessions: **not implemented, and deliberately not faked.**
+//! macOS kernel PTYs. Other Unix targets remain explicitly unsupported.
 //!
-//! > [!warning] Verification status
-//! > There is no Unix PTY here at all. Every measurement behind task 2.4 was made on Windows 11
-//! > against ConPTY (`daemon/spikes/conpty.md`), and none of it transfers: `openpty`/`forkpty` has
-//! > no `CreatePseudoConsole` handshake, no DSR deadlock at startup, a `SIGWINCH` resize model
-//! > instead of `ResizePseudoConsole`, and no console host to orphan. A translation written
-//! > without a Unix spike would be a guess wearing the same interface, and the interface is what
-//! > 2.5 through 2.13 build against.
-//!
-//! [`Binding::pin`] therefore fails, with a message that says which file to look at — so a Unix
-//! caller learns "this was never built" at the moment it asks, rather than discovering it as a
-//! runtime misbehaviour later. [`Binding::spawn`] is `unimplemented!()` and is unreachable:
-//! `pin` is the only way to obtain a `Binding`.
-//!
-//! This file exists so `cargo check --target x86_64-unknown-linux-gnu --all-targets` stays green,
-//! which is what keeps the seam honest on the platform that has not been done yet. It is the same
-//! discipline as `spawn/unix.rs`, one notch stricter: that file is a real implementation that has
-//! never been executed, this one does not claim to be an implementation at all.
+//! The leader remains waitable with `waitid(WNOWAIT)` while same-session jobs are cleaned up.
+//! Signals are retired before the final reap, so later teardown cannot signal a reused identity.
+//! This is process-session supervision, not containment: deliberate `setsid` escapes and daemon
+//! crashes are outside the guarantee. Startup detector replay is a separate integration gap.
 
 use std::io;
 use std::path::PathBuf;
-use super::super::{SpawnSpec, Spawned};
-use super::{ConPtyHost, PinnedHost, PtyOptions};
 
-pub(crate) struct Binding {
-    _private: (),
+#[cfg(target_os = "macos")]
+pub(crate) use macos::Binding;
+
+#[cfg(target_os = "macos")]
+pub(crate) trait Resizer: Send + Sync {
+    fn resize(&self, size: protocol::daemon_msg::TermSize) -> io::Result<()>;
 }
 
-impl Binding {
-    pub(crate) fn pin(host: &ConPtyHost) -> io::Result<(Self, PinnedHost)> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            format!(
-                "PTY sessions are Windows-only in task 2.4 (asked for {host:?}); see the \
-                 verification note at the top of crates/manifoldd/src/spawn/pty/unix.rs. Plain \
-                 process sessions work on this platform."
-            ),
-        ))
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::collections::BTreeMap;
+    use std::ffi::CStr;
+    use std::mem::{size_of, MaybeUninit};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Child, Command, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+    use std::time::{Duration, Instant};
+
+    use super::super::bridge::{Bridge, RawReader, RawWriter};
+    use super::super::{ConPtyHost, PinnedHost, PtyOptions, PtyTerminal};
+    use super::{io, PathBuf, Resizer};
+    use crate::registry::lock;
+    use crate::spawn::{ExitWaiter, SessionControl, SpawnSpec, Spawned, Terminal};
+    use protocol::daemon_msg::TermSize;
+
+    // Darwin SDK sys/ttycom.h: these PTY ioctls are not exposed by the libc crate.
+    const TIOCPTYGRANT: libc::c_ulong = 0x2000_7454;
+    const TIOCPTYUNLK: libc::c_ulong = 0x2000_7452;
+    const TIOCPTYGNAME: libc::c_ulong = 0x4080_7453;
+    const TIOCSIG: libc::c_ulong = 0x2000_745f;
+    const PROC_ALL_PIDS: u32 = 1;
+    const ZOMBIE: u32 = 5;
+    const IO_POLL_MS: i32 = 20;
+    const CLEANUP: Duration = Duration::from_millis(200);
+    const DRAIN: Duration = Duration::from_millis(250);
+
+    pub(crate) struct Binding;
+
+    impl Binding {
+        pub(crate) fn pin(host: &ConPtyHost) -> io::Result<(Self, PinnedHost)> {
+            if *host != ConPtyHost::System {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "macOS uses its kernel PTY; ConPTY DLL selection is Windows-only",
+                ));
+            }
+            Ok((
+                Self,
+                PinnedHost {
+                    kind: "macos-pty",
+                    path: PathBuf::from("/dev/ptmx"),
+                },
+            ))
+        }
+
+        pub(crate) fn spawn(
+            &self,
+            spec: &SpawnSpec,
+            pinned: &PinnedHost,
+            options: &PtyOptions,
+        ) -> io::Result<Spawned> {
+            if options.inherit_cursor {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "ConPTY cursor inheritance is not a macOS PTY option",
+                ));
+            }
+            let size = spec.size.clamped();
+            let (master, slave) = open_terminal(size)?;
+            let reader = duplicate(&master)?;
+            let writer = duplicate(&master)?;
+            let mut command = Command::new(&spec.program);
+            command
+                .args(&spec.args)
+                .stdin(Stdio::from(duplicate(&slave)?))
+                .stdout(Stdio::from(duplicate(&slave)?))
+                .stderr(Stdio::from(slave));
+            if let Some(cwd) = &spec.cwd {
+                command.current_dir(cwd);
+            }
+            // SAFETY: the post-fork hook performs only the two raw OS calls and errno reads.
+            // Stdio has already been installed. No locks, allocation, or arbitrary Rust runs here.
+            unsafe {
+                command.pre_exec(|| {
+                    if libc::setsid() < 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    if libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY as libc::c_ulong, 0) < 0 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            let child = command.spawn();
+            drop(command); // The parent must not retain any slave descriptor.
+            let mut child = child?;
+            let pid = child.id();
+            let core = Arc::new(Core {
+                master: Mutex::new(Some(master)),
+                reader: Mutex::new(Some(reader)),
+                writer: Mutex::new(Some(writer)),
+                cancelled: AtomicBool::new(false),
+                reader_done: AtomicBool::new(false),
+                writer_done: AtomicBool::new(false),
+                identity: Mutex::new(Identity {
+                    pid: pid as i32,
+                    retired: false,
+                }),
+            });
+            let control = Arc::new(Control {
+                core: Arc::clone(&core),
+                terminal: OnceLock::new(),
+            });
+            let bridge = match Bridge::start(
+                &pid.to_string(),
+                Box::new(Reader(Arc::clone(&core))),
+                Arc::new(Writer(Arc::clone(&core))),
+                size,
+                options.output_capacity,
+                options.answer_dsr,
+            ) {
+                Ok(bridge) => bridge,
+                Err(error) => {
+                    let _ = control.signal(libc::SIGKILL);
+                    let _ = finish_child(&mut child, &control);
+                    return Err(error);
+                }
+            };
+            let terminal = Arc::new(PtyTerminal {
+                bridge,
+                resizer: core as Arc<dyn Resizer>,
+                host: pinned.clone(),
+                console_host_pid: None,
+            });
+            let _ = control.terminal.set(Arc::clone(&terminal));
+            Ok(Spawned {
+                pid,
+                control: Arc::clone(&control) as Arc<dyn SessionControl>,
+                waiter: Box::new(Waiter {
+                    child: Some(child),
+                    control,
+                }),
+                terminal: Some(terminal as Arc<dyn Terminal>),
+            })
+        }
     }
 
+    fn owned(raw: i32) -> io::Result<OwnedFd> {
+        if raw < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: callers transfer a newly opened/duplicated descriptor into exactly one owner.
+        Ok(unsafe { OwnedFd::from_raw_fd(raw) })
+    }
+
+    fn duplicate(fd: &OwnedFd) -> io::Result<OwnedFd> {
+        // SAFETY: fd remains owned for the call; CLOEXEC is set atomically, not after duplication.
+        owned(unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) })
+    }
+
+    fn open_terminal(size: TermSize) -> io::Result<(OwnedFd, OwnedFd)> {
+        // SAFETY: the static path is NUL-terminated; every returned fd is immediately RAII-owned.
+        let master = owned(unsafe {
+            libc::open(
+                c"/dev/ptmx".as_ptr(),
+                libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC | libc::O_NONBLOCK,
+            )
+        })?;
+        let mut name = [0u8; 128];
+        // SAFETY: these Darwin ioctls operate on our master; GNAME writes at most 128 bytes.
+        unsafe {
+            if libc::ioctl(master.as_raw_fd(), TIOCPTYGRANT, 0) < 0
+                || libc::ioctl(master.as_raw_fd(), TIOCPTYUNLK, 0) < 0
+                || libc::ioctl(master.as_raw_fd(), TIOCPTYGNAME, name.as_mut_ptr()) < 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        let name = CStr::from_bytes_until_nul(&name)
+            .map_err(|_| io::Error::other("PTY name was not terminated"))?;
+        // SAFETY: GNAME supplied a validated NUL-terminated path. CLOEXEC is atomic at open.
+        let slave = owned(unsafe {
+            libc::open(
+                name.as_ptr(),
+                libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC,
+            )
+        })?;
+        set_size(master.as_raw_fd(), size)?;
+        Ok((master, slave))
+    }
+
+    fn set_size(fd: i32, size: TermSize) -> io::Result<()> {
+        let size = libc::winsize {
+            ws_row: size.rows,
+            ws_col: size.cols,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        // SAFETY: fd is held by an owner/ownership lock; ioctl reads this initialized winsize.
+        if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    struct Identity {
+        pid: i32,
+        retired: bool,
+    }
+    struct Core {
+        master: Mutex<Option<OwnedFd>>,
+        reader: Mutex<Option<OwnedFd>>,
+        writer: Mutex<Option<OwnedFd>>,
+        cancelled: AtomicBool,
+        reader_done: AtomicBool,
+        writer_done: AtomicBool,
+        identity: Mutex<Identity>,
+    }
+
+    impl Core {
+        fn ready<'a>(
+            &self,
+            slot: &'a Mutex<Option<OwnedFd>>,
+            events: i16,
+        ) -> io::Result<MutexGuard<'a, Option<OwnedFd>>> {
+            loop {
+                let guard = lock(slot);
+                if self.cancelled.load(Ordering::SeqCst) || guard.is_none() {
+                    return Err(io::Error::new(io::ErrorKind::BrokenPipe, "PTY I/O closed"));
+                }
+                let mut fd = libc::pollfd {
+                    fd: guard.as_ref().unwrap().as_raw_fd(),
+                    events,
+                    revents: 0,
+                };
+                // SAFETY: the ownership lock prevents close/reuse while poll accesses this descriptor.
+                let ready = unsafe { libc::poll(&mut fd, 1, IO_POLL_MS) };
+                if ready > 0 {
+                    return Ok(guard);
+                }
+                if ready < 0 {
+                    let error = io::Error::last_os_error();
+                    if error.kind() != io::ErrorKind::Interrupted {
+                        return Err(error);
+                    }
+                }
+            }
+        }
+
+        fn close_io(&self) {
+            self.cancelled.store(true, Ordering::SeqCst);
+            // Nonblocking I/O and finite poll waits bound each ownership-lock hold. Never close
+            // a descriptor while another thread is inside poll/read/write with its numeric fd.
+            for slot in [&self.reader, &self.writer, &self.master] {
+                lock(slot).take();
+            }
+        }
+    }
+
+    impl Resizer for Core {
+        fn resize(&self, size: TermSize) -> io::Result<()> {
+            let master = lock(&self.master);
+            let fd = master
+                .as_ref()
+                .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "PTY released"))?;
+            set_size(fd.as_raw_fd(), size)
+        }
+    }
+
+    struct Reader(Arc<Core>);
+    impl RawReader for Reader {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            loop {
+                let guard = match self.0.ready(&self.0.reader, libc::POLLIN) {
+                    Ok(guard) => guard,
+                    Err(error) if error.kind() == io::ErrorKind::BrokenPipe => return Ok(0),
+                    Err(error) => return Err(error),
+                };
+                // SAFETY: the lock owns the fd and buffer is valid writable memory for its length.
+                let count = unsafe {
+                    libc::read(
+                        guard.as_ref().unwrap().as_raw_fd(),
+                        buffer.as_mut_ptr().cast(),
+                        buffer.len(),
+                    )
+                };
+                if count >= 0 {
+                    return Ok(count as usize);
+                }
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() == Some(libc::EIO) {
+                    return Ok(0);
+                }
+                if !matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) {
+                    return Err(error);
+                }
+            }
+        }
+        fn close(&mut self) {
+            lock(&self.0.reader).take();
+            self.0.reader_done.store(true, Ordering::SeqCst);
+        }
+    }
+
+    struct Writer(Arc<Core>);
+    impl RawWriter for Writer {
+        fn write_all(&self, mut bytes: &[u8]) -> io::Result<()> {
+            while !bytes.is_empty() {
+                let guard = self.0.ready(&self.0.writer, libc::POLLOUT)?;
+                // SAFETY: the lock owns the fd; bytes remains readable for its full length.
+                let count = unsafe {
+                    libc::write(
+                        guard.as_ref().unwrap().as_raw_fd(),
+                        bytes.as_ptr().cast(),
+                        bytes.len(),
+                    )
+                };
+                if count > 0 {
+                    bytes = &bytes[count as usize..];
+                    continue;
+                }
+                if count == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WriteZero,
+                        "PTY write returned zero",
+                    ));
+                }
+                let error = io::Error::last_os_error();
+                if !matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                ) {
+                    return Err(error);
+                }
+            }
+            Ok(())
+        }
+        fn close(&self) {
+            lock(&self.0.writer).take();
+            self.0.writer_done.store(true, Ordering::SeqCst);
+        }
+    }
+
+    struct Member {
+        pid: i32,
+        group: i32,
+        started: (u64, u64),
+    }
+
+    fn process_info(pid: i32) -> Option<libc::proc_bsdinfo> {
+        let mut info = MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+        // SAFETY: the buffer has the SDK's exact layout/size, and is read only after a full write.
+        let count = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                size_of::<libc::proc_bsdinfo>() as i32,
+            )
+        };
+        if count != size_of::<libc::proc_bsdinfo>() as i32 {
+            return None;
+        }
+        // SAFETY: proc_pidinfo reported a complete initialized proc_bsdinfo.
+        Some(unsafe { info.assume_init() })
+    }
+
+    fn members(sid: i32) -> io::Result<Vec<Member>> {
+        // SAFETY: a null/zero query asks libproc for its required PID-buffer size.
+        let bytes = unsafe { libc::proc_listpids(PROC_ALL_PIDS, 0, std::ptr::null_mut(), 0) };
+        if bytes <= 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut pids = vec![0i32; bytes as usize / size_of::<i32>() + 128];
+        // SAFETY: pids is writable for the supplied byte length.
+        let bytes = unsafe {
+            libc::proc_listpids(
+                PROC_ALL_PIDS,
+                0,
+                pids.as_mut_ptr().cast(),
+                (pids.len() * size_of::<i32>()) as i32,
+            )
+        };
+        if bytes <= 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if bytes as usize >= pids.len() * size_of::<i32>() {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "process snapshot filled during cleanup",
+            ));
+        }
+        let mut result = Vec::new();
+        for pid in pids
+            .into_iter()
+            .take(bytes as usize / size_of::<i32>())
+            .filter(|pid| *pid > 0 && *pid != sid)
+        {
+            let Some(info) = process_info(pid) else {
+                continue;
+            };
+            // SAFETY: getsid reads process identity; a concurrent exit is an ordinary mismatch.
+            if info.pbi_status != ZOMBIE && unsafe { libc::getsid(pid) } == sid {
+                result.push(Member {
+                    pid,
+                    group: info.pbi_pgid as i32,
+                    started: (info.pbi_start_tvsec, info.pbi_start_tvusec),
+                });
+            }
+        }
+        Ok(result)
+    }
+
+    fn signal_members(sid: i32, members: Vec<Member>, signal: i32) {
+        let groups: BTreeMap<_, _> = members
+            .into_iter()
+            .filter(|m| m.group > 0)
+            .map(|m| (m.group, m))
+            .collect();
+        for (group, member) in groups {
+            let Some(info) = process_info(member.pid) else {
+                continue;
+            };
+            // Check both generation and session membership immediately before signaling. The
+            // unreaped session leader pins the owned session identity throughout this operation.
+            // This is bounded ordinary-process supervision, not a security containment boundary.
+            // SAFETY: integer-only process queries/signals; no pointers or borrowed kernel memory.
+            unsafe {
+                if (info.pbi_start_tvsec, info.pbi_start_tvusec) == member.started
+                    && libc::getsid(member.pid) == sid
+                    && libc::getpgid(member.pid) == group
+                {
+                    libc::kill(-group, signal);
+                }
+            }
+        }
+    }
+
+    struct Control {
+        core: Arc<Core>,
+        terminal: OnceLock<Arc<PtyTerminal>>,
+    }
+    impl Control {
+        fn signal(&self, signal: i32) -> io::Result<()> {
+            let identity = lock(&self.core.identity);
+            if identity.retired {
+                return Ok(());
+            }
+            if let Some(master) = lock(&self.core.master).as_ref() {
+                // SAFETY: the owned PTY targets its kernel-tracked foreground group, with no PID lookup.
+                unsafe {
+                    libc::ioctl(master.as_raw_fd(), TIOCSIG, signal);
+                }
+            }
+            let jobs = members(identity.pid);
+            if let Ok(jobs) = &jobs {
+                // Preserve the snapshot's identity records, then re-check before each group signal.
+                signal_members(
+                    identity.pid,
+                    jobs.iter()
+                        .map(|m| Member {
+                            pid: m.pid,
+                            group: m.group,
+                            started: m.started,
+                        })
+                        .collect(),
+                    signal,
+                );
+            }
+            // SAFETY: identity is still ours and unreaped; this also covers an empty job snapshot.
+            let result = unsafe { libc::kill(identity.pid, signal) };
+            if result < 0 && io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
+                return Err(io::Error::last_os_error());
+            }
+            jobs.map(|_| ())
+        }
+
+        fn retire(&self) -> io::Result<()> {
+            let mut identity = lock(&self.core.identity);
+            let deadline = Instant::now() + CLEANUP;
+            let result = loop {
+                match members(identity.pid) {
+                    Ok(jobs) if jobs.is_empty() => break Ok(()),
+                    Ok(jobs) => signal_members(identity.pid, jobs, libc::SIGKILL),
+                    Err(error) => break Err(error),
+                }
+                if Instant::now() >= deadline {
+                    break Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "owned terminal-session jobs did not exit",
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            };
+            identity.retired = true; // Before the leader is reaped, and before another signal caller.
+            result
+        }
+
+        fn finish_io(&self) {
+            if let Some(terminal) = self.terminal.get() {
+                let deadline = Instant::now() + DRAIN;
+                while !self.core.reader_done.load(Ordering::SeqCst) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                terminal.shutdown(); // Bridge drains queued output before its consumer exits.
+            }
+            self.core.close_io();
+        }
+    }
+
+    impl SessionControl for Control {
+        fn request_stop(&self) -> io::Result<()> {
+            self.signal(libc::SIGTERM)
+        }
+        fn force_kill(&self) -> io::Result<()> {
+            self.signal(libc::SIGKILL)
+        }
+        fn release(&self) {
+            if let Some(terminal) = self.terminal.get() {
+                terminal.shutdown();
+            }
+            self.core.close_io();
+        }
+    }
+    impl Drop for Control {
+        fn drop(&mut self) {
+            self.core.close_io();
+        }
+    }
+
+    fn finish_child(child: &mut Child, control: &Control) -> io::Result<Option<i32>> {
+        loop {
+            let mut info = MaybeUninit::<libc::siginfo_t>::zeroed();
+            // SAFETY: only this waiter observes this child; WNOWAIT leaves its identity reserved.
+            // This blocks outside every control/descriptor mutex, so stop/kill remain callable.
+            if unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    child.id(),
+                    info.as_mut_ptr(),
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            } == 0
+            {
+                break;
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                lock(&control.core.identity).retired = true;
+                control.finish_io();
+                return Err(error);
+            }
+        }
+        let cleanup = control.retire();
+        // WNOWAIT proved this child exited; no control mutex is held across the final reap.
+        let status = child.wait();
+        control.finish_io();
+        cleanup?;
+        status.map(|status| status.code())
+    }
+
+    struct Waiter {
+        child: Option<Child>,
+        control: Arc<Control>,
+    }
+    impl ExitWaiter for Waiter {
+        fn wait(mut self: Box<Self>) -> io::Result<Option<i32>> {
+            finish_child(
+                &mut self.child.take().expect("waiter owns child"),
+                &self.control,
+            )
+        }
+    }
+    impl Drop for Waiter {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.child.take() {
+                let _ = self.control.signal(libc::SIGKILL);
+                let _ = finish_child(&mut child, &self.control);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) struct Binding;
+#[cfg(not(target_os = "macos"))]
+impl Binding {
+    pub(crate) fn pin(_host: &super::ConPtyHost) -> io::Result<(Self, super::PinnedHost)> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "interactive PTYs are implemented only on macOS and Windows",
+        ))
+    }
     pub(crate) fn spawn(
         &self,
-        _spec: &SpawnSpec,
-        _pinned: &PinnedHost,
-        _options: &PtyOptions,
-    ) -> io::Result<Spawned> {
-        // Unreachable: `pin` never yields a `Binding` on this platform. A panic rather than an
-        // error because reaching it would mean the type's own invariant was broken, which is not
-        // a condition a caller can handle.
-        unimplemented!("no Unix PTY implementation exists; see this file's header")
+        _spec: &super::super::SpawnSpec,
+        _pinned: &super::PinnedHost,
+        _options: &super::PtyOptions,
+    ) -> io::Result<super::super::Spawned> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "no PTY backend for this Unix target",
+        ))
     }
 }
 
 pub(crate) fn what_the_search_path_finds() -> io::Result<Option<PathBuf>> {
-    // The hazard being probed is the Windows DLL search order; there is no analogue here, and
-    // reporting one would be inventing a measurement.
     Ok(None)
 }

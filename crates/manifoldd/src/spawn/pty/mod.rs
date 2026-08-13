@@ -61,13 +61,13 @@ use super::{SessionSpawner, SpawnSpec, Spawned};
 // rather than reporting the whole Windows implementation as unused.
 #[cfg(windows)]
 use std::path::Path;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::Arc;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use protocol::daemon_msg::TerminalInfo;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use super::{Terminal, WriteOrigin};
 
 pub mod bridge;
@@ -120,15 +120,15 @@ pub enum ConPtyHost {
 pub struct PinnedHost {
     /// Short, stable name for the class of host: `os-kernel32`, `sideloaded`, `search-path`.
     pub kind: &'static str,
-    /// Absolute path of the module the entry points came from, read with `GetModuleFileNameW`
-    /// **after** binding. Not the path that was asked for — the one that answered.
+    /// Windows: the loaded module path, read back after binding. macOS: the kernel PTY
+    /// master device opened atomically for every session (`/dev/ptmx`).
     pub path: PathBuf,
 }
 
 impl PinnedHost {
     /// Whether this is the operating system's own implementation.
     pub fn is_os(&self) -> bool {
-        self.kind == "os-kernel32"
+        matches!(self.kind, "os-kernel32" | "macos-pty")
     }
 }
 
@@ -262,7 +262,7 @@ pub fn what_the_search_path_finds() -> io::Result<Option<PathBuf>> {
 // target `PtySpawner::new` cannot succeed, so none of it is reachable.
 ///
 /// The terminal side of one PTY session. Produced only by [`PtySpawner`].
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) struct PtyTerminal {
     bridge: bridge::Bridge,
     resizer: Arc<dyn platform::Resizer>,
@@ -270,7 +270,7 @@ pub(crate) struct PtyTerminal {
     console_host_pid: Option<u32>,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl Terminal for PtyTerminal {
     fn resize(&self, size: protocol::daemon_msg::TermSize) -> io::Result<()> {
         let resizer = Arc::clone(&self.resizer);
@@ -304,7 +304,7 @@ impl Terminal for PtyTerminal {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl PtyTerminal {
     pub(crate) fn shutdown(&self) {
         self.bridge.shutdown();
