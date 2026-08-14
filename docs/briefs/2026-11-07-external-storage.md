@@ -25,3 +25,14 @@ Derive a stable short hash from the resolved nearest Git checkout root, and use
 `.storage/target/<checkout-hash>/` for both Cargo target variables. Keep registry downloads shared.
 Verify different checkout roots get distinct targets, nested working directories keep the same
 target, and the derived target still passes the existing symlink-escape guard. No builds required.
+
+## Followup: external interactive shell storage
+
+The native Mac PTY backend now launches real zsh. The launcher previously inherited `ZDOTDIR` and
+`HISTFILE`, which could point at internal configuration/history. Add both to the existing guarded
+path map, with history treated as a file. Verify hostile inherited values are replaced, real zsh
+runs with external destinations, and an escaping shell-directory symlink is refused before mkdir.
+No Rust builds or dependency changes are needed for this storage followup.
+
+The installed `/etc/zshrc` and Apple Terminal session helpers use `${ZDOTDIR:-$HOME}` for shell
+storage. The default history basename matches macOS’s `.zsh_history` convention.

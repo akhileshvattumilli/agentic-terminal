@@ -52,6 +52,8 @@ paths = {
     'XDG_CONFIG_HOME': root / '.storage/xdg/config',
     'XDG_RUNTIME_DIR': root / '.storage/xdg/run',
     'MANIFOLD_HOME': root / '.storage/manifold',
+    'ZDOTDIR': root / '.storage/shell/zsh',
+    'HISTFILE': root / '.storage/shell/zsh/.zsh_history',
     'npm_config_cache': root / '.storage/node/npm-cache',
     'npm_config_prefix': root / '.storage/node/npm-prefix',
     'npm_config_userconfig': root / '.storage/node/npmrc',
@@ -109,7 +111,7 @@ for key in ('CARGO_BUILD_RUSTC', 'CARGO_BUILD_RUSTC_WRAPPER',
 for key in list(env):
     if key.lower() in {name.lower() for name in paths}:
         del env[key]
-file_paths = {'npm_config_userconfig', 'NODE_REPL_HISTORY'}
+file_paths = {'npm_config_userconfig', 'NODE_REPL_HISTORY', 'HISTFILE'}
 for key, path in paths.items():
     directory = path.parent if key in file_paths else path
     directory.mkdir(parents=True, exist_ok=True)

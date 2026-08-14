@@ -24,6 +24,7 @@ All paths below are relative to `/Volumes/External 256/Projects/Agentic Terminal
 | Node/package-manager caches and installs | `.storage/node/` |
 | Python packages, environments, tool installs, caches | `.storage/python/` |
 | Application state | `.storage/manifold/` |
+| Zsh startup configuration and history | `.storage/shell/zsh/`, `.storage/shell/zsh/.zsh_history` |
 | XDG cache, data, state, config, runtime | `.storage/xdg/` |
 | Browser downloads | `.storage/browsers/` |
 | Compiler caches | `.storage/compiler/` |
@@ -40,6 +41,9 @@ root as their identity. Both Cargo target environment variables point at the sam
 Rust commands use already installed toolchain binaries directly. The launcher neither installs a
 toolchain nor calls rustup. Its environment points rustup storage externally, while `RUSTC`,
 `RUSTDOC`, and the first PATH entry select existing binaries for Cargo.
+
+Inherited `ZDOTDIR` and `HISTFILE` values are replaced with external shell paths. Interactive zsh
+sessions therefore start with project-owned configuration and history destinations.
 
 Python bytecode is disabled. Plain pip installs target `.storage/python/packages/`; uv environments
 and tools have external destinations. For a manually created venv, pass an explicit external path.
