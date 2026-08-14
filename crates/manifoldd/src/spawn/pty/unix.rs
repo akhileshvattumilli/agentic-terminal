@@ -3,7 +3,9 @@
 //! The leader remains waitable with `waitid(WNOWAIT)` while same-session jobs are cleaned up.
 //! Signals are retired before the final reap, so later teardown cannot signal a reused identity.
 //! This is process-session supervision, not containment: deliberate `setsid` escapes and daemon
-//! crashes are outside the guarantee. Startup detector replay is a separate integration gap.
+//! crashes are outside the guarantee. Irrecoverable OS observation failures return an error and
+//! report that jobs may remain; later signals are retired before reaping even on that failure.
+//! Startup detector replay is a separate integration gap.
 
 use std::io;
 use std::path::PathBuf;
@@ -46,7 +48,16 @@ mod macos {
     const CLEANUP: Duration = Duration::from_millis(200);
     const DRAIN: Duration = Duration::from_millis(250);
 
-    pub(crate) struct Binding;
+    pub(crate) struct Binding {
+        #[cfg(test)]
+        fault: Arc<SnapshotFault>,
+    }
+    #[cfg(test)]
+    #[derive(Default)]
+    struct SnapshotFault {
+        remaining: std::sync::atomic::AtomicIsize,
+        calls: std::sync::atomic::AtomicUsize,
+    }
 
     impl Binding {
         pub(crate) fn pin(host: &ConPtyHost) -> io::Result<(Self, PinnedHost)> {
@@ -57,7 +68,10 @@ mod macos {
                 ));
             }
             Ok((
-                Self,
+                Self {
+                    #[cfg(test)]
+                    fault: Arc::new(SnapshotFault::default()),
+                },
                 PinnedHost {
                     kind: "macos-pty",
                     path: PathBuf::from("/dev/ptmx"),
@@ -111,6 +125,8 @@ mod macos {
                 master: Mutex::new(Some(master)),
                 reader: Mutex::new(Some(reader)),
                 writer: Mutex::new(Some(writer)),
+                #[cfg(test)]
+                fault: Arc::clone(&self.fault),
                 cancelled: AtomicBool::new(false),
                 reader_done: AtomicBool::new(false),
                 writer_done: AtomicBool::new(false),
@@ -220,6 +236,8 @@ mod macos {
         retired: bool,
     }
     struct Core {
+        #[cfg(test)]
+        fault: Arc<SnapshotFault>,
         master: Mutex<Option<OwnedFd>>,
         reader: Mutex<Option<OwnedFd>>,
         writer: Mutex<Option<OwnedFd>>,
@@ -230,6 +248,27 @@ mod macos {
     }
 
     impl Core {
+        fn snapshot(&self, sid: i32) -> io::Result<Vec<Member>> {
+            #[cfg(test)]
+            {
+                self.fault.calls.fetch_add(1, Ordering::SeqCst);
+                let remaining = self.fault.remaining.load(Ordering::SeqCst);
+                if remaining != 0 {
+                    if remaining > 0 {
+                        self.fault.remaining.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    return Err(io::Error::new(
+                        if remaining > 0 {
+                            io::ErrorKind::WouldBlock
+                        } else {
+                            io::ErrorKind::PermissionDenied
+                        },
+                        "injected process snapshot failure",
+                    ));
+                }
+            }
+            members(sid)
+        }
         fn ready<'a>(
             &self,
             slot: &'a Mutex<Option<OwnedFd>>,
@@ -468,7 +507,7 @@ mod macos {
                     libc::ioctl(master.as_raw_fd(), TIOCSIG, signal);
                 }
             }
-            let jobs = members(identity.pid);
+            let jobs = self.core.snapshot(identity.pid);
             if let Ok(jobs) = &jobs {
                 // Preserve the snapshot's identity records, then re-check before each group signal.
                 signal_members(
@@ -495,20 +534,32 @@ mod macos {
             let mut identity = lock(&self.core.identity);
             let deadline = Instant::now() + CLEANUP;
             let result = loop {
-                match members(identity.pid) {
+                match self.core.snapshot(identity.pid) {
                     Ok(jobs) if jobs.is_empty() => break Ok(()),
                     Ok(jobs) => signal_members(identity.pid, jobs, libc::SIGKILL),
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                        ) =>
+                    {
+                        // Re-query libproc's required size on the next attempt. Process-table
+                        // growth can fill a previously sufficient buffer without losing ownership.
+                    }
                     Err(error) => break Err(error),
                 }
                 if Instant::now() >= deadline {
                     break Err(io::Error::new(
                         io::ErrorKind::TimedOut,
-                        "owned terminal-session jobs did not exit",
+                        "could not verify owned terminal-session cleanup before deadline",
                     ));
                 }
                 std::thread::sleep(Duration::from_millis(2));
             };
             identity.retired = true; // Before the leader is reaped, and before another signal caller.
+            if let Err(error) = &result {
+                eprintln!("manifoldd: macOS PTY session {} cleanup failed: {error}; owned jobs may remain; future signals retired", identity.pid);
+            }
             result
         }
 
@@ -593,6 +644,209 @@ mod macos {
                 let _ = self.control.signal(libc::SIGKILL);
                 let _ = finish_child(&mut child, &self.control);
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use crate::spawn::WriteOrigin;
+
+        fn test_spec(args: &[&str]) -> SpawnSpec {
+            SpawnSpec {
+                program: "/bin/zsh".into(),
+                args: args.iter().map(|s| (*s).into()).collect(),
+                cwd: Some(std::env::temp_dir()),
+                size: TermSize::new(24, 80),
+            }
+        }
+        fn alive(pid: i32) -> bool {
+            let result = Command::new("/bin/ps")
+                .args(["-p", &pid.to_string(), "-o", "stat="])
+                .output()
+                .unwrap();
+            result.status.success()
+                && !result.stdout.is_empty()
+                && !String::from_utf8_lossy(&result.stdout)
+                    .trim()
+                    .starts_with('Z')
+        }
+
+        #[test]
+        fn one_transient_snapshot_failure_still_cleans_a_real_background_job() {
+            let (binding, pinned) = Binding::pin(&ConPtyHost::System).unwrap();
+            let Spawned {
+                pid,
+                control: _,
+                waiter,
+                terminal,
+            } = binding
+                .spawn(&test_spec(&["-f", "-i"]), &pinned, &PtyOptions::default())
+                .unwrap();
+            let terminal = terminal.unwrap();
+            terminal
+                .write(
+                    WriteOrigin::User,
+                    b"unsetopt BANG_HIST; printf 'READY_%s\\n' PTY\n",
+                )
+                .unwrap();
+            assert!(terminal
+                .output()
+                .wait_for(b"READY_PTY", Duration::from_secs(3)));
+            terminal.write(WriteOrigin::User, b"unsetopt CHECK_JOBS HUP; trap '' HUP; sleep 60 & printf '\\nBG_%s\\n' \"$!\"\n").unwrap();
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let bg = loop {
+                let text = String::from_utf8_lossy(&terminal.output().snapshot()).into_owned();
+                if let Some(bg) = text.match_indices("BG_").find_map(|(at, _)| {
+                    text[at + 3..]
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit())
+                        .collect::<String>()
+                        .parse::<i32>()
+                        .ok()
+                }) {
+                    break bg;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "background PID missing: {text:?}"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            assert!(alive(bg));
+            // SAFETY: integer-only identity observation, independently tying the live job to this shell.
+            assert_eq!(unsafe { libc::getsid(bg) }, pid as i32);
+            binding.fault.remaining.store(1, Ordering::SeqCst);
+            terminal.write(WriteOrigin::User, b"exit 23\n").unwrap();
+            let result = waiter.wait();
+            let survived = alive(bg);
+            // Clean up the pre-fix survivor even when the covering assertion is about to fail.
+            if survived {
+                // SAFETY: this live PID was positively identified as the fixture's background job.
+                unsafe {
+                    libc::kill(bg, libc::SIGKILL);
+                }
+            }
+            println!(
+                "cleanup={result:?}, bg_survived={survived}, snapshots={}",
+                binding.fault.calls.load(Ordering::SeqCst)
+            );
+            assert_eq!(result.unwrap(), Some(23));
+            assert!(
+                !survived,
+                "the transient snapshot error left the background job running"
+            );
+            assert!(binding.fault.calls.load(Ordering::SeqCst) >= 2);
+        }
+
+        #[test]
+        fn a_retired_identity_cannot_signal_an_unrelated_live_pid() {
+            let mut sentinel = Command::new("/bin/sleep")
+                .arg("60")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            assert!(sentinel.try_wait().unwrap().is_none());
+            let fault = Arc::new(SnapshotFault::default());
+            let control = Control {
+                core: Arc::new(Core {
+                    master: Mutex::new(None),
+                    reader: Mutex::new(None),
+                    writer: Mutex::new(None),
+                    cancelled: AtomicBool::new(true),
+                    reader_done: AtomicBool::new(true),
+                    writer_done: AtomicBool::new(true),
+                    identity: Mutex::new(Identity {
+                        pid: sentinel.id() as i32,
+                        retired: true,
+                    }),
+                    fault: Arc::clone(&fault),
+                }),
+                terminal: OnceLock::new(),
+            };
+            control.force_kill().unwrap();
+            control.request_stop().unwrap();
+            let attempted = fault.calls.load(Ordering::SeqCst);
+            let still_alive = sentinel.try_wait().unwrap().is_none();
+            let _ = sentinel.kill();
+            let _ = sentinel.wait();
+            assert_eq!(
+                attempted, 0,
+                "retired identity reached OS process discovery"
+            );
+            assert!(
+                still_alive,
+                "a reused/unrelated PID was signaled after retirement"
+            );
+        }
+
+        #[test]
+        fn allocated_and_duplicated_descriptors_are_noninheritable() {
+            let (master, slave) = open_terminal(TermSize::new(24, 80)).unwrap();
+            let duplicate = duplicate(&master).unwrap();
+            for fd in [&master, &slave, &duplicate] {
+                // SAFETY: every descriptor is locally owned; fcntl reads its flags.
+                assert_ne!(
+                    unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
+                    0
+                );
+            }
+            // SAFETY: same locally owned master; nonblocking mode is a kernel-observed fact.
+            assert_ne!(
+                unsafe { libc::fcntl(master.as_raw_fd(), libc::F_GETFL) } & libc::O_NONBLOCK,
+                0
+            );
+        }
+
+        #[test]
+        fn cleanup_deadline_is_reported_and_signaling_is_retired() {
+            let (binding, pinned) = Binding::pin(&ConPtyHost::System).unwrap();
+            let Spawned {
+                control, waiter, ..
+            } = binding
+                .spawn(
+                    &test_spec(&["-fc", "exit 0"]),
+                    &pinned,
+                    &PtyOptions::default(),
+                )
+                .unwrap();
+            binding.fault.remaining.store(isize::MAX, Ordering::SeqCst);
+            let started = Instant::now();
+            let error = waiter.wait().unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+            assert!(started.elapsed() < Duration::from_secs(1));
+            let attempts = binding.fault.calls.load(Ordering::SeqCst);
+            assert!(attempts > 1, "no transient retries were attempted");
+            control.force_kill().unwrap();
+            assert_eq!(binding.fault.calls.load(Ordering::SeqCst), attempts);
+        }
+
+        #[test]
+        fn permanent_cleanup_failure_is_reported_and_later_signals_are_retired() {
+            let (binding, pinned) = Binding::pin(&ConPtyHost::System).unwrap();
+            let Spawned {
+                control, waiter, ..
+            } = binding
+                .spawn(
+                    &test_spec(&["-fc", "exit 0"]),
+                    &pinned,
+                    &PtyOptions::default(),
+                )
+                .unwrap();
+            binding.fault.remaining.store(-1, Ordering::SeqCst);
+            let error = waiter.wait().unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+            let attempts = binding.fault.calls.load(Ordering::SeqCst);
+            assert!(attempts > 0, "cleanup was never attempted");
+            control.force_kill().unwrap();
+            control.request_stop().unwrap();
+            assert_eq!(
+                binding.fault.calls.load(Ordering::SeqCst),
+                attempts,
+                "late control retried a retired identity"
+            );
         }
     }
 }
