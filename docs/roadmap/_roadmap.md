@@ -1,11 +1,24 @@
 ---
 title: Manifold — Agent-Forward Terminal Roadmap
 type: roadmap-index
-status: p0-complete-no-go-on-l1 — P1 re-scoped to v2 (L2-only + MCP) 2026-07-26; ready to execute (see docs/p0-gate.md + phase-1 v2)
+status: paused
 tags: [roadmap, manifold, agentic-terminal]
 ---
 
 # Manifold — Implementation Roadmap (index)
+
+## Current checkpoint — 2026-11-07
+
+**Paused by the owner. macOS is the sole current delivery target; Windows is deferred.** Current implementation state is in [the resume](../RESUME-2026-11-07.md) and [the session overview](../sessions/11-07-26 NW-1/_overview.md). Phase details below are historical planning; do not treat their old status claims as the latest checkpoint.
+
+- [x] External-only environment and replay rollover repair independently reviewed.
+- [x] Native Mac PTY implementation committed at `3b3ef06`; 28 developer checks passed.
+- [ ] Mac mutation checks: not started; prepared runner unvalidated.
+- [ ] Independent native runtime review and final approval: pending; corrected static review is clean.
+- [ ] Preserve startup detector events and implement daemon IPC/MCP control on Mac.
+- [ ] Supervisor schema/UI after the Mac control workflow is verified.
+
+Do not resume implementation or verification until the owner asks to continue.
 
 Codename **Manifold**: the terminal layer that treats the AI coding agent as its primary user — structured command-result envelopes, deterministic token shaping at the source, event-driven lifecycle, authoritative input-state detection, a unified supervision surface, and ANSI security sanitization. This roadmap fleshes tasks, dependencies, verification, and parallelization **within** the spec's fixed phase skeleton. It is the product of a multi-agent pipeline: 4 drafts → 4 adversarial critiques → 2 syntheses → 1 Opus stress-test merge → 2 parallelization finders → 1 Opus parallelization vet.
 
