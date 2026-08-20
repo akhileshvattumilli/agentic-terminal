@@ -782,6 +782,114 @@ mod macos {
             );
         }
 
+        // Keep the producer blocked independently of finish_io. Otherwise a fast real PTY
+        // can finish reading before process exit, masking removal of the drain wait entirely.
+        struct GatedTail {
+            release: std::sync::mpsc::Receiver<()>,
+            core: Arc<Core>,
+            sent: bool,
+        }
+        impl RawReader for GatedTail {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                if self.sent {
+                    return Ok(0);
+                }
+                self.release.recv().map_err(|_| io::ErrorKind::BrokenPipe)?;
+                let tail = b"GATED_TAIL\n";
+                buffer[..tail.len()].copy_from_slice(tail);
+                self.sent = true;
+                Ok(tail.len())
+            }
+            fn close(&mut self) {
+                self.core.reader_done.store(true, Ordering::SeqCst);
+            }
+        }
+
+        fn gated_drain() -> (Arc<Control>, std::sync::mpsc::Sender<()>) {
+            let core = Arc::new(Core {
+                fault: Arc::new(SnapshotFault::default()),
+                master: Mutex::new(None),
+                reader: Mutex::new(None),
+                writer: Mutex::new(None),
+                cancelled: AtomicBool::new(false),
+                reader_done: AtomicBool::new(false),
+                writer_done: AtomicBool::new(false),
+                identity: Mutex::new(Identity { pid: 0, retired: true }),
+            });
+            let (release, gate) = std::sync::mpsc::channel();
+            let bridge = Bridge::start(
+                "gated-drain",
+                Box::new(GatedTail { release: gate, core: Arc::clone(&core), sent: false }),
+                Arc::new(Writer(Arc::clone(&core))),
+                TermSize::new(24, 80),
+                1024,
+                false,
+            ).unwrap();
+            let terminal = Arc::new(PtyTerminal {
+                bridge,
+                resizer: Arc::clone(&core) as Arc<dyn Resizer>,
+                host: Binding::pin(&ConPtyHost::System).unwrap().1,
+                console_host_pid: None,
+            });
+            let control = Arc::new(Control { core, terminal: OnceLock::new() });
+            assert!(control.terminal.set(terminal).is_ok());
+            (control, release)
+        }
+
+        fn wait_for_gated_cleanup(control: &Control) {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while !control.core.reader_done.load(Ordering::SeqCst)
+                || !control.core.writer_done.load(Ordering::SeqCst)
+                || !control.terminal.get().unwrap().output().is_closed()
+            {
+                assert!(Instant::now() < deadline, "gated drain fixture threads did not close");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+
+        #[test]
+        fn finish_io_waits_for_the_reader_before_closing_output() {
+            let (control, release) = gated_drain();
+            let (started_tx, started_rx) = std::sync::mpsc::channel();
+            let (done_tx, done_rx) = std::sync::mpsc::channel();
+            let worker_control = Arc::clone(&control);
+            let worker = std::thread::spawn(move || {
+                started_tx.send(()).unwrap();
+                worker_control.finish_io();
+                done_tx.send(()).unwrap();
+            });
+            started_rx.recv().unwrap();
+            assert!(!control.core.reader_done.load(Ordering::SeqCst));
+            let closed_before_reader = done_rx.recv_timeout(Duration::from_millis(25)).is_ok();
+            // Always unblock and join the producer/finisher before asserting, including mutants.
+            release.send(()).unwrap();
+            worker.join().unwrap();
+            wait_for_gated_cleanup(&control);
+            let output = control.terminal.get().unwrap().output();
+            assert!(!closed_before_reader, "finish_io returned before the controlled reader completed");
+            assert!(output.wait_for(b"GATED_TAIL", Duration::from_secs(1)), "controlled tail was lost before output shutdown");
+        }
+
+        #[test]
+        fn finish_io_bounds_the_wait_for_a_reader_that_never_finishes() {
+            let (control, release) = gated_drain();
+            let (done_tx, done_rx) = std::sync::mpsc::channel();
+            let worker_control = Arc::clone(&control);
+            let worker = std::thread::spawn(move || {
+                worker_control.finish_io();
+                done_tx.send(()).unwrap();
+            });
+            let bounded = done_rx.recv_timeout(DRAIN + Duration::from_millis(250)).is_ok();
+            let pending_at_return = !control.core.reader_done.load(Ordering::SeqCst);
+            // Release even an unbounded-wait mutant so no fixture thread is abandoned.
+            release.send(()).unwrap();
+            worker.join().unwrap();
+            wait_for_gated_cleanup(&control);
+            assert!(bounded, "finish_io exceeded its bounded drain wait");
+            assert!(pending_at_return, "fixture reader completed without being released");
+            assert!(control.core.cancelled.load(Ordering::SeqCst));
+        }
+
         #[test]
         fn allocated_and_duplicated_descriptors_are_noninheritable() {
             let (master, slave) = open_terminal(TermSize::new(24, 80)).unwrap();
