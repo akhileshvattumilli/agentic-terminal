@@ -303,7 +303,7 @@ impl Registry {
             control,
             waiter,
             terminal,
-        } = spawner.spawn(spec)?;
+        } = spawner.spawn_deferred(spec)?;
         let id = SessionId(self.next_id.fetch_add(1, Ordering::SeqCst));
         let session = Arc::new(Session {
             id,
@@ -377,6 +377,13 @@ impl Registry {
 
         // Only now is it reachable, and by then the invariant its field documents already holds.
         lock(&self.sessions).insert(id, Arc::clone(&session));
+
+        // Both subscriptions, the monitor observer and registry visibility are now installed.
+        // Activate before starting the waiter: an already-exited child must not spend its bounded
+        // final drain waiting for a reader whose startup gate has not opened yet.
+        if let Some(terminal) = session.terminal() {
+            terminal.activate_output();
+        }
 
         // One thread per session, parked in a blocking wait for its whole life. This is the only
         // writer of session state, and the only reason the daemon ever learns a child is gone.
@@ -1359,5 +1366,119 @@ mod tests {
             .iter()
             .all(|t| t.outcome == TeardownOutcome::Graceful));
         assert_eq!(registry.counts().1, 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn startup_activation_follows_registry_and_monitor_attachment() {
+        use crate::spawn::pty::{ConPtyHost, EventStream, OutputTap, PtySpawner};
+        use crate::spawn::{Terminal, WriteOrigin};
+        use protocol::daemon_msg::{MonitorEventKind, TermSize, TerminalInfo};
+        use std::sync::Weak;
+
+        struct CheckedTerminal {
+            terminal: Arc<dyn Terminal>,
+            registry: Weak<Registry>,
+            ready: Arc<AtomicBool>,
+        }
+        impl Terminal for CheckedTerminal {
+            fn resize(&self, size: TermSize) -> io::Result<()> {
+                self.terminal.resize(size)
+            }
+            fn info(&self) -> TerminalInfo {
+                self.terminal.info()
+            }
+            fn write(&self, origin: WriteOrigin, bytes: &[u8]) -> io::Result<()> {
+                self.terminal.write(origin, bytes)
+            }
+            fn output(&self) -> &OutputTap {
+                self.terminal.output()
+            }
+            fn subscribe(&self) -> EventStream {
+                self.terminal.subscribe()
+            }
+            fn activate_output(&self) {
+                let registry = self.registry.upgrade().unwrap();
+                let sessions = lock(&registry.sessions);
+                let ready = sessions
+                    .values()
+                    .next()
+                    .and_then(|session| session.input_state())
+                    .is_some_and(|input| input.observer_attached());
+                self.ready.store(ready, Ordering::SeqCst);
+                drop(sessions);
+                self.terminal.activate_output();
+            }
+        }
+        struct CheckedSpawner {
+            spawner: PtySpawner,
+            registry: Weak<Registry>,
+            ready: Arc<AtomicBool>,
+        }
+        impl SessionSpawner for CheckedSpawner {
+            fn spawn(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
+                self.spawner.spawn(spec)
+            }
+            fn spawn_deferred(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
+                let mut spawned = self.spawner.spawn_deferred(spec)?;
+                spawned.terminal = Some(Arc::new(CheckedTerminal {
+                    terminal: spawned.terminal.take().unwrap(),
+                    registry: self.registry.clone(),
+                    ready: Arc::clone(&self.ready),
+                }));
+                Ok(spawned)
+            }
+        }
+        let directory = std::env::temp_dir().join(format!("mac-activation-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        let registry = Arc::new(Registry::new());
+        let ready = Arc::new(AtomicBool::new(false));
+        let spawner = CheckedSpawner {
+            spawner: PtySpawner::new(ConPtyHost::System).unwrap().0,
+            registry: Arc::downgrade(&registry),
+            ready: Arc::clone(&ready),
+        };
+        let spec = SpawnSpec {
+            program: "/usr/bin/env".into(),
+            args: vec![
+                format!("ZDOTDIR={}", directory.display()),
+                format!("HISTFILE={}/history", directory.display()),
+                format!("MANIFOLD_HOME={}/store", directory.display()),
+                "/bin/zsh".into(),
+                "-f".into(),
+                "-c".into(),
+                "printf '\\033]133;A\\007FIRST> \\033]133;B\\007'; read -r answer".into(),
+            ],
+            cwd: Some(directory.clone()),
+            size: TermSize::new(24, 80),
+        };
+        let info = registry.create(&spawner, &spec).unwrap();
+        let session = registry.get(info.id).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while session.input_state().unwrap().observed().output_bytes == 0
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let observed = session.input_state().unwrap().observed().output_bytes;
+        while !registry.events().get_events(0, 0).events.iter().any(|e|
+            matches!(e.kind, MonitorEventKind::Changed { since: 0, region_bytes, .. } if region_bytes == observed))
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(2));
+        }
+        let events = registry.events().get_events(0, 0).events;
+        teardown(&session, Some(Duration::from_millis(100)));
+        std::fs::remove_dir_all(directory).unwrap();
+        assert!(
+            ready.load(Ordering::SeqCst),
+            "startup activated before registry visibility and monitor observer attachment"
+        );
+        assert!(
+            observed > 0,
+            "startup reader did not deliver its initial prompt"
+        );
+        assert!(events.iter().any(|e| matches!(e.kind, MonitorEventKind::Changed { since: 0, region_bytes, .. } if region_bytes == observed)),
+            "attached monitor did not replay the initial output: {events:?}");
     }
 }

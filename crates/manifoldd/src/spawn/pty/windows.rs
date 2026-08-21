@@ -828,6 +828,7 @@ impl Binding {
         spec: &SpawnSpec,
         pinned: &PinnedHost,
         options: &PtyOptions,
+        defer_output: bool,
     ) -> io::Result<Spawned> {
         let size = spec.size.clamped();
 
@@ -1029,7 +1030,12 @@ impl Binding {
             Err(e) => return Err(abandon(&core, job, console_host_pid, adopted, e)),
         };
 
-        let bridge = match Bridge::start(
+        let start_bridge = if defer_output {
+            Bridge::start_deferred
+        } else {
+            Bridge::start
+        };
+        let bridge = match start_bridge(
             &pid.to_string(),
             Box::new(PipeReader(Arc::clone(&output))),
             Arc::new(PipeWriter(Arc::clone(&input))) as Arc<dyn RawWriter>,
@@ -1401,7 +1407,9 @@ mod tests {
     /// measuring a pseudoconsole that has actually started.
     fn spawn_and_settle(options: &PtyOptions) -> Spawned {
         let (binding, pinned) = Binding::pin(&ConPtyHost::System).expect("pinning");
-        let spawned = binding.spawn(&spec(), &pinned, options).expect("spawning");
+        let spawned = binding
+            .spawn(&spec(), &pinned, options, false)
+            .expect("spawning");
         let terminal = spawned.terminal.as_ref().expect("a terminal");
         assert!(
             terminal
@@ -1580,7 +1588,7 @@ mod tests {
                 faults::arm(point);
                 let (binding, pinned) = Binding::pin(&ConPtyHost::System).expect("pinning");
                 let err = expect_spawn_failure(
-                    binding.spawn(&spec(), &pinned, &PtyOptions::default()),
+                    binding.spawn(&spec(), &pinned, &PtyOptions::default(), false),
                     &format!("{point:?}"),
                 );
 
@@ -1637,7 +1645,7 @@ mod tests {
             faults::arm(FaultPoint::AdoptIntoJob);
             let (binding, pinned) = Binding::pin(&ConPtyHost::System).expect("pinning");
             let err = expect_spawn_failure(
-                binding.spawn(&spec(), &pinned, &PtyOptions::default()),
+                binding.spawn(&spec(), &pinned, &PtyOptions::default(), false),
                 "AdoptIntoJob",
             );
 
@@ -1678,7 +1686,7 @@ mod tests {
             faults::arm(FaultPoint::BridgeThreadSpawn);
             let (binding, pinned) = Binding::pin(&ConPtyHost::System).expect("pinning");
             let err = expect_spawn_failure(
-                binding.spawn(&spec(), &pinned, &PtyOptions::default()),
+                binding.spawn(&spec(), &pinned, &PtyOptions::default(), false),
                 "BridgeThreadSpawn",
             );
 
@@ -1866,7 +1874,7 @@ mod tests {
             faults::arm(FaultPoint::CreatePseudoConsole);
             let (binding, pinned) = Binding::pin(&ConPtyHost::System).expect("pinning");
             let err = expect_spawn_failure(
-                binding.spawn(&spec(), &pinned, &PtyOptions::default()),
+                binding.spawn(&spec(), &pinned, &PtyOptions::default(), false),
                 "CreatePseudoConsole",
             );
             assert!(

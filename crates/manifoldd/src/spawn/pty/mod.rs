@@ -229,7 +229,11 @@ impl PtySpawner {
 
 impl SessionSpawner for PtySpawner {
     fn spawn(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
-        self.binding.spawn(spec, &self.pinned, &self.options)
+        self.binding.spawn(spec, &self.pinned, &self.options, false)
+    }
+
+    fn spawn_deferred(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
+        self.binding.spawn(spec, &self.pinned, &self.options, true)
     }
 }
 
@@ -301,6 +305,10 @@ impl Terminal for PtyTerminal {
 
     fn subscribe(&self) -> EventStream {
         self.bridge.subscribe()
+    }
+
+    fn activate_output(&self) {
+        self.bridge.activate_output();
     }
 }
 

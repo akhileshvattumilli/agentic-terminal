@@ -213,6 +213,10 @@ pub trait Terminal: Send + Sync {
     /// [`pty::EventStream::lagged`] is how a consumer learns its view has a hole in it instead of
     /// silently rendering a corrupt grid.
     fn subscribe(&self) -> pty::EventStream;
+
+    /// Release startup capture after every registry-owned consumer is attached.
+    /// Eager terminals and non-PTY test doubles need no activation.
+    fn activate_output(&self) {}
 }
 
 /// The three pieces a spawned session is made of, deliberately kept separate.
@@ -237,6 +241,12 @@ pub struct Spawned {
 /// Creates sessions. 2.4 supplies a ConPTY-backed implementation of this one method.
 pub trait SessionSpawner: Send + Sync {
     fn spawn(&self, spec: &SpawnSpec) -> io::Result<Spawned>;
+
+    /// Registry creation uses deferred capture when the backend supports it.
+    /// Existing non-PTY spawners retain their normal spawn behavior.
+    fn spawn_deferred(&self, spec: &SpawnSpec) -> io::Result<Spawned> {
+        self.spawn(spec)
+    }
 }
 
 /// Everything teardown needs, callable from any thread while the session is running.

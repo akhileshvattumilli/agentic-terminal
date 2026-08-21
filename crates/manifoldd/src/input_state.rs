@@ -1484,6 +1484,11 @@ impl InputState {
         self.observer.set(observer).is_ok()
     }
 
+    #[cfg(test)]
+    pub(crate) fn observer_attached(&self) -> bool {
+        self.observer.get().is_some()
+    }
+
     /// Stop watching, and leave nothing running. Idempotent.
     ///
     /// **Bounded by construction rather than by a deadline**, exactly as `VtGrid::stop` is: the

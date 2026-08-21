@@ -84,6 +84,7 @@ mod macos {
             spec: &SpawnSpec,
             pinned: &PinnedHost,
             options: &PtyOptions,
+            defer_output: bool,
         ) -> io::Result<Spawned> {
             if options.inherit_cursor {
                 return Err(io::Error::new(
@@ -139,7 +140,12 @@ mod macos {
                 core: Arc::clone(&core),
                 terminal: OnceLock::new(),
             });
-            let bridge = match Bridge::start(
+            let start_bridge = if defer_output {
+                Bridge::start_deferred
+            } else {
+                Bridge::start
+            };
+            let bridge = match start_bridge(
                 &pid.to_string(),
                 Box::new(Reader(Arc::clone(&core))),
                 Arc::new(Writer(Arc::clone(&core))),
@@ -681,7 +687,12 @@ mod macos {
                 waiter,
                 terminal,
             } = binding
-                .spawn(&test_spec(&["-f", "-i"]), &pinned, &PtyOptions::default())
+                .spawn(
+                    &test_spec(&["-f", "-i"]),
+                    &pinned,
+                    &PtyOptions::default(),
+                    false,
+                )
                 .unwrap();
             let terminal = terminal.unwrap();
             terminal
@@ -918,6 +929,7 @@ mod macos {
                     &test_spec(&["-fc", "exit 0"]),
                     &pinned,
                     &PtyOptions::default(),
+                    false,
                 )
                 .unwrap();
             binding.fault.remaining.store(isize::MAX, Ordering::SeqCst);
@@ -941,6 +953,7 @@ mod macos {
                     &test_spec(&["-fc", "exit 0"]),
                     &pinned,
                     &PtyOptions::default(),
+                    false,
                 )
                 .unwrap();
             binding.fault.remaining.store(-1, Ordering::SeqCst);
@@ -974,6 +987,7 @@ impl Binding {
         _spec: &super::super::SpawnSpec,
         _pinned: &super::PinnedHost,
         _options: &super::PtyOptions,
+        _defer_output: bool,
     ) -> io::Result<super::super::Spawned> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,

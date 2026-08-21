@@ -405,12 +405,54 @@ impl EventStream {
 // Assembly
 // ---------------------------------------------------------------------------------------------
 
+/// A reader waits here before taking any publisher lock or consuming startup bytes.
+/// Keeping the consumer running avoids a full events queue holding the sequencer during attach.
+struct ReadStart {
+    state: Mutex<ReadStartState>,
+    changed: Condvar,
+    #[cfg(test)]
+    entered: AtomicBool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReadStartState {
+    Pending,
+    Active,
+    Cancelled,
+}
+
+impl ReadStart {
+    fn wait(&self) -> bool {
+        let mut state = lock(&self.state);
+        #[cfg(test)]
+        self.entered.store(true, Ordering::SeqCst);
+        while *state == ReadStartState::Pending {
+            state = self.changed.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
+        *state == ReadStartState::Active
+    }
+
+    fn activate(&self) {
+        let mut state = lock(&self.state);
+        if *state == ReadStartState::Pending {
+            *state = ReadStartState::Active;
+            self.changed.notify_all();
+        }
+    }
+
+    fn cancel(&self) {
+        *lock(&self.state) = ReadStartState::Cancelled;
+        self.changed.notify_all();
+    }
+}
+
 /// Everything the terminal side of a session needs, once the threads are running.
 pub struct Bridge {
     pub publisher: Arc<Publisher>,
     pub tap: Arc<OutputTap>,
     subscribers: Arc<Mutex<Vec<Subscriber>>>,
     writes: Mutex<Option<SyncSender<Vec<u8>>>>,
+    read_start: Arc<ReadStart>,
 }
 
 impl Bridge {
@@ -427,6 +469,40 @@ impl Bridge {
         capacity: usize,
         answer_dsr: bool,
     ) -> io::Result<Self> {
+        Self::start_with_mode(name, reader, writer, size, capacity, answer_dsr, false)
+    }
+
+    /// Start the writer/consumer immediately, but hold the reader until capture is attached.
+    pub fn start_deferred(
+        name: &str,
+        reader: Box<dyn RawReader>,
+        writer: Arc<dyn RawWriter>,
+        size: TermSize,
+        capacity: usize,
+        answer_dsr: bool,
+    ) -> io::Result<Self> {
+        Self::start_with_mode(name, reader, writer, size, capacity, answer_dsr, true)
+    }
+
+    fn start_with_mode(
+        name: &str,
+        reader: Box<dyn RawReader>,
+        writer: Arc<dyn RawWriter>,
+        size: TermSize,
+        capacity: usize,
+        answer_dsr: bool,
+        deferred: bool,
+    ) -> io::Result<Self> {
+        let read_start = Arc::new(ReadStart {
+            state: Mutex::new(if deferred {
+                ReadStartState::Pending
+            } else {
+                ReadStartState::Active
+            }),
+            changed: Condvar::new(),
+            #[cfg(test)]
+            entered: AtomicBool::new(false),
+        });
         let closed = Arc::new(AtomicBool::new(false));
         let (events_tx, events_rx) = mpsc::sync_channel(CHANNEL_DEPTH);
         let (write_tx, write_rx) = mpsc::sync_channel::<Vec<u8>>(CHANNEL_DEPTH);
@@ -471,27 +547,30 @@ impl Bridge {
             consumer.run(events_rx)
         })?;
 
+        let reader_start = Arc::clone(&read_start);
         let reader_publisher = Arc::clone(&publisher);
         let mut reader = reader;
         spawn_named(&format!("manifoldd-pty-read-{name}"), move || {
             let mut buf = vec![0u8; READ_CHUNK];
-            loop {
-                match reader.read(&mut buf) {
-                    // §7 G1: this is "the master was dropped", not "the child exited". The only
-                    // thing it justifies is ending this thread.
-                    Ok(0) => break,
-                    Ok(n) => {
-                        if reader_publisher
-                            .publish_output(Arc::from(&buf[..n]))
-                            .is_err()
-                        {
-                            break;
+            if reader_start.wait() {
+                loop {
+                    match reader.read(&mut buf) {
+                        // §7 G1: this is "the master was dropped", not "the child exited". The only
+                        // thing it justifies is ending this thread.
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if reader_publisher
+                                .publish_output(Arc::from(&buf[..n]))
+                                .is_err()
+                            {
+                                break;
+                            }
                         }
+                        Err(ref e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                        // Teardown closes this handle under the read; the error that produces is
+                        // expected and is not a session-level event either.
+                        Err(_) => break,
                     }
-                    Err(ref e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    // Teardown closes this handle under the read; the error that produces is
-                    // expected and is not a session-level event either.
-                    Err(_) => break,
                 }
             }
             // Same ownership rule as the writer: the thread that read from the handle is the
@@ -504,7 +583,13 @@ impl Bridge {
             tap,
             subscribers,
             writes: Mutex::new(Some(write_tx)),
+            read_start,
         })
+    }
+
+    /// Idempotently release a deferred reader after all capture consumers are ready.
+    pub fn activate_output(&self) {
+        self.read_start.activate();
     }
 
     /// Queue bytes for the writer thread. **Never blocks, and never holds a lock across a send.**
@@ -570,6 +655,13 @@ impl Bridge {
     pub fn shutdown(&self) {
         lock(&self.writes).take();
         self.publisher.close();
+        self.read_start.cancel();
+    }
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.shutdown();
     }
 }
 
@@ -1258,5 +1350,150 @@ mod tests {
         h.bridge.shutdown();
         let err = h.bridge.write(WriteOrigin::User, b"b").unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    }
+    struct StartupReader {
+        remaining: usize,
+        reads: Arc<AtomicU64>,
+        closed: Arc<AtomicBool>,
+    }
+
+    impl RawReader for StartupReader {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            if self.remaining == 0 {
+                return Ok(0);
+            }
+            self.remaining -= 1;
+            buffer[..8].copy_from_slice(b"startup\n");
+            Ok(8)
+        }
+        fn close(&mut self) {
+            self.closed.store(true, Ordering::SeqCst);
+        }
+    }
+
+    fn deferred_startup(chunks: usize) -> (Bridge, Arc<AtomicU64>, Arc<AtomicBool>) {
+        let reads = Arc::new(AtomicU64::new(0));
+        let closed = Arc::new(AtomicBool::new(false));
+        let bridge = Bridge::start_deferred(
+            "startup",
+            Box::new(StartupReader {
+                remaining: chunks,
+                reads: Arc::clone(&reads),
+                closed: Arc::clone(&closed),
+            }),
+            Arc::new(RecordingWriter::default()),
+            TermSize::new(24, 80),
+            (CHANNEL_DEPTH + 20) * 8,
+            false,
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !bridge.read_start.entered.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(
+            bridge.read_start.entered.load(Ordering::SeqCst),
+            "reader never entered the startup gate"
+        );
+        (bridge, reads, closed)
+    }
+
+    #[test]
+    fn deferred_startup_keeps_size_and_subscribe_responsive_before_a_large_burst() {
+        let chunks = CHANNEL_DEPTH + 20;
+        let (bridge, reads, closed) = deferred_startup(chunks);
+        let bridge = Arc::new(bridge);
+        let attach = Arc::clone(&bridge);
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let stream = attach.subscribe();
+            let size = attach.publisher.size();
+            ready_tx.send(size).unwrap();
+            let mut output = Vec::new();
+            while output.len() < chunks * 8 {
+                if let PtyEvent::Output(bytes) =
+                    stream.recv_timeout(Duration::from_secs(2)).unwrap()
+                {
+                    output.extend_from_slice(&bytes);
+                }
+            }
+            output
+        });
+        let responsive = ready_rx.recv_timeout(Duration::from_millis(250));
+        let before = reads.load(Ordering::SeqCst);
+        bridge.activate_output();
+        bridge.activate_output();
+        let output = worker.join().unwrap();
+        bridge.shutdown();
+        assert_eq!(
+            responsive.unwrap(),
+            TermSize::new(24, 80),
+            "size query blocked before activation"
+        );
+        assert_eq!(
+            before, 0,
+            "deferred reader consumed startup before subscriptions attached"
+        );
+        assert_eq!(
+            output,
+            b"startup\n".repeat(chunks),
+            "startup was duplicated, dropped or reordered"
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), chunks as u64 + 1);
+        assert!(closed.load(Ordering::SeqCst));
+        assert_eq!(bridge.tap.dropped_bytes(), 0);
+    }
+
+    #[test]
+    fn shutdown_cancels_a_deferred_reader_while_the_sequencer_is_locked() {
+        let (bridge, reads, closed) = deferred_startup(CHANNEL_DEPTH + 20);
+        let publisher = Arc::clone(&bridge.publisher);
+        let (held_tx, held_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _guard = lock(&publisher.seq);
+            held_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        held_rx.recv().unwrap();
+        assert!(bridge.publisher.seq.try_lock().is_err());
+        bridge.shutdown();
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while !closed.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let cancelled = closed.load(Ordering::SeqCst);
+        release_tx.send(()).unwrap();
+        holder.join().unwrap();
+        // Rescue a broken cancellation mutant before asserting, so its reader cannot leak.
+        bridge.activate_output();
+        assert!(
+            cancelled,
+            "shutdown did not wake and close the deferred reader"
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn dropping_a_deferred_bridge_closes_its_reader_without_activation() {
+        let (bridge, reads, closed) = deferred_startup(1);
+        let tap = Arc::clone(&bridge.tap);
+        let gate = Arc::clone(&bridge.read_start);
+        let publisher = Arc::clone(&bridge.publisher);
+        drop(bridge);
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while (!closed.load(Ordering::SeqCst) || !tap.is_closed()) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let cancelled = closed.load(Ordering::SeqCst) && tap.is_closed();
+        // A mutation deleting Drop is rescued explicitly after the observation.
+        publisher.close();
+        gate.cancel();
+        assert!(
+            cancelled,
+            "dropping a deferred bridge left startup threads alive"
+        );
+        assert_eq!(reads.load(Ordering::SeqCst), 0);
     }
 }
