@@ -7,16 +7,15 @@ tags: [roadmap, manifold, agentic-terminal]
 
 # Manifold — Implementation Roadmap (index)
 
-## Current checkpoint — 2026-11-07
+## Current checkpoint — 2026-11-12
 
-**Paused by the owner. macOS is the sole current delivery target; Windows is deferred.** Current implementation state is in [the resume](../RESUME-2026-11-07.md) and [the session overview](../sessions/11-07-26 NW-1/_overview.md). Phase details below are historical planning; do not treat their old status claims as the latest checkpoint.
+**Paused by the owner. macOS is the sole current delivery target; Windows is deferred.** See [the current resume](../RESUME-2026-11-12.md). Older phase statuses are historical.
 
-- [x] External-only environment and replay rollover repair independently reviewed.
-- [x] Native Mac PTY implementation committed at `3b3ef06`; 28 developer checks passed.
-- [ ] Mac mutation checks: not started; prepared runner unvalidated.
-- [ ] Independent native runtime review and final approval: pending; corrected static review is clean.
-- [ ] Preserve startup detector events and implement daemon IPC/MCP control on Mac.
-- [ ] Supervisor schema/UI after the Mac control workflow is verified.
+- [x] External-only foundation, replay fix and native Mac backend independently reviewed.
+- [x] Startup capture implemented and committed; independent review at `345bad4` passed, with eight intended startup mutation failures across the implementation and test-only delta.
+- [ ] Final focused independent runtime review of test-only delta `345bad4..4f88cde` was interrupted by pause and must be completed on resume.
+- [ ] Daemon input/output/resize IPC and Mac MCP controls remain to be implemented; detailed plan must be written.
+- [ ] Supervisor schema/UI follows verified Mac controls.
 
 Do not resume implementation or verification until the owner asks to continue.
 
