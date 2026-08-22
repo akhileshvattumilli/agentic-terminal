@@ -1424,17 +1424,18 @@ mod tests {
         let before = reads.load(Ordering::SeqCst);
         bridge.activate_output();
         bridge.activate_output();
-        let output = worker.join().unwrap();
+        let output = worker.join();
         bridge.shutdown();
+        assert_eq!(
+            before, 0,
+            "deferred reader consumed startup before subscriptions attached"
+        );
         assert_eq!(
             responsive.unwrap(),
             TermSize::new(24, 80),
             "size query blocked before activation"
         );
-        assert_eq!(
-            before, 0,
-            "deferred reader consumed startup before subscriptions attached"
-        );
+        let output = output.unwrap();
         assert_eq!(
             output,
             b"startup\n".repeat(chunks),
